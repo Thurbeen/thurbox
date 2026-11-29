@@ -132,6 +132,12 @@ pub struct Reported {
 impl Reported {
     pub fn fold(text: &str) -> Reported {
         let mut r = Reported::default();
+        r.fold_more(text);
+        r
+    }
+
+    pub fn fold_more(&mut self, text: &str) {
+        let r = self;
         for line in text.lines() {
             let Ok(s) = serde_json::from_str::<Signal>(line) else {
                 continue;
@@ -152,7 +158,6 @@ impl Reported {
                 r.inbox = s.inbox;
             }
         }
-        r
     }
 
     pub fn fold_restarted(before: &str, after: &str) -> Reported {
