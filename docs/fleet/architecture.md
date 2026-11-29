@@ -109,8 +109,8 @@ A bounded `reconcile` run ends when a pass makes no change or reaches its pass
 limit. `fleet up` instead keeps that same manager lease across periodic sweeps,
 renewing before each sweep, Task, probe and effect. A renewal always reads
 the lease under the store lock and fails when the lease was lost. It writes
-`lease.json` only when less than half the TTL is left, so a manager at rest
-writes the lease about once per half TTL. The TTL is therefore more than twice
+`lease.json` only when half the TTL or less is left, so a manager at rest
+writes the lease about once per half TTL. The TTL is therefore at least twice
 the longest runtime operation: `--lease-ttl-ms` refuses a shorter one, and the
 default is the larger of 30 s and twice that operation. Retry eligibility remains
 persisted as `status.notBefore`; due Tasks progress without agent activity.

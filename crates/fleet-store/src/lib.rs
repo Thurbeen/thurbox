@@ -1691,7 +1691,7 @@ impl Store for FileStore {
         let _guard = self.lock()?;
         let held = self.held_lease(lease)?;
         let now = self.now();
-        if held.expires_at.saturating_sub(now) >= ttl / 2 {
+        if held.expires_at.saturating_sub(now) > ttl / 2 {
             return Ok(held);
         }
         let renewed = LeaseToken {

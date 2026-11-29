@@ -4075,11 +4075,11 @@ fn a_lease_far_from_expiry_is_renewed_without_a_write() {
         "lease.json was not rewritten"
     );
 
-    clock.advance(6_000);
+    clock.advance(5_000);
     let renewed = store.renew_lease(&kept, 30_000).unwrap();
     assert_eq!(
-        renewed.expires_at, 46_000,
-        "under half the TTL left, it is renewed"
+        renewed.expires_at, 45_000,
+        "with half the TTL or less left, it is renewed"
     );
     assert_eq!(renewed.token, acquired.token);
 
