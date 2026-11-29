@@ -58,6 +58,7 @@ pub struct ExecProgram {
     pub place: Place,
     pub places: Vec<Place>,
     spoken: Arc<Mutex<Option<u64>>>,
+    declared: Arc<Mutex<Option<Manifest>>>,
 }
 
 impl ExecProgram {
@@ -72,6 +73,7 @@ impl ExecProgram {
             place: Place::local(),
             places: vec![Place::local()],
             spoken: Arc::default(),
+            declared: Arc::default(),
         }
     }
 
@@ -97,7 +99,27 @@ impl ExecProgram {
             Observation::Unknown { .. } => None,
         };
         self.learn(protocol);
+        *self.declared_slot() = match &manifest {
+            Observation::Known(m) if protocol.is_some() => Some(m.clone()),
+            _ => None,
+        };
         manifest
+    }
+
+    fn declared_slot(&self) -> std::sync::MutexGuard<'_, Option<Manifest>> {
+        self.declared
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn declared(&self) -> Observation<Manifest> {
+        let known = self.declared_slot().clone();
+        known.map_or_else(|| self.manifest(), Observation::Known)
+    }
+
+    fn forget(&self) {
+        self.learn(None);
+        *self.declared_slot() = None;
     }
 
     fn request(&self, protocol: u64, fields: Value) -> Value {
@@ -148,7 +170,7 @@ impl ExecProgram {
             self.ask(verb, self.request(protocol, fields))
         });
         if answer.is_unknown() {
-            self.learn(None);
+            self.forget();
         }
         answer
     }
@@ -222,7 +244,7 @@ impl ExecProgram {
     }
 
     fn offers(&self, verb: &str) -> Observation<()> {
-        bind(self.manifest(), |m| {
+        bind(self.declared(), |m| {
             if m.verbs.iter().any(|v| v == verb) {
                 Observation::Known(())
             } else {
@@ -444,7 +466,7 @@ impl ExecRuntime {
             Ok(rt) => rt,
             Err(why) => return Observation::unknown(why),
         };
-        bind(rt.manifest(), |manifest| {
+        bind(rt.declared(), |manifest| {
             if !manifest.verbs.iter().any(|v| v == verb) {
                 return Observation::Known(None);
             }
@@ -462,7 +484,7 @@ impl ExecRuntime {
             Ok(rt) => rt,
             Err(why) => return Observation::Known(Err(why)),
         };
-        rt.manifest().map(|m| {
+        rt.declared().map(|m| {
             if m.verbs.iter().any(|v| v == "pause") {
                 Ok(rt)
             } else {
@@ -796,7 +818,7 @@ impl ExecRuntime {
             Ok(rt) => rt,
             Err(why) => return Length::Unknown(why),
         };
-        match rt.manifest() {
+        match rt.declared() {
             Observation::Known(m) if !m.verbs.iter().any(|v| v == "exec") => {
                 return Length::Unreadable;
             }
@@ -939,7 +961,7 @@ impl Runtime for ExecRuntime {
             Ok(rt) => rt,
             Err(why) => return Observation::unknown(why),
         };
-        bind(rt.manifest(), |manifest| {
+        bind(rt.declared(), |manifest| {
             if let Some(url) = manifest.unsupported(urls) {
                 return Observation::Known(EffectOutcome::Unsupported { url: url.clone() });
             }
@@ -1102,7 +1124,7 @@ impl Runtime for ExecRuntime {
             Ok(rt) => rt,
             Err(why) => return Observation::unknown(why),
         };
-        match rt.manifest() {
+        match rt.declared() {
             Observation::Known(m) if m.verbs.iter().any(|v| v == "exec") => {}
             Observation::Known(_) => return self.brief(session, text, intent_key),
             Observation::Unknown { why } => return Observation::Unknown { why },

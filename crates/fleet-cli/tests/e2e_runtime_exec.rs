@@ -6805,3 +6805,48 @@ fn inspect_answers_a_running_session_without_reading_the_process_table() {
         "inspect ran ps"
     );
 }
+
+#[test]
+fn passes_over_a_briefed_task_ask_the_runtime_for_its_manifest_once() {
+    let (Some(program), Some(_)) = (runtime_mux(), tmux()) else {
+        return;
+    };
+    let sockets = Sockets::new("manifest-once");
+    let (mut env, log) = logged_env("runtime-mux-manifest-once", &program, &sockets);
+    let bin = env.root.join("bin");
+    fs::create_dir_all(&bin).expect("bin");
+    let claude = bin.join("claude");
+    fs::write(&claude, TYPING_CLAUDE).expect("harness");
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(&claude, fs::Permissions::from_mode(0o755)).expect("chmod");
+    let fleet_dir = Path::new(env!("CARGO_BIN_EXE_fleet")).parent().unwrap();
+    let path = std::env::var("PATH").unwrap_or_default();
+    env.only_on_path(Path::new(&format!(
+        "{}:{}:{path}",
+        bin.display(),
+        fleet_dir.display()
+    )));
+    let work = env.root.join("work").join("t1");
+    fs::create_dir_all(&work).expect("workspace");
+    let mut task = support::task("t1", true);
+    task["spec"]["workspace"] = json!([format!("file://{}", work.display())]);
+    env.apply(json!([task])).ok();
+    reconcile_until(&env, "the brief delivered", |env| {
+        env.status("t1")["phase"] == "Briefed"
+    });
+    fs::write(&log, "").expect("truncate");
+
+    let mut up = env.spawn(&["up", "--poll-ms", "100"]);
+    let inspects = || calls(&log).iter().filter(|(v, _)| v == "inspect").count();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while inspects() < 5 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let _ = up.kill();
+    let _ = up.wait();
+
+    let calls = calls(&log);
+    let manifests = calls.iter().filter(|(v, _)| v == "manifest").count();
+    assert!(inspects() >= 5, "{calls:?}");
+    assert!(manifests <= 1, "{manifests} manifest calls in {calls:?}");
+}
