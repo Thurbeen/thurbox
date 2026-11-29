@@ -6749,3 +6749,59 @@ fn runtime_herdr_stream_reports_the_program_s_exit() {
     let exit = view.until("the program's exit", |f| matches!(f, Down::Exit(_)));
     assert_eq!(exit, Down::Exit(Exit::Known { code: Some(5) }));
 }
+
+#[test]
+fn inspect_answers_a_running_session_without_reading_the_process_table() {
+    let (Some(program), Some(_)) = (runtime_mux(), tmux()) else {
+        return;
+    };
+    let sockets = Sockets::new("inspect-ps");
+    let mut env = mux_env("runtime-mux-inspect-ps", &program, &sockets);
+    let bin = env.root.join("bin");
+    fs::create_dir_all(&bin).expect("bin");
+    use std::os::unix::fs::PermissionsExt;
+    let harness = bin.join("claude");
+    fs::write(&harness, "#!/bin/sh\nexec sleep 300\n").expect("harness");
+    fs::set_permissions(&harness, fs::Permissions::from_mode(0o755)).expect("chmod");
+    let path = std::env::var("PATH").unwrap_or_default();
+    env.only_on_path(Path::new(&format!("{}:{path}", bin.display())));
+    let work = env.root.join("work").join("t1");
+    fs::create_dir_all(&work).expect("workspace");
+    let mut task = support::task("t1", true);
+    task["spec"]["workspace"] = json!([format!("file://{}", work.display())]);
+    env.apply(json!([task])).ok();
+    env.reconcile().ok();
+    let key = env.get("t1")["status"]["session"]["id"]
+        .as_str()
+        .expect("a session")
+        .to_string();
+
+    let shims = env.root.join("shims");
+    fs::create_dir_all(&shims).expect("shims");
+    let ps_calls = env.root.join("ps.calls");
+    let ps = shims.join("ps");
+    fs::write(
+        &ps,
+        format!(
+            "#!/bin/sh\necho \"$*\" >> '{}'\nexit 1\n",
+            ps_calls.display()
+        ),
+    )
+    .expect("ps shim");
+    fs::set_permissions(&ps, fs::Permissions::from_mode(0o755)).expect("chmod");
+    let shimmed = format!("{}:{path}", shims.display());
+    let answer = mux_call_env(
+        &program,
+        &sockets,
+        "inspect",
+        &json!({"protocol": 1, "key": key}),
+        &[("PATH", Path::new(&shimmed))],
+    );
+
+    assert!(answer["known"]["running"].is_object(), "{answer}");
+    assert_eq!(
+        fs::read_to_string(&ps_calls).unwrap_or_default(),
+        "",
+        "inspect ran ps"
+    );
+}

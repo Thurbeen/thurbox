@@ -600,11 +600,15 @@ fn locate(backend: &dyn SessionBackend, key: &str) -> Result<Located, String> {
 }
 
 fn exited(backend: &dyn SessionBackend, pane: &str) -> Result<Option<Option<i64>>, String> {
-    let mut state = backend.pane_state(pane).map_err(|e| e.to_string())?;
+    let mut state = backend
+        .pane_liveness_state(pane)
+        .map_err(|e| e.to_string())?;
     if state.dead == Some(true) && state.reaped == Some(false) {
         // tmux before 3.7 reads a pane dead before it reaps the program.
         backend.reap_exited();
-        state = backend.pane_state(pane).map_err(|e| e.to_string())?;
+        state = backend
+            .pane_liveness_state(pane)
+            .map_err(|e| e.to_string())?;
     }
     match (state.dead, state.reaped) {
         (Some(false), _) => Ok(None),
