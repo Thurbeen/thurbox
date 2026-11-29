@@ -41,7 +41,7 @@ opentelemetry_sdk = { version = "0.33.1", default-features = false, features = [
 opentelemetry-otlp = { version = "0.33.1", default-features = false, features = ["trace", "metrics", "http-proto", "reqwest-blocking-client"] }
 opentelemetry-proto = { version = "0.33.1", default-features = false, features = ["gen-tonic-messages", "trace", "metrics"] }
 prost = "0.14.4"
-croner = "4.0.3"
+croner = "5.0.0"
 chrono = { version = "0.4.45", default-features = false, features = ["std"] }
 serde_path_to_error = "0.1.20"
 
