@@ -85,6 +85,12 @@ both, and `fleet runtime check` holds both runtimes to it in CI. Fleet calls
 refuses a URL whose scheme is not listed, without a call. `fleet attach` asks
 `attach` once the runtime's `manifest` declares it.
 
+Fleet keeps a runtime's manifest for the life of its process. It asks again
+after any call to that runtime answers Unknown. A Task that waits to start,
+`fleet doctor` and `fleet runtime check` always ask, because they read each
+place's readiness. A runtime upgraded under a running `fleet up` shows its new
+verbs after the next Unknown answer or a restart.
+
 Every request is a JSON object carrying `"protocol": 1`; `manifest` answers
 whatever the request says. A runtime that does not speak the version asked
 answers Unknown. An answer is `{"known": …}` or `{"unknown": {"why": …}}`
