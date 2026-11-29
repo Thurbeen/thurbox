@@ -4055,3 +4055,40 @@ fn a_given_up_relay_is_retried_after_a_newer_revision_was_delivered() {
     assert_eq!(keys, vec!["copy"]);
     assert_eq!(st.inbox[0].about.as_ref().unwrap().revision, 7);
 }
+
+#[test]
+fn a_lease_far_from_expiry_is_renewed_without_a_write() {
+    let dir = Dir::new("lease-renew-quiet");
+    let clock = Arc::new(TestClock::default());
+    let store = FileStore::open_with_clock(&dir.0, clock.clone()).unwrap();
+    let lease_file = dir.0.join("lease.json");
+    let acquired = store.acquire_lease("m", 30_000).unwrap();
+    let written = fs::read(&lease_file).unwrap();
+
+    clock.advance(10_000);
+    let kept = store.renew_lease(&acquired, 30_000).unwrap();
+
+    assert_eq!(kept, acquired, "the lease still covers half its TTL");
+    assert_eq!(
+        fs::read(&lease_file).unwrap(),
+        written,
+        "lease.json was not rewritten"
+    );
+
+    clock.advance(6_000);
+    let renewed = store.renew_lease(&kept, 30_000).unwrap();
+    assert_eq!(
+        renewed.expires_at, 46_000,
+        "under half the TTL left, it is renewed"
+    );
+    assert_eq!(renewed.token, acquired.token);
+
+    clock.advance(30_001);
+    assert!(
+        matches!(
+            store.renew_lease(&renewed, 30_000),
+            Err(StoreError::LeaseLost(_))
+        ),
+        "an expired lease is still not renewed back"
+    );
+}

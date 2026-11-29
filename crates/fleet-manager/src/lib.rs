@@ -49,6 +49,7 @@ pub use verbs::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RunOptions {
     pub max_passes: u32,
+    /// Must exceed twice the longest single operation: a renewal is skipped while half of it is left.
     pub lease_ttl: Millis,
 }
 

@@ -802,25 +802,15 @@ fn the_shipped_example_follows_a_declared_change_offline() {
     env.assert_no_temp();
 }
 
-fn sweeps_seen(env: &Env, poll_ms: u64, wanted: usize) {
-    let lease = env.data.join("lease.json");
-    let mut sweeps: Vec<u64> = Vec::new();
+fn sweeps_seen(env: &Env, wanted: u64) {
+    let before = env.calls("find");
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-    while sweeps.len() < wanted {
+    while env.calls("find") < before + wanted {
         assert!(
             std::time::Instant::now() < deadline,
             "the manager swept only {} times",
-            sweeps.len()
+            env.calls("find") - before
         );
-        let expires = fs::read_to_string(&lease)
-            .ok()
-            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-            .and_then(|l| l["expiresAt"].as_u64());
-        if let Some(at) = expires
-            && sweeps.last().is_none_or(|last| at >= last + poll_ms)
-        {
-            sweeps.push(at);
-        }
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
 }
@@ -843,7 +833,7 @@ fn fleet_up_asks_the_forge_for_its_login_once_across_sweeps() {
     let before = asked();
 
     let mut up = env.spawn(&["up", "--poll-ms", "100", "--lease-ttl-ms", "3600000"]);
-    sweeps_seen(&env, 100, 10);
+    sweeps_seen(&env, 10);
     up.kill().unwrap();
     up.wait().unwrap();
 
@@ -875,7 +865,7 @@ fn fleet_up_asks_again_after_an_unknown_login_and_then_keeps_it() {
         .unwrap();
 
     let mut up = env.spawn(&["up", "--poll-ms", "100", "--lease-ttl-ms", "3600000"]);
-    sweeps_seen(&env, 100, 10);
+    sweeps_seen(&env, 10);
     up.kill().unwrap();
     up.wait().unwrap();
 

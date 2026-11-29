@@ -259,13 +259,17 @@ impl FileStore {
     }
 
     fn check_lease(&self, lease: &LeaseToken) -> Result<(), StoreError> {
+        self.held_lease(lease).map(drop)
+    }
+
+    fn held_lease(&self, lease: &LeaseToken) -> Result<LeaseToken, StoreError> {
         match self.read_lease()? {
             Some(l)
                 if l.holder == lease.holder
                     && l.token == lease.token
                     && self.now() < l.expires_at =>
             {
-                Ok(())
+                Ok(l)
             }
             Some(l) => Err(StoreError::LeaseLost(format!(
                 "{} token {} no longer holds the lease (now {} token {})",
@@ -1685,9 +1689,13 @@ impl Store for FileStore {
 
     fn renew_lease(&self, lease: &LeaseToken, ttl: Millis) -> Result<LeaseToken, StoreError> {
         let _guard = self.lock()?;
-        self.check_lease(lease)?;
+        let held = self.held_lease(lease)?;
+        let now = self.now();
+        if held.expires_at.saturating_sub(now) >= ttl / 2 {
+            return Ok(held);
+        }
         let renewed = LeaseToken {
-            expires_at: self.now().saturating_add(ttl),
+            expires_at: now.saturating_add(ttl),
             ..lease.clone()
         };
         self.write_lease(&renewed)?;

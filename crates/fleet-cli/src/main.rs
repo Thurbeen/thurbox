@@ -3534,10 +3534,10 @@ fn cmd_declare(
 
 fn lease_for(bound: u64, asked: Option<u64>) -> Result<u64, Failure> {
     match asked {
-        Some(ms) if ms <= bound => Err(Failure {
+        Some(ms) if ms <= bound.saturating_mul(2) => Err(Failure {
             code: exit::ERROR,
             message: format!(
-                "the manager lease ({ms} ms) cannot outlast one runtime operation ({bound} ms): it would expire mid-operation"
+                "the manager lease ({ms} ms) must be more than twice one runtime operation ({bound} ms): it is renewed only once half of it is left, and must still outlast the operation then"
             ),
             hint: Some("raise --lease-ttl-ms or lower runtime.callTimeoutMs".into()),
         }),
@@ -4438,6 +4438,14 @@ fn print_json(v: &Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_lease_ttl_must_outlast_an_operation_after_a_skipped_renewal() {
+        assert!(lease_for(10_000, Some(15_000)).is_err());
+        assert!(lease_for(10_000, Some(20_000)).is_err());
+        assert_eq!(lease_for(10_000, Some(20_001)).ok(), Some(20_001));
+        assert_eq!(lease_for(20_000, None).ok(), Some(40_000));
+    }
 
     fn task(name: &str, rv: u64) -> Object {
         serde_json::from_value(json!({
