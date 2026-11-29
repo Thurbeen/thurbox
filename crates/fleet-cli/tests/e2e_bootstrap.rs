@@ -350,7 +350,7 @@ fn manager_renews_after_the_final_probe_before_waiting_under_its_lease() {
         .serve(
             RunOptions {
                 max_passes: 1,
-                lease_ttl: 2000,
+                lease_ttl: 3001,
             },
             |_| {
                 sweeps += 1;

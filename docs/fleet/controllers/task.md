@@ -1098,7 +1098,8 @@ verb, retaining an existing Task's immutable inputs and identity.
 
 The CLI's default lease is at least 30 seconds and twice the longest
 operation bound of the configured ports (runtime, forge, gateway, plugins).
-An explicitly supplied lease must exceed that bound. A file-store
+An explicitly supplied lease must be at least twice that bound, because a
+renewal writes the lease only once half of it or less is left. A file-store
 lease fences store writes and checks before effects; it cannot cancel an
 external action already started. Recovery relies on stable runtime keys.
 
