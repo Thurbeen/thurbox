@@ -71,7 +71,9 @@ enum Command {
         #[arg(help = "Interval between bounded sweeps (100..=10000 ms)")]
         #[arg(long, default_value_t = 1000, value_parser = clap::value_parser!(u64).range(100..=10000))]
         poll_ms: u64,
-        #[arg(help = "Manager lease; must outlast both runtime operations and poll interval")]
+        #[arg(
+            help = "Manager lease; at least twice the longest runtime operation, and longer than the poll interval"
+        )]
         #[arg(long)]
         lease_ttl_ms: Option<u64>,
     },

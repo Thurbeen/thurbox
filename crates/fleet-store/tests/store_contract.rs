@@ -4063,7 +4063,9 @@ fn a_lease_far_from_expiry_is_renewed_without_a_write() {
     let store = FileStore::open_with_clock(&dir.0, clock.clone()).unwrap();
     let lease_file = dir.0.join("lease.json");
     let acquired = store.acquire_lease("m", 30_000).unwrap();
-    let written = fs::read(&lease_file).unwrap();
+    let mut marked = fs::read(&lease_file).unwrap();
+    marked.extend_from_slice(b"\n \n");
+    fs::write(&lease_file, &marked).unwrap();
 
     clock.advance(10_000);
     let kept = store.renew_lease(&acquired, 30_000).unwrap();
@@ -4071,8 +4073,8 @@ fn a_lease_far_from_expiry_is_renewed_without_a_write() {
     assert_eq!(kept, acquired, "the lease still covers half its TTL");
     assert_eq!(
         fs::read(&lease_file).unwrap(),
-        written,
-        "lease.json was not rewritten"
+        marked,
+        "lease.json was not rewritten, not even with the same lease"
     );
 
     clock.advance(5_000);
