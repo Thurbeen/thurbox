@@ -2608,36 +2608,9 @@ impl<M: TmuxCompatible> WindowLifecycle for Server<M> {
     }
 
     fn pane_state(&self, pane: &str) -> crate::contract::BackendResult<PaneState> {
-        self.known_socket()?;
-        let format = [
-            "#{cursor_y}",
-            "#{cursor_x}",
-            "#{pane_current_command}",
-            "#{pane_current_path}",
-            "#{pane_tty}",
-            "#{pane_dead}",
-            "#{window_name}",
-            "#{pane_id}",
-            "#{pane_dead_status}",
-            "#{pane_dead_signal}",
-            "#{version}",
-            "#{pane_title}",
-        ]
-        .join(&PANE_STATE_SEP.to_string());
-        let mut argv = M::DISPLAY_FLAGS.to_vec();
-        let target = self.target(pane)?;
-        argv.extend(["display-message", "-p", "-t", &target, &format]);
-        let output = self.one_shot("display-message (pane state)", &argv)?;
-        let raw = String::from_utf8_lossy(&output.stdout);
-
-        let (mut state, tty, window) = parse_pane_state(&raw);
-        if !answered_for(
-            pane,
-            window.as_deref(),
-            pane_answer_field(&raw, 7).as_deref(),
-        ) {
+        let Some((mut state, tty)) = self.displayed_pane_state(pane)? else {
             return Ok(PaneState::default());
-        }
+        };
         if !self.transport.is_remote() {
             if let Some((argv0, command)) = tty.as_deref().and_then(foreground_process_on_tty) {
                 state.foreground_process = Some(argv0);
@@ -2645,6 +2618,13 @@ impl<M: TmuxCompatible> WindowLifecycle for Server<M> {
             }
         }
         Ok(state)
+    }
+
+    fn pane_liveness_state(&self, pane: &str) -> crate::contract::BackendResult<PaneState> {
+        Ok(self
+            .displayed_pane_state(pane)?
+            .map(|(state, _)| state)
+            .unwrap_or_default())
     }
 
     // Reading `/proc/<pid>/environ` needs ptrace access, which yama restricts by default.
@@ -2759,6 +2739,43 @@ impl<M: TmuxCompatible> WindowLifecycle for Server<M> {
 }
 
 impl<M: TmuxCompatible> Server<M> {
+    fn displayed_pane_state(
+        &self,
+        pane: &str,
+    ) -> crate::contract::BackendResult<Option<(PaneState, Option<String>)>> {
+        self.known_socket()?;
+        let format = [
+            "#{cursor_y}",
+            "#{cursor_x}",
+            "#{pane_current_command}",
+            "#{pane_current_path}",
+            "#{pane_tty}",
+            "#{pane_dead}",
+            "#{window_name}",
+            "#{pane_id}",
+            "#{pane_dead_status}",
+            "#{pane_dead_signal}",
+            "#{version}",
+            "#{pane_title}",
+        ]
+        .join(&PANE_STATE_SEP.to_string());
+        let mut argv = M::DISPLAY_FLAGS.to_vec();
+        let target = self.target(pane)?;
+        argv.extend(["display-message", "-p", "-t", &target, &format]);
+        let output = self.one_shot("display-message (pane state)", &argv)?;
+        let raw = String::from_utf8_lossy(&output.stdout);
+
+        let (state, tty, window) = parse_pane_state(&raw);
+        if !answered_for(
+            pane,
+            window.as_deref(),
+            pane_answer_field(&raw, 7).as_deref(),
+        ) {
+            return Ok(None);
+        }
+        Ok(Some((state, tty)))
+    }
+
     fn paste_step(&self, argv: &[String]) -> Result<()> {
         let args: Vec<&str> = argv.iter().map(String::as_str).collect();
         match self.one_shot(&argv[0], &args) {

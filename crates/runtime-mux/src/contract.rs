@@ -453,7 +453,7 @@ pub trait WindowLifecycle: Send + Sync {
     ) -> BackendResult<(PaneId, BackendLiveness)> {
         let pane = self.create_window(spec)?;
         std::thread::sleep(settle);
-        let state = self.pane_state(pane.as_str())?;
+        let state = self.pane_liveness_state(pane.as_str())?;
         let located = match spec.role {
             WindowRole::Agent => self.locate(spec.owner)?.agent,
             WindowRole::Shell => self.locate(spec.owner)?.shell,
@@ -502,6 +502,11 @@ pub trait WindowLifecycle: Send + Sync {
     fn set_pane_retention(&self, backend_id: &str, keep: bool) -> BackendResult<()>;
 
     fn pane_state(&self, pane: &str) -> BackendResult<PaneState>;
+
+    /// The pane's state without its foreground process, which is costly to learn.
+    fn pane_liveness_state(&self, pane: &str) -> BackendResult<PaneState> {
+        self.pane_state(pane)
+    }
 
     fn reap_exited(&self) {}
 

@@ -128,7 +128,7 @@ pub fn serve(
     if detached.load(Ordering::SeqCst) {
         return Ok(());
     }
-    let exit = match backend.pane_state(pane) {
+    let exit = match backend.pane_liveness_state(pane) {
         Ok(state) if state.dead == Some(true) => Exit::Known {
             code: state.exit_status,
         },
