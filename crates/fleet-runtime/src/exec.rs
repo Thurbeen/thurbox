@@ -1157,8 +1157,13 @@ impl Runtime for ExecRuntime {
         };
         let request = json!({ "key": rt.key(&session.key), "release": true });
         self.forget_inspected();
-        rt.send::<Stopped>("stop", request)
-            .map(|Stopped::Stopped| EffectOutcome::Released)
+        let released = rt
+            .send::<Stopped>("stop", request)
+            .map(|Stopped::Stopped| EffectOutcome::Released);
+        if let (Observation::Known(_), Some(signals)) = (&released, &self.signals) {
+            signals.forget(&session.key);
+        }
+        released
     }
 
     fn screen(&self, session: &SessionRef) -> Observation<Option<fleet_api::screen::Screen>> {
@@ -2275,6 +2280,40 @@ mod tests {
         );
         runtime.find("local", "other");
         assert_eq!(inspects(), 5, "a start changed the process");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_release_forgets_what_was_folded_from_the_session_s_signals() {
+        use fleet_api::signal::{Signals as _, State};
+        let dir = std::env::temp_dir().join(format!("fleet-exec-forget-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("dir");
+        std::fs::write(dir.join("manifest"), MANIFEST_2).expect("answer");
+        std::fs::write(dir.join("stop"), r#"{"known":"stopped"}"#).expect("answer");
+        let signals = FileSignals::open(dir.join("signals")).expect("signals");
+        let runtime = ExecRuntime::new(BTreeMap::from([("local".to_string(), runtime(&dir))]))
+            .with_signals(signals.clone());
+        let session = runtime.session("local", "k");
+        let file = dir.join("signals").join("k.jsonl");
+        let state = || match signals.read(&session) {
+            Observation::Known(r) => r.state,
+            unknown => panic!("{unknown:?}"),
+        };
+        std::fs::write(&file, "{\"at\":1,\"state\":\"working\"}\n").expect("write");
+        assert_eq!(state(), Some(State::Working));
+        std::fs::write(&file, "{\"at\":1,\"state\":\"blocked\"}\n").expect("rewrite");
+
+        assert_eq!(
+            runtime.release(&session),
+            Observation::Known(EffectOutcome::Released)
+        );
+
+        assert_eq!(
+            state(),
+            Some(State::Blocked),
+            "the released key was forgotten"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

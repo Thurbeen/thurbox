@@ -80,6 +80,13 @@ impl FileSignals {
         })
     }
 
+    pub fn forget(&self, key: &str) {
+        self.folded
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(key);
+    }
+
     fn path(&self, key: &str) -> Option<PathBuf> {
         let plain = !key.is_empty() && !key.starts_with('.') && !key.contains(['/', '\\']);
         plain.then(|| self.dir.join(format!("{key}.jsonl")))
