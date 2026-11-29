@@ -2020,6 +2020,44 @@ mod tests {
     const MANIFEST_2: &str =
         r#"{"known":{"protocol":2,"verbs":["manifest","start","inspect","stop"]}}"#;
 
+    const MANIFEST_2_PAUSE: &str =
+        r#"{"known":{"protocol":2,"verbs":["manifest","start","inspect","stop","pause"]}}"#;
+
+    #[test]
+    fn a_kept_manifest_is_asked_again_after_a_verb_answers_unknown() {
+        let dir = std::env::temp_dir().join(format!("fleet-exec-kept-verb-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let rt = runtime(&dir);
+        std::fs::write(dir.join("manifest"), MANIFEST_2).expect("answer");
+        assert!(rt.offers("pause").is_unknown());
+        std::fs::write(dir.join("manifest"), MANIFEST_2_PAUSE).expect("answer");
+        assert!(rt.offers("pause").is_unknown(), "the manifest is kept");
+
+        assert!(
+            rt.send::<Value>("inspect", json!({ "key": "k" }))
+                .is_unknown()
+        );
+
+        assert!(!rt.offers("pause").is_unknown(), "the new manifest is read");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_kept_manifest_is_dropped_when_the_manifest_answers_unknown() {
+        let dir = std::env::temp_dir().join(format!("fleet-exec-kept-man-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let rt = runtime(&dir);
+        std::fs::write(dir.join("manifest"), MANIFEST_2).expect("answer");
+        assert!(rt.offers("pause").is_unknown());
+        std::fs::remove_file(dir.join("manifest")).expect("remove");
+        assert!(rt.manifest().is_unknown());
+
+        std::fs::write(dir.join("manifest"), MANIFEST_2_PAUSE).expect("answer");
+
+        assert!(!rt.offers("pause").is_unknown(), "the new manifest is read");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn an_unknown_answer_forgets_the_version() {
         let dir = std::env::temp_dir().join(format!("fleet-exec-send-{}", std::process::id()));
