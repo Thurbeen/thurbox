@@ -602,7 +602,9 @@ in `status.loosePrompts`. A report of either digest proves the send. Then:
   send records in `status.deliveryAttempts` the latest `seq` of a report of
   another prompt. A report of another prompt with a later `seq` is the
   evidence. A report of a text reported before carries a new `seq`, and a
-  signal file read only in part keeps its newest lines. A line with no
+  signal file read only in part keeps its newest lines. The manager reads a
+  local signal file once, then only the complete lines appended since its
+  last read. It reads a file that got shorter again from its start. A line with no
   `seq`, as an older Fleet wrote it, is no evidence. An attempt with no
   boundary, as one planned while the reports could not be read or by an
   older Fleet, records it on its first pass that reads them. A text the

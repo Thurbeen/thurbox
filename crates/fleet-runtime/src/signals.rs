@@ -1,6 +1,8 @@
+use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use fleet_api::Observation;
 use fleet_api::event::{OutboxRead, outbox_file};
@@ -59,13 +61,30 @@ pub fn expand_home(file: &Path) -> PathBuf {
 #[derive(Debug, Clone)]
 pub struct FileSignals {
     dir: PathBuf,
+    folded: Arc<Mutex<HashMap<String, Folded>>>,
+}
+
+#[derive(Debug, Clone)]
+struct Folded {
+    through: u64,
+    reported: Reported,
 }
 
 impl FileSignals {
     pub fn open(dir: impl Into<PathBuf>) -> io::Result<FileSignals> {
         let dir = dir.into();
         crate::events::create_private_dir_all(&dir)?;
-        Ok(FileSignals { dir })
+        Ok(FileSignals {
+            dir,
+            folded: Arc::default(),
+        })
+    }
+
+    pub fn forget(&self, key: &str) {
+        self.folded
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(key);
     }
 
     fn path(&self, key: &str) -> Option<PathBuf> {
@@ -171,22 +190,49 @@ impl Signals for FileSignals {
         let Some(path) = self.path(&session.key) else {
             return Observation::unknown("the session key is not a plain name");
         };
-        let read = || -> io::Result<String> {
-            let mut file = crate::events::open_regular(&path)?;
-            let len = file.metadata()?.len();
-            file.seek(SeekFrom::Start(len.saturating_sub(MAX_FILE)))?;
-            let mut bytes = Vec::new();
-            file.read_to_end(&mut bytes)?;
-            Ok(String::from_utf8_lossy(&bytes).into_owned())
-        };
-        match read() {
-            Ok(text) => Observation::Known(Reported::fold(&text)),
+        let mut folded = self
+            .folded
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let kept = folded.remove(&session.key);
+        match fold_appended(&path, kept) {
+            Ok(fold) => {
+                let reported = fold.reported.clone();
+                folded.insert(session.key.clone(), fold);
+                Observation::Known(reported)
+            }
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 Observation::Known(Reported::default())
             }
             Err(e) => Observation::unknown(format!("cannot read the signal file: {e}")),
         }
     }
+}
+
+fn fold_appended(path: &Path, kept: Option<Folded>) -> io::Result<Folded> {
+    let mut file = crate::events::open_regular(path)?;
+    let len = file.metadata()?.len();
+    let Folded {
+        through,
+        mut reported,
+    } = kept
+        .filter(|k| k.through <= len && len - k.through <= MAX_FILE)
+        .unwrap_or(Folded {
+            through: len.saturating_sub(MAX_FILE),
+            reported: Reported::default(),
+        });
+    if through == len {
+        return Ok(Folded { through, reported });
+    }
+    file.seek(SeekFrom::Start(through))?;
+    let mut bytes = Vec::new();
+    (&mut file).take(len - through).read_to_end(&mut bytes)?;
+    let complete = bytes.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
+    reported.fold_more(&String::from_utf8_lossy(&bytes[..complete]));
+    Ok(Folded {
+        through: through + complete as u64,
+        reported,
+    })
 }
 
 #[cfg(test)]
@@ -273,6 +319,47 @@ mod place_read_tests {
             "a symlink is not followed"
         );
         assert!(read_split(&fifo, None).is_err(), "nor on a place");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_signal_read_folds_only_what_was_appended_since_the_last_read() {
+        let dir = std::env::temp_dir().join(format!("fleet-signal-memo-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let signals = FileSignals::open(&dir).expect("signals");
+        let file = dir.join("k.jsonl");
+        let session = SessionRef {
+            id: "s".into(),
+            host: LOCAL_HOST.into(),
+            key: "k".into(),
+        };
+        let state = |signals: &FileSignals| match signals.read(&session) {
+            Observation::Known(r) => r.state,
+            unknown => panic!("{unknown:?}"),
+        };
+        fs::write(&file, "{\"at\":1,\"state\":\"working\"}\n").expect("write");
+        assert_eq!(state(&signals), Some(State::Working));
+
+        fs::write(&file, "{\"at\":1,\"state\":\"blocked\"}\n").expect("rewrite");
+        assert_eq!(
+            state(&signals),
+            Some(State::Working),
+            "bytes already folded are not read again"
+        );
+
+        let mut f = OpenOptions::new().append(true).open(&file).expect("open");
+        f.write_all(b"{\"at\":2,\"state\":\"id")
+            .expect("half a line");
+        assert_eq!(state(&signals), Some(State::Working), "half a line waits");
+        f.write_all(b"le\"}\n").expect("the rest");
+        assert_eq!(state(&signals), Some(State::Idle));
+
+        fs::write(&file, "{\"at\":3,\"state\":\"prompt\"}\n").expect("shorter");
+        assert_eq!(
+            state(&signals),
+            Some(State::Prompt),
+            "a file that shrank is folded again from its start"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 }
