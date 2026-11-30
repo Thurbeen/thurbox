@@ -1,6 +1,6 @@
 use fleet_api::change_request::{
-    ChangeRequestDefaults, ChangeRequestStatus, DEFAULT_POLL_MS, DEFAULT_SETTLED_TTL_MS, NOTE_CAP,
-    Phase, Sequenced,
+    ChangeRequestDefaults, ChangeRequestStatus, DEFAULT_POLL_MS, DEFAULT_SETTLED_TTL_MS,
+    HAND_APPLIED_LABEL, NOTE_CAP, Phase, Sequenced,
 };
 use fleet_api::condition::ConditionStatus;
 use fleet_api::forge::{
@@ -654,44 +654,35 @@ fn a_settled_object_is_deleted_only_once_its_retention_passed() {
 }
 
 #[test]
-fn a_settled_mirror_no_task_ever_followed_is_kept_unless_its_spec_opts_in() {
+fn a_hand_applied_settled_mirror_is_kept_unless_its_spec_opts_in() {
     let mut obj = object(None);
     obj.spec = json!({"url": "https://forge.test/acme/widgets/pull/7"});
-    let input = ChangeRequestInput {
-        object: &obj,
-        observations: seen(snapshot(ChangeState::Merged)),
-        now: NOW,
-        defaults: ChangeRequestDefaults::default(),
-        followed: false,
-    };
-    let plan = ChangeRequestController.reconcile(&input).unwrap();
-    let settled: ChangeRequestStatus = serde_json::from_value(plan.status.unwrap()).unwrap();
+    obj.metadata
+        .labels
+        .insert(HAND_APPLIED_LABEL.into(), "true".into());
+    let (_, settled) = run(&obj, seen(snapshot(ChangeState::Merged)));
     assert_eq!(settled.phase, Phase::Settled);
-    assert_eq!(settled.ever_followed, Some(false));
     assert_eq!(settled.not_before, None, "no deletion is scheduled");
     obj.status = serde_json::to_value(&settled).unwrap();
-    let ages_later = NOW + 100 * TTL;
-    assert!(
-        !ChangeRequestController
-            .due(&obj, false, ages_later)
-            .unwrap()
-    );
+    let ages_later = NOW + 100 * DEFAULT_SETTLED_TTL_MS;
+    for followed in [false, true] {
+        assert!(
+            !ChangeRequestController
+                .due(&obj, followed, ages_later)
+                .unwrap()
+        );
+    }
     let (plan, _) = run_unfollowed(&obj, ages_later);
     assert!(!plan.delete, "a hand-applied mirror stays");
-    assert!(
-        ChangeRequestController.due(&obj, true, ages_later).unwrap(),
-        "a Task that declares it is recorded"
-    );
-    let (_, followed) = run_at(&obj, ChangeRequestObservations::default(), ages_later);
-    assert_eq!(followed.ever_followed, Some(true));
 
-    let opted_in = object(Some(&settled));
+    let mut opted_in = object(Some(&settled));
+    opted_in.metadata = obj.metadata.clone();
     let (plan, _) = run_unfollowed(&opted_in, settled.settled_at.unwrap() + TTL);
     assert!(plan.delete, "settledTtlMs in the spec opts in");
 }
 
 #[test]
-fn a_mirror_settled_before_everfollowed_existed_keeps_its_old_retention() {
+fn a_mirror_stored_before_the_label_existed_keeps_its_old_retention() {
     let mut obj = object(None);
     obj.spec = json!({"url": "https://forge.test/acme/widgets/pull/7"});
     obj.status = json!({
@@ -708,58 +699,10 @@ fn a_mirror_settled_before_everfollowed_existed_keeps_its_old_retention() {
 }
 
 #[test]
-fn a_new_follower_is_recorded_while_the_forge_poll_waits_out_retry_after() {
-    let mut obj = object(None);
-    obj.spec = json!({"url": "https://forge.test/acme/widgets/pull/7"});
-    let unfollowed = ChangeRequestInput {
-        object: &obj,
-        observations: seen(snapshot(ChangeState::Open)),
-        now: NOW,
-        defaults: ChangeRequestDefaults::default(),
-        followed: false,
-    };
-    let plan = ChangeRequestController.reconcile(&unfollowed).unwrap();
-    obj.status = plan.status.unwrap();
-    let throttled = ChangeRequestInput {
-        object: &obj,
-        observations: ChangeRequestObservations {
-            change: Some(ChangeObservation::Unknown {
-                kind: Uncertainty::Throttled,
-                why: "secondary rate limit".into(),
-                retry_after: Some(90_000),
-            }),
-            ..Default::default()
-        },
-        now: NOW + 10 * POLL,
-        defaults: ChangeRequestDefaults::default(),
-        followed: false,
-    };
-    let plan = ChangeRequestController.reconcile(&throttled).unwrap();
-    obj.status = plan.status.unwrap();
-    let waiting: ChangeRequestStatus = serde_json::from_value(obj.status.clone()).unwrap();
-    assert_eq!(waiting.ever_followed, Some(false));
-    let declared_at = NOW + 11 * POLL;
-    assert!(
-        ChangeRequestController
-            .due(&obj, true, declared_at)
-            .unwrap(),
-        "a Task declared it: the follower is recorded now"
-    );
-    assert!(
-        probes_at(&obj, Default::default(), declared_at).is_empty(),
-        "the forge still waits out retryAfter"
-    );
-    let (_, st) = run_at(&obj, ChangeRequestObservations::default(), declared_at);
-    assert_eq!(st.ever_followed, Some(true));
-    assert_eq!(st.not_before, waiting.not_before);
-}
-
-#[test]
 fn a_zero_retention_keeps_a_settled_mirror_forever() {
     let mut obj = object(None);
     obj.spec = json!({"url": "https://forge.test/acme/widgets/pull/7", "settledTtlMs": 0});
     let (_, settled) = run(&obj, seen(snapshot(ChangeState::Merged)));
-    assert_eq!(settled.ever_followed, Some(true));
     assert_eq!(settled.not_before, None);
     obj.status = serde_json::to_value(&settled).unwrap();
     let (plan, _) = run_unfollowed(&obj, NOW + 100 * TTL);

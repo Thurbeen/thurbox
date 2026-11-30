@@ -61,7 +61,6 @@ ChangeRequestController writes all of the status. Nobody else writes it.
 | `revision` | Each poll that changed a field below increments it. |
 | `state` | `{value, seq}`: `draft`, `open`, `closed` or `merged`, and the revision of its last change. |
 | `everReady` | `true` once the change was seen in a state other than `draft`. |
-| `everFollowed` | `true` once a Task declared the ChangeRequest, `false` before. Set on the first pass. |
 | `head` | `{id, checks, failing, seq, firstSeenAt}`: the head commit or patchset, its checks (`none`, `pending`, `passed`, `failed`) and the failing checks. |
 | `reviewDecision` | `{value, seq}`: `approved`, `changes-requested` or `none`. |
 | `mergeable` | `{value, reason}`: the forge's answer, `true`, `false` or `null` while the forge computes it. |
@@ -119,20 +118,21 @@ The controller deletes a ChangeRequest when all of these are true:
 1. The phase is Settled. A closed change settles after `closedGraceMs`.
 2. No Task declares it now.
 3. `settledTtlMs` has passed since `settledAt`. The default is three days.
-4. A Task declared it at some time (`everFollowed`), or its spec sets
-   `settledTtlMs`.
+4. It does not carry the label `changerequest.fleet.dev/hand-applied`, or
+   its spec sets `settledTtlMs`.
 
-So a ChangeRequest that a person applied and no Task ever declared stays.
-To let Fleet delete it, set `settledTtlMs` in its spec when you apply it.
+`fleet apply` adds that label to every ChangeRequest it writes.
+`fleet declare` does not. So a ChangeRequest that a person applied stays, also
+after a Task declares the same change. To let Fleet delete it, set
+`settledTtlMs` in its spec when you apply it.
 `settledTtlMs: 0`, in the spec or in `forge.settledTtlMs`, keeps a
 ChangeRequest forever.
 
-The rule reads only the stored status and the Task list, so a restart does
-not change it. A ChangeRequest that Fleet observed before it recorded
-`everFollowed` counts as declared once, as the older rule deleted every
-settled ChangeRequest. A ChangeRequest that settled while its retention was
-`0` keeps no deletion time: raising `forge.settledTtlMs` later does not
-reach it, so delete it yourself.
+The rule reads only the stored object and the Task list, so a restart does
+not change it. A ChangeRequest applied before Fleet added the label has no
+label, so the older rule's deletion still reaches it. A ChangeRequest that
+settled while its retention was `0` keeps no deletion time: raising
+`forge.settledTtlMs` later does not reach it, so delete it yourself.
 
 ## Related kinds
 

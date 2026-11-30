@@ -2,7 +2,9 @@ mod support;
 
 use std::fs;
 
-use fleet_api::change_request::{CLOSED_POLL_FACTOR, DEFAULT_POLL_MS, DEFAULT_SETTLED_TTL_MS};
+use fleet_api::change_request::{
+    CLOSED_POLL_FACTOR, DEFAULT_POLL_MS, DEFAULT_SETTLED_TTL_MS, HAND_APPLIED_LABEL,
+};
 use fleet_api::follow::worker_mark;
 use fleet_api::forge::{
     ChangeSnapshot, ChangeState, Checks, FailingCheck, HeadSeen, Mergeable, Note, NoteKind,
@@ -934,6 +936,12 @@ fn a_finished_mirror_no_task_declares_is_pruned_and_a_hand_applied_one_stays() {
     forge.set_change(PROJECT, "8", draft(vec![])).unwrap();
     declare(&env, "t1", URL).ok();
     env.apply(support::change_request(hand_url, json!({}))).ok();
+    assert_eq!(
+        env.change_request(&hand_cr)["metadata"]["labels"][HAND_APPLIED_LABEL],
+        "true"
+    );
+    assert!(env.change_request(&declared_cr)["metadata"]["labels"][HAND_APPLIED_LABEL].is_null());
+    declare(&env, "t1", hand_url).ok();
     env.reconcile().ok();
 
     forge.set_change(PROJECT, "7", merged()).unwrap();
@@ -943,11 +951,6 @@ fn a_finished_mirror_no_task_declares_is_pruned_and_a_hand_applied_one_stays() {
     for cr in [&declared_cr, &hand_cr] {
         assert_eq!(env.change_request_status(cr)["phase"], "Settled");
     }
-    assert_eq!(
-        env.change_request_status(&declared_cr)["everFollowed"],
-        true
-    );
-    assert_eq!(env.change_request_status(&hand_cr)["everFollowed"], false);
     assert!(
         env.change_request_status(&hand_cr)["notBefore"].is_null(),
         "a hand-applied mirror has no deletion scheduled"

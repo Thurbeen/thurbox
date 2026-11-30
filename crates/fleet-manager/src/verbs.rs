@@ -240,6 +240,9 @@ pub fn apply_change_request(
     if obj.metadata.name.is_empty() {
         obj.metadata.name = derived_name(&reference);
     }
+    obj.metadata
+        .labels
+        .insert(change_request::HAND_APPLIED_LABEL.into(), "true".into());
     store.validate(&obj)?;
     if !obj.status.is_null() {
         return Err(StoreError::Invalid(format!(

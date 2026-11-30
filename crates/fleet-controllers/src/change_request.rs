@@ -46,7 +46,7 @@ impl ChangeRequestController {
         let (_, st) = decode(input.object)?;
         if input.object.is_deleting()
             || st.phase == Phase::Settled
-            || !self.poll_due(input.object, input.followed, input.now)?
+            || !self.due(input.object, input.followed, input.now)?
         {
             return Ok(Vec::new());
         }
@@ -63,12 +63,6 @@ impl ChangeRequestController {
     }
 
     pub fn due(&self, object: &Object, followed: bool, now: Millis) -> Result<bool, StoreError> {
-        let unrecorded_follower =
-            followed && object.status.get("everFollowed").and_then(Value::as_bool) != Some(true);
-        Ok(unrecorded_follower || self.poll_due(object, followed, now)?)
-    }
-
-    fn poll_due(&self, object: &Object, followed: bool, now: Millis) -> Result<bool, StoreError> {
         let status = &object.status;
         let millis = |field: &str| status.get(field).and_then(Value::as_u64);
         let invalid =
@@ -165,12 +159,6 @@ impl Pass<'_, '_> {
     }
 
     fn advance(&mut self) {
-        let observed_before_the_flag = self.st.observed_at.is_some();
-        let ever_followed = self
-            .st
-            .ever_followed
-            .get_or_insert(observed_before_the_flag);
-        *ever_followed |= self.input.followed;
         if self.st.phase == Phase::Settled {
             return self.retain();
         }
@@ -217,7 +205,7 @@ impl Pass<'_, '_> {
         let settled_at = *self.st.settled_at.get_or_insert(now);
         let Some(ttl) = self
             .spec
-            .retention(&self.input.defaults, self.st.ever_followed == Some(true))
+            .retention(&self.input.defaults, self.hand_applied())
         else {
             self.st.not_before = None;
             return;
@@ -228,6 +216,14 @@ impl Pass<'_, '_> {
         } else {
             self.st.not_before = Some(until);
         }
+    }
+
+    fn hand_applied(&self) -> bool {
+        self.input
+            .object
+            .metadata
+            .labels
+            .contains_key(change_request::HAND_APPLIED_LABEL)
     }
 
     fn settle(&mut self, reason: &str, message: &str) {

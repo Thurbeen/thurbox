@@ -853,7 +853,7 @@ noUnresolvedThreads = true
 | --- | --- | --- |
 | `forge.callTimeoutMs` | `15000` | Bound for each forge CLI call. One observation of a change may make up to six such calls, and the manager lease is raised to outlast the port's reported worst case. |
 | `forge.closedGraceMs` | `604800000` | How long a closed change stays watched before it settles. |
-| `forge.settledTtlMs` | `259200000` | How long a settled ChangeRequest that no Task declares is retained before its controller deletes it. `0` keeps every settled ChangeRequest. A ChangeRequest that no Task ever declared is kept unless its own spec sets `settledTtlMs`; see [Retention](resources/change-request.md#retention). |
+| `forge.settledTtlMs` | `259200000` | How long a settled ChangeRequest that no Task declares is retained before its controller deletes it. `0` keeps every settled ChangeRequest. A ChangeRequest a person applied is kept unless its own spec sets `settledTtlMs`; see [Retention](resources/change-request.md#retention). |
 | `forge.relayNotes`, `forge.relayChecks` | `true` | Whether the [Forge controller](controllers/forge.md) relays new notes, and passed or failed checks, to a Task's worker. A Task's `spec.forge.relay` overrides each. |
 | `forge.relayBots` | `false` | Whether bot-authored notes are relayed to the worker. A selected policy that waits on bots relays their blockers regardless. |
 | `forge.noCheckGraceMs` | `300000` | How long `checksPassed` waits, from a head's first observation, for a check to appear before treating that checkless head as passed. |
