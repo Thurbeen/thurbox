@@ -49,9 +49,8 @@ in `website/`, or the page reflows when it decodes.
 `scripts/demo/record-doom.sh` writes `media/doom-easter-egg.mp4` plus its
 poster: asciinema records the real TUI and agg rasterises the cast. Doom is a **mod** there, not an agent — the script installs
 [`thurbox-doom`](https://github.com/Thurbeen/thurbox-doom) into the throwaway
-interface directory, seeds the `program` grant the settings modal would have written
-(trust is a decision made *in* a running interface, so there is deliberately no CLI
-for it), and presses `f5`. Everything the clip keeps is timed from that press:
+interface directory, where the pane holds the `program` capability it declares as
+soon as it loads, and presses `f5`. Everything the clip keeps is timed from that press:
 `trim-cast.mjs` prints when the first Doom frame appears, which is the origin to
 retime the phase variables from. Check which frame becomes the poster after any
 change, since Doom flashes the whole view red when the player is hit.

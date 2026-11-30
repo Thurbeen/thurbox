@@ -98,12 +98,10 @@ columns[#columns + 1] = { slot = "center" }</code></pre>
 <p>
   Then
   <kbd>F10</kbd>
-  &mdash; and trust it (settings &rarr; Interface &rarr;
-  <kbd>t</kbd>), because it shells out to
-  <code>top</code>
-  and an untrusted mod does not get
+  . It declares
   <code>run</code>
-  <strong>at all</strong>. Until you do, it draws the reason rather than a blank pane.
+  because it shells out to
+  <code>top</code>, and a mod holds every capability it declares as soon as it loads.
 </p>
 <div class="info-box">
   <p>
@@ -164,11 +162,11 @@ columns[#columns + 1] = { slot = "center" }</code></pre>
 
 
 <h2 id="running-programs">
-  Running programs, and trust
+  Running programs
   <a href="#running-programs" class="heading-anchor">#</a>
 </h2>
 <p>
-  Two capabilities reach outside thurbox, and they are two separate decisions.
+  Two capabilities reach outside thurbox, and they are two separate capabilities.
 </p>
 <p>
   <strong>Reading a program's output.</strong>
@@ -192,26 +190,23 @@ columns[#columns + 1] = { slot = "center" }</code></pre>
 <p>
   The second is
   <strong>not</strong>
-  covered by trusting the first, and that is deliberate: none of the bounds that make reading output
-  safe apply to a program held open on your keystrokes. Trusting a pane to poll
+  covered by the first, and that is deliberate: none of the bounds that make reading output
+  safe apply to a program held open on your keystrokes. Polling
   <code>top</code>
-  every few seconds is a different decision, so it is asked separately &mdash; and the Interface tab
-  says which of the two a file wants before you decide.
+  every few seconds is a different power, so it is a separate capability &mdash; and the Interface
+  tab says which of the two a file holds.
 </p>
 <p>
-  It is granted per mod, and only after you trust that mod: settings
-  (<code>Ctrl+,</code>) &rarr;
+  Mods run in-process with your rights. A mod holds every capability it declares as soon as it
+  loads. There is no approval prompt. Install only mods you trust, and read a mod before you
+  install it. To stop a mod, turn it off in settings (<code>Ctrl+,</code>) &rarr;
   <code>]</code>
   &rarr; select it &rarr;
-  <code>t</code>. Trust is keyed to the file's absolute path with a digest recorded, so a trusted
-  file that changes afterwards is shown as
-  <code>trusted &middot; modified</code>. Revoking takes effect on the next frame.
+  <kbd>space</kbd>. That takes effect on the next frame.
 </p>
 <p>
   This is not a sandbox and does not pretend to be one. A program thurbox runs for you has your
-  authority, and no gate here changes that. What trust buys is that nothing runs
-  <em>unasked</em>. Treat a mod you did not write the way you would treat a shell profile
-  someone sent you.
+  authority.
 </p>
 
 <h2 id="writing-one">
@@ -282,7 +277,7 @@ columns[#columns + 1] = { slot = "center" }</code></pre>
   so updates are a fetch and your edits are protected by git rather than by us. The
   lock records the commit, so the same spec reproduces the same bytes. Installing one
   puts that repository's files on your disk, executables included; nothing runs
-  without the capability you grant.
+  without a capability the mod declares.
 </p>
 <p>
   A bare name resolves to the repository's examples at
@@ -296,13 +291,9 @@ columns[#columns + 1] = { slot = "center" }</code></pre>
   <strong>never writes your arrangement</strong>
   &mdash; adding a pane is two edits, and
   <code>mod check</code>
-  fails loudly on the missing second one instead of guessing at it. And installing grants nothing:
-  a pane that asks to run programs still draws how to trust it until you do. Trust for an installed
-  pane is recorded against the source and version it was granted for, so an ordinary release asks
-  you again rather than reading as tampering &mdash; while contents that change
-  <em>within</em>
-  one version still show up, because from outside a local edit and an upstream substitution are the
-  same thing.
+  fails loudly on the missing second one instead of guessing at it. And an installed pane holds
+  every capability it declares as soon as it loads, with no prompt &mdash; so read a mod before
+  you install it.
 </p>
 <p>
   <strong>A mod can react as well as draw.</strong>
@@ -412,8 +403,8 @@ columns[#columns + 1] = { slot = "center" }</code></pre>
         arrangement
       </td>
       <td>
-        <code>run</code>, and only for the two targets the kernel does not compute; untrusted it
-        still draws the branch diff
+        <code>run</code>, and only for the two targets the kernel does not compute; without it
+        it still draws the branch diff
       </td>
     </tr>
     <tr>

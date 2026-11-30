@@ -380,7 +380,9 @@ impl App {
         {
             self.refuse_program(
                 name,
-                format!("{owner} may not run a program — trust it in settings → Interface"),
+                format!(
+                    "{owner} may not run a program — it does not declare the program capability"
+                ),
             );
             return;
         }

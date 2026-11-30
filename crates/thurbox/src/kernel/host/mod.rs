@@ -394,7 +394,6 @@ pub struct LuaHost {
     queue: Queue,
     behalf: Rc<RefCell<Option<Vec<String>>>>,
     runs: Rc<RefCell<Vec<(String, super::runs::Request)>>>,
-    trusted: Rc<RefCell<Vec<String>>>,
     disabled: Rc<RefCell<Vec<String>>>,
     run_answers: Rc<RefCell<RunAnswers>>,
     pub mods: Vec<Mod>,
@@ -513,7 +512,6 @@ impl LuaHost {
             queue: Queue::default(),
             behalf: Rc::new(RefCell::new(None)),
             runs: Rc::new(RefCell::new(Vec::new())),
-            trusted: Rc::new(RefCell::new(Vec::new())),
             disabled: Rc::new(RefCell::new(disabled)),
             run_answers: Rc::new(RefCell::new(std::collections::HashMap::new())),
             roots: Roots::default(),
@@ -1057,7 +1055,7 @@ impl LuaHost {
     }
 
     pub fn may(&self, loaded: &Mod, capability: Capability) -> bool {
-        loaded.capabilities.contains(&capability) && self.trusted.borrow().contains(&loaded.path)
+        loaded.capabilities.contains(&capability)
     }
 
     pub fn may_path(&self, path: &str, capability: Capability) -> bool {
@@ -1127,10 +1125,6 @@ impl LuaHost {
 
     pub fn set_disabled(&self, paths: Vec<String>) {
         *self.disabled.borrow_mut() = paths;
-    }
-
-    pub fn set_trusted(&self, paths: Vec<String>) {
-        *self.trusted.borrow_mut() = paths;
     }
 
     pub fn poll_files(&self) -> bool {

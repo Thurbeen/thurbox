@@ -58,7 +58,6 @@ fn the_inventory_view_draws_what_the_kernel_computed() {
         &HashSet::new(),
         &HashSet::new(),
         None,
-        &|_| inventory::Trust::NotAsked,
         &|_| false,
     );
 
@@ -220,7 +219,6 @@ fn the_arrangement_decides_which_panes_have_a_rect() {
         &HashSet::new(),
         &placed(&host, 120, 40),
         None,
-        &|_| inventory::Trust::NotAsked,
         &|_| false,
     );
     let notes = rows
@@ -260,7 +258,6 @@ fn removing_every_pane_is_an_empty_interface_rather_than_a_fault() {
         &HashSet::new(),
         &HashSet::new(),
         None,
-        &|_| inventory::Trust::NotAsked,
         &|_| false,
     );
     assert!(
@@ -428,7 +425,6 @@ fn a_float_drawing_nothing_is_reported_on_demand_rather_than_on_screen() {
             .into_iter()
             .collect(),
         None,
-        &|_| inventory::Trust::NotAsked,
         &|_| false,
     );
     let state_of = |path: &str| {
@@ -481,7 +477,6 @@ fn the_interface_ships_guidance_and_lists_it_as_a_doc() {
         &HashSet::new(),
         &HashSet::new(),
         None,
-        &|_| inventory::Trust::NotAsked,
         &|_| false,
     );
     let row = rows
@@ -532,7 +527,7 @@ fn the_demo_examples_load_and_stack_where_the_layout_says() {
     assert!(
         top.capabilities
             .contains(&thurbox::kernel::host::Capability::Run),
-        "the example declares `run`, so the trust prompt has something to be about"
+        "the example declares `run`, so it holds it"
     );
 
     let wide = resolve(

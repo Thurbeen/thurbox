@@ -222,7 +222,6 @@ pub struct Registry {
     setting_overrides: BTreeMap<String, Value>,
     pill_overrides: BTreeMap<String, serde_json::Value>,
     disabled: BTreeSet<String>,
-    trusted: BTreeMap<String, Granted>,
     load_warnings: Vec<String>,
     origin: Origin,
     version: u64,
@@ -247,11 +246,7 @@ impl Registry {
         registry.pill_overrides = pills;
         match read_decisions() {
             Decisions::Absent => {}
-            Decisions::Read(trusted, disabled, notes) => {
-                registry.trusted = trusted;
-                registry.disabled = disabled;
-                warnings.extend(notes);
-            }
+            Decisions::Read(disabled) => registry.disabled = disabled,
             Decisions::Unreadable(note) => warnings.push(note),
         }
 
@@ -429,44 +424,6 @@ impl Registry {
         }
         self.persist_decisions()?;
         Ok(off)
-    }
-
-    pub fn trusted_digest(&self, path: &str) -> Option<&str> {
-        self.trusted.get(path).map(Granted::digest)
-    }
-
-    pub fn trusted_pin(&self, path: &str) -> Option<&str> {
-        match self.trusted.get(path) {
-            Some(Granted::Managed { pin, .. }) => Some(pin.as_str()),
-            _ => None,
-        }
-    }
-
-    pub fn trust(&mut self, path: &str, contents: &str) -> Result<(), String> {
-        self.mark_changed();
-        self.trusted.insert(
-            path.to_string(),
-            Granted::Contents(super::bundled::digest(contents)),
-        );
-        self.persist_decisions()
-    }
-
-    pub fn trust_installed(&mut self, path: &str, pin: &str, contents: &str) -> Result<(), String> {
-        self.mark_changed();
-        self.trusted.insert(
-            path.to_string(),
-            Granted::Managed {
-                pin: pin.to_string(),
-                digest: super::bundled::digest(contents),
-            },
-        );
-        self.persist_decisions()
-    }
-
-    pub fn revoke(&mut self, path: &str) -> Result<(), String> {
-        self.mark_changed();
-        self.trusted.remove(path);
-        self.persist_decisions()
     }
 
     pub fn bindings(&self) -> &[Binding] {
@@ -804,10 +761,7 @@ impl Registry {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| format!("create config dir: {e}"))?;
         }
-        let json = serde_json::json!({
-            "trusted": self.trusted,
-            "disabled": self.disabled,
-        });
+        let json = serde_json::json!({ "disabled": self.disabled });
         let text = serde_json::to_string_pretty(&json).map_err(|e| e.to_string())?;
         crate::paths::write_atomically(&path, &text)
             .map_err(|e| format!("write {}: {e}", path.display()))
@@ -910,7 +864,7 @@ pub fn validate_overrides() -> Vec<String> {
 pub fn validate_decisions() -> Vec<String> {
     match read_decisions() {
         Decisions::Absent => Vec::new(),
-        Decisions::Read(_, _, notes) => notes,
+        Decisions::Read(_) => Vec::new(),
         Decisions::Unreadable(note) => vec![note],
     }
 }
@@ -929,7 +883,7 @@ fn decisions_path() -> Option<PathBuf> {
 
 enum Decisions {
     Absent,
-    Read(BTreeMap<String, Granted>, BTreeSet<String>, Vec<String>),
+    Read(BTreeSet<String>),
     Unreadable(String),
 }
 
@@ -943,11 +897,7 @@ fn read_decisions() -> Decisions {
         Err(e) => return Decisions::Unreadable(format!("{}: {e}", path.display())),
     };
     match serde_json::from_str::<serde_json::Value>(&text) {
-        Ok(parsed) => {
-            let mut notes = Vec::new();
-            let trusted = read_trusted(&parsed, &mut notes);
-            Decisions::Read(trusted, read_disabled(&parsed), notes)
-        }
+        Ok(parsed) => Decisions::Read(read_disabled(&parsed)),
         Err(e) => Decisions::Unreadable(format!("{}: {e}", path.display())),
     }
 }
@@ -966,25 +916,6 @@ type Overrides = (
     BTreeMap<String, serde_json::Value>,
     Vec<String>,
 );
-
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(untagged)]
-enum Granted {
-    Contents(String),
-    Managed { pin: String, digest: String },
-}
-
-impl Granted {
-    fn digest(&self) -> &str {
-        match self {
-            Granted::Contents(digest) | Granted::Managed { digest, .. } => digest.as_str(),
-        }
-    }
-}
-
-fn path_display(path: &str) -> &str {
-    path.rsplit(['/', '\\']).next().unwrap_or(path)
-}
 
 fn read_overrides() -> Overrides {
     let Some(path) = overrides_path() else {
@@ -1060,27 +991,6 @@ fn read_pills(
     pills
 }
 
-fn read_trusted(
-    parsed: &serde_json::Value,
-    warnings: &mut Vec<String>,
-) -> BTreeMap<String, Granted> {
-    let mut trusted = BTreeMap::new();
-    let Some(map) = parsed.get("trusted").and_then(|v| v.as_object()) else {
-        return trusted;
-    };
-    for (path, granted) in map {
-        if let Some(grant) = read_grant(granted) {
-            trusted.insert(path.clone(), grant);
-        } else if granted.is_object() {
-            warnings.push(format!(
-                "{}: trusted[{path}] is not a grant; ignoring it",
-                path_display(path)
-            ));
-        }
-    }
-    trusted
-}
-
 fn read_disabled(parsed: &serde_json::Value) -> BTreeSet<String> {
     let Some(list) = parsed.get("disabled").and_then(|v| v.as_array()) else {
         return BTreeSet::new();
@@ -1089,19 +999,6 @@ fn read_disabled(parsed: &serde_json::Value) -> BTreeSet<String> {
         .filter_map(|v| v.as_str())
         .map(str::to_string)
         .collect()
-}
-
-fn read_grant(granted: &serde_json::Value) -> Option<Granted> {
-    if let Some(digest) = granted.as_str() {
-        return Some(Granted::Contents(digest.to_string()));
-    }
-    let object = granted.as_object()?;
-    let pin = object.get("pin").and_then(|v| v.as_str())?;
-    let digest = object.get("digest").and_then(|v| v.as_str())?;
-    Some(Granted::Managed {
-        pin: pin.to_string(),
-        digest: digest.to_string(),
-    })
 }
 
 fn value_to_json(value: &Value) -> serde_json::Value {
@@ -1469,46 +1366,37 @@ mod tests {
     }
 
     #[test]
-    fn trust_is_recorded_with_the_contents_it_was_granted_for() {
+    fn an_old_trusted_section_loads_quietly_and_the_next_save_drops_it() {
         let home = tempfile::TempDir::new().expect("tempdir");
-        std::env::set_var("THURBOX_CONFIG_DIR", home.path());
+        let _guard = crate::paths::TestPathGuard::new(home.path());
+        let store = decisions_path().expect("a store path");
+        std::fs::create_dir_all(store.parent().expect("parent")).expect("mkdir");
+        let old = serde_json::json!({
+            "trusted": {
+                "/ui/mods/mine.lua": "sha256:feedface",
+                "/ui/mods/atlas/88_atlas.lua": { "pin": "atlas@v1", "digest": "sha256:cafe" },
+                "/ui/mods/odd.lua": { "neither": true },
+            },
+            "disabled": ["/ui/mods/40_review.lua"],
+        });
+        std::fs::write(&store, old.to_string()).expect("write store");
 
-        let mut registry = Registry::default();
-        assert!(!registry.trusted_digest("/ui/mods/mine.lua").is_some());
+        let mut registry = Registry::load();
+        assert!(registry.warnings().is_empty(), "{:?}", registry.warnings());
+        assert!(registry.is_disabled("/ui/mods/40_review.lua"));
 
         registry
-            .trust("/ui/mods/mine.lua", "return {}")
-            .expect("trust");
-        assert!(registry.trusted_digest("/ui/mods/mine.lua").is_some());
-        let recorded = registry
-            .trusted_digest("/ui/mods/mine.lua")
-            .expect("a digest is recorded");
-        assert_eq!(recorded, super::super::bundled::digest("return {}"));
-
-        assert!(!registry.trusted_digest("/ui/mods/other.lua").is_some());
-
-        registry.revoke("/ui/mods/mine.lua").expect("revoke");
-        assert!(!registry.trusted_digest("/ui/mods/mine.lua").is_some());
-        registry.revoke("/ui/mods/never.lua").expect("idempotent");
-
-        std::env::remove_var("THURBOX_CONFIG_DIR");
-    }
-
-    #[test]
-    fn trust_survives_being_written_and_read_back() {
-        let home = tempfile::TempDir::new().expect("tempdir");
-        std::env::set_var("THURBOX_CONFIG_DIR", home.path());
-
-        let mut written = Registry::load();
-        written.trust("/ui/mods/mine.lua", "body").expect("trust");
-
-        let read = Registry::load();
-        assert!(
-            read.trusted_digest("/ui/mods/mine.lua").is_some(),
-            "a decision that does not survive a restart is not a decision"
+            .set_disabled("/ui/mods/50_more.lua", true)
+            .expect("save");
+        let saved: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&store).expect("read store"))
+                .expect("json");
+        assert_eq!(
+            saved,
+            serde_json::json!({
+                "disabled": ["/ui/mods/40_review.lua", "/ui/mods/50_more.lua"],
+            })
         );
-
-        std::env::remove_var("THURBOX_CONFIG_DIR");
     }
 
     #[test]
@@ -1544,8 +1432,8 @@ mod tests {
         let decisions = r#"{"bindings":{},"settings":{"sessions.group_by_repo":false}}"#;
         std::fs::write(&path, decisions).expect("write");
         let store = decisions_path().expect("a store path");
-        let grants = r#"{"disabled":["/ui/mods/40_review.lua"],"trusted":{}}"#;
-        std::fs::write(&store, grants).expect("write store");
+        let choices = r#"{"disabled":["/ui/mods/40_review.lua"]}"#;
+        std::fs::write(&store, choices).expect("write store");
 
         let mut registry = Registry::default();
         registry.declare(
@@ -1558,10 +1446,6 @@ mod tests {
         registry
             .set_disabled("/ui/mods/10_sessions.lua", true)
             .expect("disable");
-        registry
-            .trust("/ui/mods/10_sessions.lua", "-- mine")
-            .expect("trust");
-        registry.revoke("/ui/mods/10_sessions.lua").expect("revoke");
 
         assert_eq!(
             std::fs::read_to_string(&path).expect("read"),
@@ -1570,8 +1454,8 @@ mod tests {
         );
         assert_eq!(
             std::fs::read_to_string(&store).expect("read store"),
-            grants,
-            "the user's grants were overwritten by a registry that never read them"
+            choices,
+            "the user's choices were overwritten by a registry that never read them"
         );
     }
 
@@ -1742,8 +1626,8 @@ mod tests {
         let (bindings, pills) = banded();
         registry.declare_all(bindings, Vec::new(), pills);
         registry
-            .trust("/ui/mods/mine.lua", "return {}")
-            .expect("trust");
+            .set_disabled("/ui/mods/mine.lua", true)
+            .expect("persist");
 
         let mut reloaded = Registry::load();
         let (bindings, pills) = banded();

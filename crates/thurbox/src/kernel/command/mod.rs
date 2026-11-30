@@ -301,8 +301,8 @@ impl Command {
         };
         Some({
             format!(
-                "{who} may not {doing} without the {:?} capability — declare it and trust \
-                 the file in settings → Interface",
+                "{who} may not {doing} without the {:?} capability — declare it in the \
+                 mod's capabilities",
                 need.as_str()
             )
         })

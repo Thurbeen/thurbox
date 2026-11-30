@@ -207,8 +207,8 @@ with a mechanism rather than a review habit:
    unreachable host.
    *Enforced by* mlua's `send` feature being deliberately left off, which
    makes "plugins never touch the render thread" a compile error.
-4. **Capabilities by absence** — an ungranted capability is *not in the
-   environment*; `io`, `os`, `debug`, `package` and the loaders are
+4. **Capabilities by absence** — a capability a mod does not declare is
+   *not in its environment*; `io`, `os`, `debug`, `package` and the loaders are
    withheld.
    *Enforced by* `thurbox.yml` (selene's stdlib for `ui/`, which declares
    no `base:`), `lua-language-server`'s `runtime.builtin`, and

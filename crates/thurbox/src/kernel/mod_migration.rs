@@ -402,21 +402,6 @@ fn state_rewritten(path: &Path, ui_dir: Option<&Path>) -> Result<(String, bool),
         planned_destination(ui_dir, &key.replace('\\', "/"))
     };
     let mut changed = false;
-    if let Some(trusted) = parsed.get_mut("trusted").and_then(Value::as_object_mut) {
-        let keys: Vec<String> = trusted.keys().cloned().collect();
-        for key in keys {
-            let Some(renamed) = rename(&key) else {
-                continue;
-            };
-            if trusted.contains_key(&renamed) {
-                continue;
-            }
-            if let Some(grant) = trusted.remove(&key) {
-                trusted.insert(renamed, grant);
-                changed = true;
-            }
-        }
-    }
     if let Some(disabled) = parsed.get_mut("disabled").and_then(Value::as_array_mut) {
         for entry in disabled.iter_mut() {
             if let Some(renamed) = entry.as_str().and_then(rename) {
@@ -733,7 +718,7 @@ mod tests {
     }
 
     #[test]
-    fn trust_keys_move_absolute_and_relative_but_not_a_kept_clash() {
+    fn disabled_keys_move_and_an_old_trusted_section_is_left_alone() {
         let root = tempfile::tempdir().expect("tempdir");
         let ui = root.path().join("ui");
         write(&ui.join("plugins/10_a.lua"), "-- a\n");
@@ -763,10 +748,7 @@ mod tests {
         assert!(migration.errors.is_empty(), "{migration:?}");
         let state = read_json(&root.path().join(STATE_FILE));
         let trusted = state["trusted"].as_object().expect("trusted");
-        assert_eq!(trusted[&absolute("mods/10_a.lua")], "one");
-        assert_eq!(trusted[&absolute("plugins/20_kept.lua")], "two");
-        assert_eq!(trusted["mods/10_a.lua"], "three");
-        assert_eq!(trusted[&elsewhere], "four");
+        assert_eq!(trusted[&absolute("plugins/10_a.lua")], "one");
         assert_eq!(trusted.len(), 4);
         assert_eq!(
             state["disabled"],
@@ -786,7 +768,7 @@ mod tests {
         let key = ui.join("plugins/10_a.lua").to_string_lossy().into_owned();
         write(
             &root.path().join(STATE_FILE),
-            &serde_json::json!({ "trusted": { &key: "d" }, "disabled": [] }).to_string(),
+            &serde_json::json!({ "disabled": [&key] }).to_string(),
         );
 
         let first = migrate(Some(&ui), Some(root.path()));
@@ -796,8 +778,8 @@ mod tests {
         assert_eq!(manifest["mods/64_menu.lua"]["removed"], true);
         let state = read_json(&root.path().join(STATE_FILE));
         assert_eq!(
-            state["trusted"][ui.join("mods/10_a.lua").to_string_lossy().as_ref()],
-            "d"
+            state["disabled"],
+            serde_json::json!([ui.join("mods/10_a.lua").to_string_lossy()])
         );
 
         let again = migrate(Some(&ui), Some(root.path()));

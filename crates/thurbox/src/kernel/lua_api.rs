@@ -768,9 +768,8 @@ pub static CHROME: Class = Class {
 pub static GRANTED: Class = Class {
     name: "thurbox.Granted",
     doc: &[
-        "Capabilities THIS mod has been granted. A boolean about a decision the",
-        "user already made; it grants nothing. Absent, like `thurbox.runs`, for a",
-        "mod that declares no capability.",
+        "Capabilities THIS mod holds: the ones it declares. A loaded mod holds",
+        "them all. Absent, like `thurbox.runs`, for a mod that declares no capability.",
     ],
     exact: true,
     fields: &[

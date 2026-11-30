@@ -5,7 +5,7 @@ use std::process::Command;
 
 use thurbox::kernel::bundled;
 use thurbox::kernel::host::LuaHost;
-use thurbox::kernel::inventory::{self, State, Trust};
+use thurbox::kernel::inventory::{self, State};
 use thurbox::kernel::registry::Registry;
 
 fn pane(name: &str) -> String {
@@ -144,7 +144,6 @@ fn a_disabled_file_reads_as_disabled_rather_than_failed() {
         &HashSet::new(),
         &HashSet::new(),
         host.error.as_deref(),
-        &|_| Trust::NotAsked,
         &|path| path == "mods/90_mine.lua",
     );
     let mine = rows
@@ -248,7 +247,7 @@ fn a_failed_decision_save_leaves_every_existing_decision_intact() {
     assert_eq!(
         std::fs::read_to_string(&store).expect("read the store after failed save"),
         decisions,
-        "trust and disabled choices must survive a failed save"
+        "the disabled choices must survive a failed save"
     );
     assert_eq!(
         std::fs::read_to_string(&ui_json).expect("read ui.json after failed save"),

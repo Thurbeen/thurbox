@@ -475,7 +475,6 @@ fn list() -> Result<CommandOutput, String> {
     let host = crate::kernel::host::LuaHost::new(&dir);
     let sources = crate::kernel::bundled::sources(&dir);
     let registry = crate::kernel::registry::Registry::load();
-    let lock = crate::kernel::packages::read_lock(&dir).unwrap_or_default();
     let managed: std::collections::BTreeMap<String, String> =
         crate::kernel::packages::read_spec(&dir)
             .map(|spec| {
@@ -496,7 +495,6 @@ fn list() -> Result<CommandOutput, String> {
         &Default::default(),
         &placed,
         host.error.as_deref(),
-        &|path| crate::kernel::packages::trust_of(&dir, path, &lock, &registry),
         &|path| registry.is_disabled(&dir.join(path).to_string_lossy()),
     );
 

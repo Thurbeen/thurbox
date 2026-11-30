@@ -10,10 +10,10 @@
 > `mods.lock` records the commit each installed pane resolved to, so pin what
 > you install and re-run `thurbox-cli mod check` after an upgrade.
 >
-> **Mods are trusted code.** They run in-process with whatever capabilities
-> the kernel grants. Install one the
-> way you would install a shell script from a stranger — which is to say, read
-> it first.
+> **Mods run in-process with your rights.** A mod holds every capability it
+> declares as soon as it loads. There is no approval prompt. Install only mods
+> you trust, and read a mod before you install it. To stop a mod, turn it off
+> in settings → Interface (select it, press `space`).
 
 A mod is one `.lua` file. Drop it in your mod directory and it loads on the
 next save; there is no build step and no restart.
@@ -331,7 +331,7 @@ and takes no input, and the message band says why, once per failure.
 | `command(kind, opts)` | The only way to change anything. Enqueues and returns |
 | `state` | Private to your mod. Survives a reload; **not** a restart |
 | `store` | Shared by every mod — the bus between them. Same lifetime as `state` |
-| `files.list/read` | Directory entries and file text, rooted at a session's directory. Needs the `files` capability and your trust |
+| `files.list/read` | Directory entries and file text, rooted at a session's directory. Needs the `files` capability |
 | `text.width/truncate/pad` | Display width in terminal COLUMNS, and the two cuts that spend a budget in it |
 | `thurbox.api` | The mod API contract number. It moves only when a published field is removed or changes meaning; `requires_api` in your declaration table names the one you need |
 | `session.meta` | On each `thurbox.sessions` row: the session's `ui.*` meta keys by full key (`meta["ui.note"]`). Absent when there are none, which is every row the Fleet engine publishes. Treat them as untrusted text: one line, control and invisible characters (bidi overrides, zero-width spaces, tag characters, Hangul fillers) stripped, at most 256 characters, 32 keys per session. Other keys are never published, nor is a `ui.*` key carrying such a character. The bundled list draws `ui.note` muted on the row and groups by `ui.group` |
@@ -346,8 +346,8 @@ global you assign is invisible to every other mod, and `require` gives you your
 own copy of a module. Share through `store`. The library everyone reads —
 `string`, `table`, `math`, `coroutine`, `utf8`, `text` — is read-only, so
 `string.upper = …` fails the load rather than changing another pane. This is what
-lets a grant belong to one file: code you write always acts as you, whichever
-pane happens to call it.
+lets a capability belong to one file: code you write always acts as you,
+whichever pane happens to call it.
 
 That is worth stating on its own, because it is easy to read `require` as "the
 `lib/` the interface shipped": **a pure-Lua library can be vendored into a mod's
@@ -359,12 +359,12 @@ need anything added to the sandbox.
 
 What that does *not* reach is native code. `package` is absent, so there is no
 `loadlib` and no C module: anything with a compiled component (tree-sitter, PCRE2)
-is out, and would be out even with a grant, because Lua runs on the loop thread and
+is out, and would be out even with a capability, because Lua runs on the loop thread and
 a blocking call there freezes the frame. `run` and a program pane exist precisely
 because they are off the render path by construction.
 
 **There is no filesystem, no process spawning and no network.** Not because they
-are blocked — because they are not there. A capability you were not granted is
+are blocked — because they are not there. A capability your mod does not declare is
 absent from the environment, so there is nothing to call. `io`, `os`, `debug`,
 `dofile`, `loadfile`, `print`, `warn` and `rawset` are all withheld.
 
@@ -374,7 +374,7 @@ them every withheld capability is declared absent, so reaching for one is a lint
 error rather than a nil-index at the moment someone opens your pane. `stylua ui`
 formats. All three run in CI; selene and stylua also run on commit.
 
-`thurbox.yml` lists the granted set and inherits no `base:`, the same shape
+`thurbox.yml` lists the library a mod gets and inherits no `base:`, the same shape
 `kernel::host::mod_stdlib` and `install_api` build; keep the three in step.
 Inheriting `lua53` and marking names `removed` does not work: selene applies
 `removed` to plain functions but not to a table's fields. Three names stay out
@@ -1388,7 +1388,7 @@ and the removal is permanent. The confirmation says which one you are about to
 do — read it.
 
 A disabled mod is genuinely absent, not dormant: it declares no keys, offers
-no settings, occupies no slot and is granted no capability. Two things follow
+no settings, occupies no slot and holds no capability. Two things follow
 that are worth knowing. Its key is **free** while it is off, so another mod
 may claim it — and turning the first one back on can then surface a conflict that
 did not exist. And a **broken** disabled mod reports nothing, because nothing
@@ -1398,16 +1398,12 @@ tried to load it; its error reappears when you turn it on.
 
 A pane over `git status`, `docker compose ps` or `npm outdated` needs to *run*
 those, and Lua here has no process, no filesystem and no network. `run` is the
-one door, and it opens only for a mod that asks for it and that you have
-trusted.
+one door, and it opens only for a mod that declares it.
 
 ```lua
 capabilities = { "run" },          -- declare it, or `run` is not a function
 
 render = function(ctx)
-  if not run then                 -- absent until you are trusted; draw that
-    return needs_trust(ctx)
-  end
   run("status", "git status --porcelain", { session = id, ttl = 2 })
   local got = (thurbox.runs or {}).status
   if got and got.state == "done" and got.ok then
@@ -1442,16 +1438,13 @@ its own `ttl`: without it every frame after the answer went stale would start
 another copy. `refresh = true` overrides freshness; that is what a "reload" key
 does.
 
-**Trusting a mod** is settings (`Ctrl+,`) → `]` → select it → `t`, then `t`
-again to confirm what the footer says it will hold. The
-Interface tab shows which files ask for a capability, which are trusted, and
-whether a trusted file has changed since you trusted it. Revoking takes effect on
-the next frame.
+**A mod that declares `run` holds it as soon as it loads.** There is no
+approval prompt. The Interface tab shows which capabilities each file holds. To
+stop a mod, turn it off there with `space`; that takes effect on the next frame.
 
 This is not a sandbox and does not pretend to be one. A program thurbox runs for
-you has your authority, and no gate here changes that — what trust buys is that
-nothing runs *unasked*, per mod, revocably. Treat a mod you did not write
-the way you would treat a shell profile someone sent you.
+you has your authority. Install only mods you trust, and read a mod before you
+install it.
 
 **The kernel's bounds**, which a mod cannot raise: output is capped per stream
 and flagged when truncated, a run times out (30 s by default, `timeout = n` up to
@@ -1472,8 +1465,8 @@ It runs in your home directory whatever session is selected, and needs no
 decides that. A `machine` other than `"session"` (the default) or `"local"` fails
 rather than falling back, because guessing would run the program somewhere you
 did not ask for: `"host:<name>"` names another machine, and its run fails.
-This grants nothing new: a session's runs already execute here as you, so it is
-the same `run` capability and the same trust.
+This adds nothing new: a session's runs already execute here as you, so it is
+the same `run` capability.
 
 **Retire keys explicitly.** Answers belong to `(mod, key)`, not to the
 program or target. A fresh or in-flight key ignores another request even if its
@@ -1485,8 +1478,8 @@ run_forget("quota:retired-host")
 ```
 
 The nonempty string key is required; unknown or repeated keys are a no-op. It
-returns no values. Like `run`, this function is absent without the mod's
-existing `run` declaration and trust grant. It removes that owner's cached
+returns no values. Like `run`, this function is absent unless the mod
+declares `run`. It removes that owner's cached
 answer and queued request; other owners' identical keys are untouched. Both
 operations are asynchronous and preserve Lua call order, so
 `run_forget(key); run(key, program, opts)` starts a new request. Published reads
@@ -1513,8 +1506,8 @@ After a Lua VM rebuild or reload, reconcile the mod's published
 have reset while core answers for the surviving mod path remain.
 Each capture retains at most 256 KiB of bytes per stream before UTF-8 decoding,
 which can expand invalid bytes into replacement characters. The same `run`
-grant authorizes configured hosts without sessions: trust remains shell-level
-user authority, rather than a per-host sandbox.
+capability covers configured hosts without sessions: it is shell-level user
+authority, not a per-host sandbox.
 
 ## Driving sessions and reading files
 
@@ -1531,20 +1524,21 @@ for good, and those need the `sessions` capability:
 Any other `action` runs the handler of the mod that declared it — but as your
 request. Every request carries the chain of mods it came through, the one that
 first asked first, and is allowed only with what *every* mod in that chain
-holds: a pane holding no grant cannot have a trusted one `send` for it, however
-many actions it forwards through, and a trusted pane does not lend its grant to a
-handler it asks. A key or a click the user makes runs the handler under its own
+declares: a pane that does not declare `sessions` cannot have one that does
+`send` for it, however many actions it forwards through, and a pane that declares
+a capability does not lend it to a handler it asks. A key or a click the user
+makes runs the handler under its own
 name.
 
 `open` needs `run` instead: a URL carries whatever is in it to the network
-without a click. `program` needs `program`. Every other verb needs no grant, and
+without a click. `program` needs `program`. Every other verb needs no capability, and
 the kernel lists each one's answer explicitly, so a new verb cannot slip through
-by default. Without the grant the command is refused with a message naming the
-capability, and `command.failed` carries it. A `delete` without `force` needs no
-grant; Fleet has no undo window, so it deletes the Task like a forced one.
+by default. A mod that does not declare the capability has the command refused
+with a message naming it, and `command.failed` carries it. A `delete` without
+`force` needs no capability; Fleet has no undo window, so it deletes the Task like a forced one.
 
-`files.list` and `files.read` need the `files` capability, and are absent until it
-is granted, as `run` is. A session's directory holds its `.env` files and keys, and
+`files.list` and `files.read` need the `files` capability, and are absent unless
+the mod declares it, as `run` is. A session's directory holds its `.env` files and keys, and
 a pane that can read them and `send` could hand them to an agent.
 
 `files.read(session, path)` is asynchronous in mod API 2. It returns `nil`
@@ -1558,15 +1552,12 @@ capabilities = { "files" },
 requires_api = 2,
 
 render = function()
-  if not files then
-    return { type = "text", text = "File access requires trust" }
-  end
   local ok, text = pcall(files.read, id, "NOTES.md")
   return { type = "text", text = not ok and tostring(text) or text or "Loading…" }
 end,
 ```
 
-The host shares one `WorkerStore` across granted mods: two reusable workers,
+The host shares one `WorkerStore` across the mods that declare `files`: two reusable workers,
 16 retained keys (session directory plus relative path), and a one-second TTL.
 Each mod may retain at most 16 distinct paths per render; exceeding this
 limit raises an error. The store keeps one deferred admission key, retried
@@ -1579,17 +1570,16 @@ pure panes too. Completed least-recently-requested entries may be evicted; when
 all entries are pending, a new key returns `nil` and must be retried. A blocked
 read occupies a worker until it returns. Reloading mods keeps this bounded
 pool. Dependencies retire when a pane stops reading a path, is hidden,
-is reloaded, loses its grant, or loses its session root. Queued retired reads are
+is reloaded, is turned off, or loses its session root. Queued retired reads are
 skipped; active ones may finish but their answers are discarded. Dropping the
 host never waits for a blocked read. `files.list` retains its
 synchronous listing contract.
 
-**The panes thurbox ships hold `sessions` without asking** while they are exactly
-what it ships: the confirmation (a force delete or a pause) and the creation
-flow (a create). Edit one and it is your file, decided like any other — the
-Interface tab marks it untrusted until you press `t`.
+**Two panes thurbox ships declare `sessions`:** the confirmation (a force delete
+or a pause) and the creation flow (a create).
 
-The confirmation is the one place a pane without the grant reaches these, by
+The confirmation is the one place a pane that does not declare `sessions` reaches
+these, by
 leaving a question in `store.confirm`, so it forwards only `delete` and
 `pause`. Every pane
 writes `store`, so the question is only its author's words. The confirmation
@@ -1615,9 +1605,6 @@ focusable = true,                  -- or it can never be typed at
 input = "session",                 -- keys you do not handle go to the surface
 
 render = function(ctx)
-  if not thurbox.granted.program then
-    return needs_trust(ctx)        -- absent until you are trusted; draw that
-  end
   -- Every frame. Asking for a pane you already have is a map lookup, not a
   -- second copy of the program.
   command("program", { text = "watch", repo = "htop", args = { "-d", "10" } })
@@ -1700,17 +1687,16 @@ It fires once, on the transition, and only for **your** panes.
 
 **Why `thurbox.granted` and not `if not program then`.** A capability is normally
 withheld by *absence* — that is rule 4, and it is why `run` is simply not a
-function until you are trusted. A program pane is asked for through `command`,
-which every mod has, so absence cannot express it: without `granted` a pane
-could not tell "you have not trusted me" from "still starting". It grants nothing;
-it reports a decision you already made.
+function in a mod that does not declare it. A program pane is asked for through
+`command`, which every mod has, so absence cannot express it: `thurbox.granted`
+lists the capabilities the mod declared, and a loaded mod holds all of them.
+`thurbox.granted.program` is how a pane checks that it holds `program`.
 
-**Why it is not `run`'s grant.** `run` is bounded on every axis that matters —
+**Why it is not `run`.** `run` is bounded on every axis that matters —
 capped output, a timeout, four at a time. An interactive program has none of those
-by design, and holds your keyboard as well. Trusting a pane to poll `top` every few
-seconds is not the same decision as letting it hold a process open on your
-keystrokes, so it is asked separately. The Interface tab says which of the two a
-file wants.
+by design, and holds your keyboard as well. Polling `top` every few seconds is not
+the same power as holding a process open on your keystrokes, so it is a separate
+capability. The Interface tab says which of the two a file holds.
 
 **Bounds.** Four panes per mod — the same number as `run`'s concurrency, so
 there is one to remember. `run`'s others do not transfer: an output cap is
@@ -1749,11 +1735,6 @@ load it; the error reappears when you turn it on.
 is what the shell pane (`Ctrl+T`) is for — it is a real terminal, in the session's
 directory, on the session's machine.
 
-**A mod must handle not being trusted.** The capability is *absent*, not
-refusing: `run` is nil, so `command`-style error handling never fires. Check for
-it and draw something useful, as `examples/lua/composite.lua` does — that state
-is the first thing every user of your mod will see.
-
 ## When something goes wrong
 
 - A mod that fails to load leaves the **last good version running**, with the
@@ -1789,8 +1770,8 @@ is the first thing every user of your mod will see.
 `Ctrl+,` (or `F6`), then `]`. It is **chrome, not a pane** — a recovery tool that
 was itself a mod could be the thing that is broken, so nothing you do to the
 directory can take it away. It lists the mods the interface is made of, what
-state each is in and what it asks for. The header line counts what needs you —
-`failed`, `not granted`, `off` — and ends with the directory in force (under your
+state each is in and what it holds. The header line counts what needs you —
+`failed` and `off` — and ends with the directory in force (under your
 home as `~/…`), which is the answer to "my edits did nothing": they are usually
 edits to a file that is not the one loaded.
 
@@ -1798,9 +1779,8 @@ Rows are **grouped by where they came from**, because that decides what you can 
 with them: `YOURS` (files you wrote), one `PACKAGE · <name>` group per installed
 package, then `SHIPPED`. **Trouble sorts to the top** of each group, so a failure
 never sits below thirty healthy rows. A row names the file (the full path is in the
-details), then one word of state, then — for a file that declares capabilities —
-what it asks for and whether it holds it (`run not granted`, `run+program granted`,
-`run granted, changed`), then `edited` for a shipped or installed file changed here.
+details), then one word of state, then `edited` for a shipped or installed file
+changed here.
 
 The modules, docs, `layout.lua` and `mods.toml` are **support files**: listed
 under `SUPPORT FILES` when you press `a` (again to fold them), and always when one
@@ -1822,10 +1802,10 @@ Under the list, four lines explain the **selected** row: what it is (and the slo
 pane wants) with its full source and path; why it is in that state — a load error
 wraps over the next lines rather than being cut; the one thing that
 changes it — for a pane that is not placed, the exact `{ slot = "…" }` line to add to
-`layout.lua`; and, for a file that declares capabilities, what it asks to do and
-whether that is granted.
+`layout.lua`; and, for a file that declares capabilities, what it holds
+(`holds: runs programs and reads their output`).
 
-Four keys act on the selected row, and the footer lists only the ones that do
+Three keys act on the selected row, and the footer lists only the ones that do
 something there (on a narrow screen it drops `a` and `[/]` first):
 
 | Key | Does |
@@ -1833,9 +1813,9 @@ something there (on a narrow screen it drops `a` and `[/]` first):
 | `r` | **restore** — write the copy thurbox ships back over the file. On an edited file it asks first and says what is lost: nothing keeps a pane's edits, and an edited `layout.lua` is moved to `layout.lua.bak`. A deleted file comes back on the first press |
 | `space` | **turn off / turn on** — the file is untouched, simply not loaded |
 | `d` | **delete** — asked twice, and the confirmation says whether it can be undone |
-| `t` | **grant** / **revoke** the capabilities the file declares. Granting asks first — the footer names the file and what it would hold, `t` again grants, any other key cancels; revoking risks nothing and takes one press |
 
-`a` lists the support files too, and `[`/`]` switch tabs. Each of the four reloads
+`j`/`k` move the selection, `a` lists the support files too, and `[`/`]` switch
+tabs. Each of the three reloads
 the interface, so the result is on screen immediately rather than at the next
 start, and each says what it did.
 
@@ -1885,8 +1865,8 @@ agent, a CI check, or a terminal you cannot currently trust.
 - **Delete the whole directory** for the shipped interface exactly as it ships.
 
 Neither touches `mod-state.json`, which lives beside the directory rather than
-in it: a pane you turned off is still off after both, and a trust you granted is
-still recorded. If a decision is what you want to undo, undo it in the Interface tab.
+in it: a pane you turned off is still off after both. If a decision is what you
+want to undo, undo it in the Interface tab.
 
 ## Examples you can install
 
@@ -1903,7 +1883,7 @@ below.
 | Example | What it is |
 |---|---|
 | `tasks` | A scratch to-do list kept in the pane's own `state` until thurbox quits. Draws the `input` node kind, needs no capability |
-| `top` | CPU, memory and load as gauges, parsed from `top`. Asks for `run`, so it needs your trust |
+| `top` | CPU, memory and load as gauges, parsed from `top`. Declares `run`, so it holds it as soon as it loads |
 
 | Example file | What it is |
 |---|---|
@@ -1921,9 +1901,8 @@ cp examples/lua/layout.lua ~/.config/thurbox/ui/layout.lua
 ```
 
 Each install prints the `layout.lua` line the pane needs, because a pane whose slot
-nothing places loads cleanly and draws nothing. Press `F10`, then trust
-`85_top.lua` (settings → Interface → `t`) so it may run a program — installing a
-mod grants it nothing.
+nothing places loads cleanly and draws nothing. Press `F10`. `85_top.lua`
+declares `run`, so it runs `top` as soon as it loads.
 
 `layout.lua` **replaces** the shipped arrangement — delete yours afterwards and the
 Interface tab restores it, so there is nothing here you cannot undo. It is copied
@@ -2063,12 +2042,12 @@ reading:
 - **Capabilities.** The info panel asks for **nothing**: every readout is in the
   snapshot, including the metrics the kernel gathers on its own workers. The review
   pane asks for `run`, and only for the two targets the kernel does not compute (the
-  uncommitted working changes, and a single commit) — untrusted it still draws the
-  kernel's `thurbox.diffs`, and the target picker names the choices it cannot serve
+  uncommitted working changes, and a single commit) — a copy that drops `run`
+  still draws the kernel's `thurbox.diffs`, and the target picker names the choices it cannot serve
   rather than hiding them. That is the shape to copy for an optional capability.
 
 No pane ships a file viewer, though nothing withholds one: `files.list/read` is
-published, rooted at a session's directory, to a pane granted `files`.
+published, rooted at a session's directory, to a pane that declares `files`.
 
 ## Managing panes
 
@@ -2189,7 +2168,9 @@ and asks for that object rather than for the name.
 **Installing a mod from a repository puts that repository's files on your disk,
 executable bits included.** That is what cloning anything does. What it does *not*
 do is run any of it: nothing executes at install time, and a program still needs the
-`program` capability you grant per file. Treat a repository you did not write the way
+`program` capability, which the file must declare. A file holds every
+capability it declares as soon as it loads, so read it before you install it.
+Treat a repository you did not write the way
 you would treat one you were about to `make` in.
 
 **Picking the right build.** `thurbox.platform` gives you `os` and `arch`, so a
@@ -2277,9 +2258,8 @@ reads them:
 - The interface runs the move when it starts. Every `thurbox-cli mod` and
   `thurbox-cli config` command runs it too, and so does the deprecated verb.
 - The move rewrites each `plugins/` path in the spec, the lock, `.bundled.json`
-  and the trust and disabled keys. A shipped pane you edited stays edited. A
-  shipped pane you deleted stays deleted. A grant and a disabled pane stay as
-  they were.
+  and the disabled keys. A shipped pane you edited stays edited. A
+  shipped pane you deleted stays deleted. A disabled pane stays disabled.
 - When `mods/` already exists, the move takes only the files `mods/` does not
   have. It leaves each clash in `plugins/` and names it. Delivery does not
   touch a clash that the move left in `plugins/`.
@@ -2294,7 +2274,7 @@ reads them:
   files again.
 - The old files go only after every step succeeded.
 - After a failed move, the interface starts on the embedded panes only, in a
-  throwaway directory. It saves no grant, turned-off pane, mod setting or
+  throwaway directory. It saves no turned-off pane, mod setting or
   rebound key you change there. thurbox's own settings and the theme still
   save as usual. The `thurbox-cli` command fails instead.
   Both name the file. Fix it and run again.
@@ -2314,36 +2294,17 @@ next `install` or `remove` rewrites it as `[[mod]]`.
 store `mod_state_json`. They also keep `plugin_state_json`, with the same value,
 for scripts written before the rename.
 
-### Trust for a pane you did not write
+### A pane you did not write
 
-`run` is granted per file, so where a file came from is the question to answer
-before granting it. The Interface tab says: a pane from a source reads
+A mod runs in-process with your rights. It holds every capability it declares as
+soon as it loads. There is no approval prompt, and nothing is asked again when a
+pin moves or the contents change. Install only mods you trust, and read a mod
+before you install it.
+
+The Interface tab says where a file came from: a pane from a source reads
 `from <package>` rather than `yours`, with the full source under the list when it
 is selected, and a `lib/<name>/` module a package brought is traced to it too.
-
-The grant itself is recorded against the **source and version** it was made for,
-not against the file's contents alone:
-
-| `src@version` | contents | reads as | granted |
-|---|---|---|---|
-| matches | match | `trusted` — including a reinstall | yes |
-| differs | — | `untrusted`; you are asked again | no |
-| matches | differ | `untrusted · modified` | no |
-
-Both halves matter. Recording only the contents would report every ordinary release
-as tampering and teach you to dismiss the warning. Recording only `src@version`
-would let a source re-tag the same version with something else and keep a
-capability you granted to what that version used to be. That last row is the one to
-notice — it is the same warning as a local edit, because from outside they are
-indistinguishable, and either way the capability is withdrawn until you trust the
-file again. A file you wrote yourself is different: editing it reads
-`trusted · modified` and keeps its grant, since it is yours to change.
-
-What the Interface tab says is what the mod holds: the grant the kernel enforces
-and the row you read come from one decision (`packages::trust_of`). A grant made to a
-version needs `mods.lock` to list the file: if the lock is missing, unreadable or
-has no entry for it, the grant is withdrawn rather than judged as if the file were
-your own.
+To stop a mod, select it there and press `space`.
 
 ### There is no lazy loading
 

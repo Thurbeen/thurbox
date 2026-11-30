@@ -5,7 +5,6 @@ use ratatui::backend::TestBackend;
 use ratatui::Terminal;
 
 use thurbox::kernel::host::{Epoch, LuaHost, Published, RenderContext};
-use thurbox::kernel::inventory::Trust;
 use thurbox::kernel::paint::PlaceholderSurfaces;
 use thurbox::kernel::registry::Registry;
 use thurbox::kernel::snapshot::{SessionRow, Snapshot};
@@ -126,7 +125,6 @@ impl World {
             &visible,
             &placed,
             None,
-            &|_| Trust::NotAsked,
             &|_| false,
         );
         World {
@@ -491,7 +489,6 @@ fn main() {
                         &visible,
                         &placed,
                         None,
-                        &|_| Trust::NotAsked,
                         &|_| false,
                     );
                 })

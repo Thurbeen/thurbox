@@ -34,7 +34,7 @@ chords the bundled panes declare — `Ctrl+N` is `70_new_session`'s and
 
 Everything else belongs to a mod and is listed in `F1`. Rebindings persist to
 `ui.json` — a *user decision*, distinct from the delivery facts in `.bundled.json`;
-trust and the disabled set live in `mod-state.json` beside it.
+the disabled set lives in `mod-state.json` beside it.
 
 **Reserved is not the same as kernel-owned.** Five chords are handled before the
 registry is consulted and cannot be rebound at all (`registry::RESERVED`: quit,
@@ -179,23 +179,22 @@ grouped by where they came from — `YOURS` / `PACKAGE · <name>` / `SHIPPED` �
 rest (modules, docs, `layout.lua`, `mods.toml`) under `SUPPORT FILES`, listed on
 `a` or when one needs attention (failed, deleted, edited). A row names the file, one
 state word (`failed`, `not loaded`, `deleted`, `not placed`, `off`, `on screen`,
-`on demand`, `hidden`; no word shared with a source or a key), what it asks for and
-whether it holds it (`run not granted`; read from `Trust::grants`, the rule the
-enforced grant uses), then `edited`. `not loaded` is a pane held back by
+`on demand`, `hidden`; no word shared with a source or a key), then `edited`. `not loaded` is a pane held back by
 another file's failure (a reload is all or nothing): only the file the error names
 is `failed`, and while the bundled floor runs the coordinator hands the inventory
 the user's error from `floor_cause`, since the bundled host reports none. The
-header line counts `failed` / `not granted` / `off` and shows the directory as
+header line counts `failed` / `off` and shows the directory as
 `~/…`. Four detail lines under the list explain the selected row: kind, slot, full
 source and path; why it is in that state (a load error wraps over the fix line);
 the fix (an unplaced pane gets its `{ slot = "…" }` line, hedged because the
-shipped layout places `search` only while it is open); what it asks to run and
-whether that is granted. The footer lists only the keys that act on that row:
-`space` turn off/on · `t` grant/revoke · `r` restore · `d` delete · `a` all files,
+shipped layout places `search` only while it is open); for a file that declares
+capabilities, what it holds (`holds: runs programs and reads their output`). The
+footer lists only the keys that act on that row: `j`/`k` move · `space` turn
+off/on · `r` restore · `d` delete · `a` all files · `[`/`]` tabs,
 dropping hints from the end to fit before the Close pill. `d` always asks twice;
 `r` asks twice on an **edited** file (nothing keeps a pane's edits; `layout.lua`
-goes to `.bak`); `t` asks twice when **granting** (the footer names the file and
-its capabilities; any other key cancels) and revokes on one press. The cursor
+goes to `.bak`). There is no grant key: a loaded mod holds what it declares, and
+`space` is how a user stops one. The cursor
 follows its file by path, since an action re-sorts the list. It is chrome rather
 than a pane because a recovery tool must not be the thing that is broken.
 

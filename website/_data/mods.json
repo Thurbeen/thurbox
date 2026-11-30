@@ -5,7 +5,7 @@
     "platforms": [
       "Linux"
     ],
-    "notes": "Reads Fleet only through fleet … --json. Trust the pane to run fleet: Settings (Ctrl+,), then ], select thurbox-fleetlens/plugins/88_fleet_lens.lua and press t. Alt+K opens it. Read-only. The fleetlens settings choose the fleet binary, its config, and the host it runs on (POSIX only)."
+    "notes": "Reads Fleet only through fleet … --json. Alt+K opens it. Read-only. The fleetlens settings choose the fleet binary, its config, and the host it runs on (POSIX only)."
   },
   {
     "repo": "https://github.com/Thurbeen/thurbox-info-panel",
@@ -14,7 +14,7 @@
       "macOS",
       "Windows (pane; metrics depend on host)"
     ],
-    "notes": "Requires Thurbox ≥ 2.51.7. Add the info slot to layout.lua, then press F2. Account quotas need quota-axi ≥ 0.1.58 and a run grant; install the optional refresh extension from the cloned mod directory. See README for setup."
+    "notes": "Requires Thurbox ≥ 2.51.7. Add the info slot to layout.lua, then press F2. Account quotas need quota-axi ≥ 0.1.58; install the optional refresh extension from the cloned mod directory. See README for setup."
   },
   {
     "repo": "https://github.com/Thurbeen/thurbox-auto-continue",
@@ -24,7 +24,7 @@
       "macOS",
       "WSL (install on each host)"
     ],
-    "notes": "Requires cargo or a prebuilt binary, Claude Code and Thurbox ≥ 2.36.2. Off by default. Follow the README to install both optional panes and grant run. Native Windows unsupported."
+    "notes": "Requires cargo or a prebuilt binary, Claude Code and Thurbox ≥ 2.36.2. Off by default. Follow the README to install both optional panes. Native Windows unsupported."
   },
   {
     "repo": "https://github.com/Thurbeen/thurbox-code-review",
@@ -33,7 +33,7 @@
       "macOS",
       "Windows (Lua pane; optional shell commands need a POSIX shell)"
     ],
-    "notes": "Requires Thurbox ≥ 2.35.0. Replaces the bundled agent pane; follow README setup and capability grants. Cannot combine with the thurbox-files agent pane fork."
+    "notes": "Requires Thurbox ≥ 2.35.0. Replaces the bundled agent pane; follow README setup. Cannot combine with the thurbox-files agent pane fork."
   },
   {
     "repo": "https://github.com/Thurbeen/thurbox-doom",
@@ -41,7 +41,7 @@
       "Linux x86_64 (bundled engine)",
       "Other platforms (bring or build an engine)"
     ],
-    "notes": "Install code-review for the integrated Doom tab, then grant its agent pane program. F5 opens Doom. GIF shows the earlier standalone pane; README documents current setup."
+    "notes": "Install code-review for the integrated Doom tab; its agent pane declares program. F5 opens Doom. GIF shows the earlier standalone pane; README documents current setup."
   },
   {
     "repo": "https://github.com/TMSCH/thurbox-voice",
@@ -50,7 +50,7 @@
       "Linux",
       "macOS"
     ],
-    "notes": "Requires Thurbox ≥ 2.56.0, Rust and cmake; Linux also needs pkg-config and ALSA headers. Trust the voice pane to run its helper. Audio stays local. An optional cleanup pass, on by default, sends the transcript and session context to a language model, hosted unless you point it at a local server. See README."
+    "notes": "Requires Thurbox ≥ 2.56.0, Rust and cmake; Linux also needs pkg-config and ALSA headers. The voice pane declares run to start its helper. Audio stays local. An optional cleanup pass, on by default, sends the transcript and session context to a language model, hosted unless you point it at a local server. See README."
   },
   {
     "repo": "https://github.com/spscream/thurbox-files",
@@ -59,7 +59,7 @@
       "Linux (documented setup)",
       "Other platforms (POSIX tools and nvim required; unverified)"
     ],
-    "notes": "Follow the README to replace the bundled agent pane, place the files slot in layout.lua and grant capabilities. Requires nvim. Conflicts with the code-review agent pane fork."
+    "notes": "Follow the README to replace the bundled agent pane, place the files slot in layout.lua. Requires nvim. Conflicts with the code-review agent pane fork."
   },
   {
     "repo": "https://github.com/spscream/thurbox-annotate",
@@ -69,6 +69,6 @@
       "macOS",
       "Windows / WSL (Lite clipboard support; Full requires POSIX scripts)"
     ],
-    "notes": "Shown command installs Lite; requires Thurbox ≥ 2.25.0. Grant run for agent clipboard selection. Full uses plannotator-tui and the program capability; see README for its installer. F2 opens Lite; GIF shows Full."
+    "notes": "Shown command installs Lite; requires Thurbox ≥ 2.25.0. Agent clipboard selection uses run. Full uses plannotator-tui and the program capability; see README for its installer. F2 opens Lite; GIF shows Full."
   }
 ]

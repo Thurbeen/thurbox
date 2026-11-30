@@ -104,44 +104,6 @@ impl App {
         }
     }
 
-    pub(crate) fn apply_trust(&mut self, file: &str, trusted: bool) {
-        let absolute = self.ui_dir.join(file);
-        let key = absolute.to_string_lossy().into_owned();
-        let outcome = if trusted {
-            match std::fs::read_to_string(&absolute) {
-                Ok(contents) => {
-                    let lock =
-                        thurbox::kernel::packages::read_lock(&self.ui_dir).unwrap_or_default();
-                    match lock.covering(file) {
-                        Some(entry) => self
-                            .registry
-                            .trust_installed(&key, &entry.pin_key(), &contents)
-                            .map(|()| format!("trusting {file} at {}", entry.pin_key())),
-                        None => self
-                            .registry
-                            .trust(&key, &contents)
-                            .map(|()| format!("trusting {file}")),
-                    }
-                }
-                Err(e) => Err(format!("{}: {e}", absolute.display())),
-            }
-        } else {
-            self.registry
-                .revoke(&key)
-                .map(|()| format!("no longer trusting {file}"))
-        };
-        match outcome {
-            Ok(message) => {
-                self.reload_interface(super::events::ReloadReason::Settings);
-                self.collect_declarations();
-                self.clamp_focus();
-                self.refresh_sources();
-                self.toast(message);
-            }
-            Err(e) => self.report(e, Level::Error),
-        }
-    }
-
     pub(crate) fn apply_settings(&mut self, draft: thurbox::session::settings::Settings) {
         let outcome = self.config.adopt(draft.clone());
         self.config.mark_saved();
@@ -213,9 +175,6 @@ impl App {
         match edit {
             Some(thurbox::kernel::modals::interface::Edit::File { file, kind }) => {
                 self.apply_mod_edit(&file, kind);
-            }
-            Some(thurbox::kernel::modals::interface::Edit::Trust { file, trusted }) => {
-                self.apply_trust(&file, trusted);
             }
             Some(thurbox::kernel::modals::interface::Edit::Switch { file, off }) => {
                 self.apply_switch(&file, off);

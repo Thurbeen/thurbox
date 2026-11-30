@@ -241,8 +241,6 @@ pub(crate) async fn run() -> Result<(), Box<dyn Error>> {
         link_scans: std::collections::HashMap::new(),
         last_link_paints: Vec::new(),
         search: thurbox::kernel::search::SearchStore::new(),
-        trust: std::collections::HashMap::new(),
-        trust_stale: true,
         layout_error: None,
         floor: None,
         floor_cause: None,
@@ -381,7 +379,7 @@ fn resolve_ui_dir() -> Result<(PathBuf, Vec<String>, bool), Box<dyn Error>> {
 }
 
 const RECOVERY_NOTICE: &str =
-    "until the move to mods succeeds, trust, turned-off panes, mod settings and rebound keys changed here are not saved";
+    "until the move to mods succeeds, turned-off panes, mod settings and rebound keys changed here are not saved";
 
 fn directory_notice(dir: &Path, chosen: thurbox::kernel::bundled::Chosen) -> Option<String> {
     use thurbox::kernel::bundled::Chosen;

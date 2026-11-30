@@ -34,22 +34,14 @@ impl App {
         let visible: std::collections::HashSet<usize> = (0..self.host.mods.len())
             .filter(|index| self.is_visible_mod(*index))
             .collect();
-        self.refresh_trust();
         let ui_dir = self.ui_dir.clone();
         let registry = &self.registry;
-        let trust = &self.trust;
         self.inventory = thurbox::kernel::inventory::rows(
             &self.host.mods,
             &self.sources,
             &visible,
             &self.visible_slots,
             self.host.error.as_deref().or(self.floor_cause.as_deref()),
-            &|path| {
-                trust
-                    .get(path)
-                    .copied()
-                    .unwrap_or(thurbox::kernel::inventory::Trust::NotAsked)
-            },
             &|path| registry.is_disabled(&ui_dir.join(path).to_string_lossy()),
         );
         let inventory = std::mem::take(&mut self.inventory);
@@ -106,7 +98,6 @@ impl App {
 
     pub(crate) fn refresh_sources(&mut self) {
         self.sources = thurbox::kernel::bundled::sources(&self.ui_dir);
-        self.trust_stale = true;
     }
 
     fn scan_links(&mut self, id: &str, stamp: u64, now: Instant) {
@@ -189,32 +180,6 @@ impl App {
         }
     }
 
-    pub(crate) fn refresh_trust(&mut self) {
-        if !self.trust_stale {
-            return;
-        }
-        let lock = thurbox::kernel::packages::read_lock(&self.ui_dir).unwrap_or_default();
-        self.trust = self
-            .sources
-            .keys()
-            .map(|path| {
-                (
-                    path.clone(),
-                    thurbox::kernel::packages::trust_of(&self.ui_dir, path, &lock, &self.registry),
-                )
-            })
-            .collect();
-        self.trust_stale = false;
-    }
-
-    pub(crate) fn publish_trust(&self) {
-        self.host.set_trusted(thurbox::kernel::packages::granted(
-            &self.ui_dir,
-            self.host.mods.iter().map(|loaded| loaded.path.as_str()),
-            &self.registry,
-        ));
-    }
-
     pub(crate) fn publish_disabled(&self) {
         let disabled: Vec<String> = self
             .registry
@@ -248,7 +213,6 @@ impl App {
 
     pub(crate) fn collect_declarations(&mut self) {
         thurbox::kernel::declare_interface(&mut self.registry, &self.host);
-        self.publish_trust();
     }
 }
 

@@ -624,8 +624,8 @@ Five rules carry it, each load-bearing:
    circularity.
 3. **Snapshot-read, command-write** — Lua never blocks, so no mod, including
    one nobody has written, can stall the loop on Fleet, git or a dead host.
-4. **Capabilities by absence** — an ungranted capability is not in the
-   environment. Enforced statically by `thurbox.yml` as well as at runtime.
+4. **Capabilities by absence** — a capability a mod does not declare is not
+   in its environment. Enforced statically by `thurbox.yml` as well as at runtime.
 5. **Anything touching the world runs on a worker.**
 
 **Floating focus stays mod-defined.** The topmost open float can consume the
