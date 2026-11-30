@@ -520,7 +520,8 @@ spec.pollMs          poll interval while Watching (default 60000)
 spec.closedGraceMs   how long a closed change stays watched (default
 forge.closedGraceMs)
 spec.settledTtlMs    how long a settled mirror is retained (default
-forge.settledTtlMs)
+forge.settledTtlMs; 0 keeps it; setting it opts a hand-applied
+mirror in to deletion)
 ```
 
 The spec is fixed once created. `fleet apply` parses the URL through the
@@ -553,8 +554,11 @@ finalizer. Guarantees, each with its test in `change_request_controller` and
   times more slowly for `closedGraceMs`, reopens into Watching with a new
   `state.seq`, or settles (`ClosedGraceExpired`). Merged settles (`Merged`);
   proven absence settles (`Gone`). A settled object is not polled.
-- **Retention.** `settledTtlMs` after settling, the controller plans
-  `delete`; the manager performs it by `uid` and `resourceVersion` under the
+- **Retention.** `settledTtlMs` after settling, when no Task follows the
+  mirror and it lacks the `changerequest.fleet.dev/hand-applied` label that
+  `fleet apply` writes, or its spec sets `settledTtlMs`, the controller
+  plans `delete`; `0` never deletes. The
+  manager performs it by `uid` and `resourceVersion` under the
   lease (`Store::delete_fenced`), so a recreated or rewritten object is not
   removed. A person may delete at any time; nothing on the forge changes.
 - **Host-wide deferral.** The sweep visits ChangeRequests by host then name;

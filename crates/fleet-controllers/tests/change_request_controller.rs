@@ -1,5 +1,6 @@
 use fleet_api::change_request::{
-    ChangeRequestDefaults, ChangeRequestStatus, DEFAULT_POLL_MS, NOTE_CAP, Phase, Sequenced,
+    ChangeRequestDefaults, ChangeRequestStatus, DEFAULT_POLL_MS, DEFAULT_SETTLED_TTL_MS,
+    HAND_APPLIED_LABEL, NOTE_CAP, Phase, Sequenced,
 };
 use fleet_api::condition::ConditionStatus;
 use fleet_api::forge::{
@@ -106,6 +107,22 @@ fn run_at(obj: &Object, obs: ChangeRequestObservations, now: u64) -> (Plan, Chan
     let st = match &plan.status {
         Some(v) => serde_json::from_value(v.clone()).unwrap(),
         None => serde_json::from_value(obj.status.clone()).unwrap_or_default(),
+    };
+    (plan, st)
+}
+
+fn run_unfollowed(obj: &Object, now: u64) -> (Plan, ChangeRequestStatus) {
+    let input = ChangeRequestInput {
+        object: obj,
+        observations: ChangeRequestObservations::default(),
+        now,
+        defaults: ChangeRequestDefaults::default(),
+        followed: false,
+    };
+    let plan = ChangeRequestController.reconcile(&input).unwrap();
+    let st = match &plan.status {
+        Some(v) => serde_json::from_value(v.clone()).unwrap(),
+        None => serde_json::from_value(obj.status.clone()).unwrap(),
     };
     (plan, st)
 }
@@ -625,13 +642,71 @@ fn a_settled_object_is_deleted_only_once_its_retention_passed() {
     assert!(!plan.delete, "not yet");
     assert_eq!(st.not_before, Some(settled_at + TTL));
     let (plan, _) = run_at(&obj, ChangeRequestObservations::default(), settled_at + TTL);
+    assert!(!plan.delete, "a Task still declares it");
+    let (plan, _) = run_unfollowed(&obj, settled_at + TTL);
     assert!(
         plan.delete,
-        "retention passed: the controller retires its own object"
+        "retention passed and no Task declares it: the controller retires its own object"
     );
     assert!(plan.status.is_none(), "nothing else to write");
     assert!(plan.effects.is_empty());
     assert!(plan.remove_finalizer.is_none());
+}
+
+#[test]
+fn a_hand_applied_settled_mirror_is_kept_unless_its_spec_opts_in() {
+    let mut obj = object(None);
+    obj.spec = json!({"url": "https://forge.test/acme/widgets/pull/7"});
+    obj.metadata
+        .labels
+        .insert(HAND_APPLIED_LABEL.into(), "true".into());
+    let (_, settled) = run(&obj, seen(snapshot(ChangeState::Merged)));
+    assert_eq!(settled.phase, Phase::Settled);
+    assert_eq!(settled.not_before, None, "no deletion is scheduled");
+    obj.status = serde_json::to_value(&settled).unwrap();
+    let ages_later = NOW + 100 * DEFAULT_SETTLED_TTL_MS;
+    for followed in [false, true] {
+        assert!(
+            !ChangeRequestController
+                .due(&obj, followed, ages_later)
+                .unwrap()
+        );
+    }
+    let (plan, _) = run_unfollowed(&obj, ages_later);
+    assert!(!plan.delete, "a hand-applied mirror stays");
+
+    let mut opted_in = object(Some(&settled));
+    opted_in.metadata = obj.metadata.clone();
+    let (plan, _) = run_unfollowed(&opted_in, settled.settled_at.unwrap() + TTL);
+    assert!(plan.delete, "settledTtlMs in the spec opts in");
+}
+
+#[test]
+fn a_mirror_stored_before_the_label_existed_keeps_its_old_retention() {
+    let mut obj = object(None);
+    obj.spec = json!({"url": "https://forge.test/acme/widgets/pull/7"});
+    obj.status = json!({
+        "phase": "Settled",
+        "observedAt": NOW,
+        "settledAt": NOW,
+        "notBefore": NOW + DEFAULT_SETTLED_TTL_MS,
+        "revision": 2,
+    });
+    let late = NOW + DEFAULT_SETTLED_TTL_MS;
+    assert!(ChangeRequestController.due(&obj, false, late).unwrap());
+    let (plan, _) = run_unfollowed(&obj, late);
+    assert!(plan.delete, "Fleet created it under the old rule");
+}
+
+#[test]
+fn a_zero_retention_keeps_a_settled_mirror_forever() {
+    let mut obj = object(None);
+    obj.spec = json!({"url": "https://forge.test/acme/widgets/pull/7", "settledTtlMs": 0});
+    let (_, settled) = run(&obj, seen(snapshot(ChangeState::Merged)));
+    assert_eq!(settled.not_before, None);
+    obj.status = serde_json::to_value(&settled).unwrap();
+    let (plan, _) = run_unfollowed(&obj, NOW + 100 * TTL);
+    assert!(!plan.delete);
 }
 
 #[test]

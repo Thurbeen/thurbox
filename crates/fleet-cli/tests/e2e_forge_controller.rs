@@ -2,7 +2,9 @@ mod support;
 
 use std::fs;
 
-use fleet_api::change_request::{CLOSED_POLL_FACTOR, DEFAULT_POLL_MS};
+use fleet_api::change_request::{
+    CLOSED_POLL_FACTOR, DEFAULT_POLL_MS, DEFAULT_SETTLED_TTL_MS, HAND_APPLIED_LABEL,
+};
 use fleet_api::follow::worker_mark;
 use fleet_api::forge::{
     ChangeSnapshot, ChangeState, Checks, FailingCheck, HeadSeen, Mergeable, Note, NoteKind,
@@ -908,4 +910,91 @@ fn a_change_no_task_follows_is_polled_at_the_closed_rate_until_one_declares_it()
     env.fleet(&["get", "task", "t1"]).code(3);
     poll(&env, &cr);
     assert_eq!(poll_gap(&env, &cr), CLOSED_POLL_FACTOR * DEFAULT_POLL_MS);
+}
+
+fn settle_long_ago(env: &Env, cr: &str, ms: u64) {
+    let path = env.object_path("ChangeRequest", cr);
+    let mut obj: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let at = obj["status"]["settledAt"].as_u64().unwrap();
+    obj["status"]["settledAt"] = json!(at - ms);
+    obj["status"]["notBefore"] = json!(0);
+    fs::write(&path, obj.to_string()).unwrap();
+}
+
+fn merged() -> ChangeSnapshot {
+    ChangeSnapshot {
+        state: ChangeState::Merged,
+        ..draft(vec![])
+    }
+}
+
+#[test]
+fn a_finished_mirror_no_task_declares_is_pruned_and_a_hand_applied_one_stays() {
+    let (env, forge, declared_cr) = setup("prune-finished");
+    let hand_url = "https://forge.test/acme/widgets/pull/8";
+    let hand_cr = derived_name("fake", FORGE_HOST, PROJECT, "8");
+    forge.set_change(PROJECT, "8", draft(vec![])).unwrap();
+    declare(&env, "t1", URL).ok();
+    env.apply(support::change_request(hand_url, json!({}))).ok();
+    assert_eq!(
+        env.change_request(&hand_cr)["metadata"]["labels"][HAND_APPLIED_LABEL],
+        "true"
+    );
+    assert!(env.change_request(&declared_cr)["metadata"]["labels"][HAND_APPLIED_LABEL].is_null());
+    declare(&env, "t1", hand_url).ok();
+    env.reconcile().ok();
+
+    forge.set_change(PROJECT, "7", merged()).unwrap();
+    forge.set_change(PROJECT, "8", merged()).unwrap();
+    poll(&env, &declared_cr);
+    poll(&env, &hand_cr);
+    for cr in [&declared_cr, &hand_cr] {
+        assert_eq!(env.change_request_status(cr)["phase"], "Settled");
+    }
+    assert!(
+        env.change_request_status(&hand_cr)["notBefore"].is_null(),
+        "a hand-applied mirror has no deletion scheduled"
+    );
+
+    let past_retention = DEFAULT_SETTLED_TTL_MS + 1;
+    settle_long_ago(&env, &declared_cr, past_retention);
+    settle_long_ago(&env, &hand_cr, past_retention);
+    env.reconcile().ok();
+    env.fleet(&["get", "changerequest", &declared_cr]).ok();
+
+    env.host()
+        .set_at_rest(&env.session_key("t1"), true)
+        .unwrap();
+    env.fleet(&["delete", "task", "t1"]).ok();
+    env.reconcile().ok();
+    env.fleet(&["get", "task", "t1"]).code(3);
+    env.reconcile().ok();
+    env.fleet(&["get", "changerequest", &declared_cr])
+        .code(3)
+        .stderr_has("not found");
+    env.fleet(&["get", "changerequest", &hand_cr]).ok();
+    env.reconcile().ok();
+    env.fleet(&["get", "changerequest", &hand_cr]).ok();
+}
+
+#[test]
+fn a_zero_retention_keeps_a_finished_mirror_forever() {
+    let (env, forge, cr) = setup("prune-never");
+    let mut cfg = fs::read_to_string(&env.config).unwrap();
+    cfg = cfg.replace("[forge]\n", "[forge]\nsettledTtlMs = 0\n");
+    fs::write(&env.config, cfg).unwrap();
+    declare(&env, "t1", URL).ok();
+    env.reconcile().ok();
+    forge.set_change(PROJECT, "7", merged()).unwrap();
+    poll(&env, &cr);
+    env.host()
+        .set_at_rest(&env.session_key("t1"), true)
+        .unwrap();
+    env.fleet(&["delete", "task", "t1"]).ok();
+    env.reconcile().ok();
+    settle_long_ago(&env, &cr, 365 * 24 * 3_600_000);
+    env.reconcile().ok();
+    let st = env.change_request_status(&cr);
+    assert_eq!(st["phase"], "Settled", "{st:#}");
+    assert!(st["notBefore"].is_null(), "{st:#}");
 }

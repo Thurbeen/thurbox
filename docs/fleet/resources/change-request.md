@@ -14,7 +14,8 @@ last looked" with one integer. It never writes to the forge.
 
 Usually you do not. A worker runs `fleet declare TASK --change-request URL`,
 and Fleet creates the ChangeRequest for it. Apply one yourself to watch a
-change that no Task opened.
+change that no Task opened. Fleet keeps a ChangeRequest you applied after it
+settles, unless you set `settledTtlMs` in its spec. See [Retention](#retention).
 
 ## Example
 
@@ -44,7 +45,7 @@ derives one: `cr-` and 12 hex digits of the SHA-256 of
 | `url` | string | yes | The change's URL. The adapter for its host parses it into `status.ref`. A URL that it cannot read is refused. |
 | `pollMs` | integer, at least 1 | no | The poll interval while Watching and followed by a Task. Default 60000. A ChangeRequest no Task follows is polled every `10 × pollMs`. |
 | `closedGraceMs` | integer | no | How long a closed change stays watched before it settles. Default `forge.closedGraceMs`, one week. |
-| `settledTtlMs` | integer | no | How long a settled ChangeRequest stays before its controller deletes it. Default `forge.settledTtlMs`, thirty days. |
+| `settledTtlMs` | integer | no | How long a settled ChangeRequest stays before its controller deletes it. Default `forge.settledTtlMs`, three days. `0` keeps it forever. Setting it on a ChangeRequest no Task follows opts that ChangeRequest in to deletion. See [Retention](#retention). |
 
 ## Status
 
@@ -103,12 +104,35 @@ Watching ─────────▶ Closed ───────────
   times more slowly while none does. Closed polls ten times more slowly.
 - Merged, or a change that the forge proves absent, settles at once.
 - An Unknown answer changes no phase: `Reachable` becomes `Unknown`.
-- A Settled ChangeRequest is deleted by its controller after
-  `settledTtlMs`. A person can delete one at any time; the forge does not
-  change.
+- A Settled ChangeRequest can be deleted by its controller. See
+  [Retention](#retention). A person can delete one at any time; the forge
+  does not change.
 
 [The controller page](../controllers/change-request.md#changerequest-state-machine)
 has the full transition table.
+
+## Retention
+
+The controller deletes a ChangeRequest when all of these are true:
+
+1. The phase is Settled. A closed change settles after `closedGraceMs`.
+2. No Task declares it now.
+3. `settledTtlMs` has passed since `settledAt`. The default is three days.
+4. It does not carry the label `changerequest.fleet.dev/hand-applied`, or
+   its spec sets `settledTtlMs`.
+
+`fleet apply` adds that label to every ChangeRequest it writes.
+`fleet declare` does not. So a ChangeRequest that a person applied stays, also
+after a Task declares the same change. To let Fleet delete it, set
+`settledTtlMs` in its spec when you apply it.
+`settledTtlMs: 0`, in the spec or in `forge.settledTtlMs`, keeps a
+ChangeRequest forever.
+
+The rule reads only the stored object and the Task list, so a restart does
+not change it. A ChangeRequest applied before Fleet added the label has no
+label, so the older rule's deletion still reaches it. A ChangeRequest that
+settled while its retention was `0` keeps no deletion time: raising
+`forge.settledTtlMs` later does not reach it, so delete it yourself.
 
 ## Related kinds
 

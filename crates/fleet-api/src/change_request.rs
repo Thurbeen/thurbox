@@ -8,10 +8,11 @@ use crate::forge::{
 use crate::meta::Millis;
 
 pub const KIND: &str = "ChangeRequest";
+pub const HAND_APPLIED_LABEL: &str = "changerequest.fleet.dev/hand-applied";
 
 pub const DEFAULT_POLL_MS: Millis = 60_000;
 pub const DEFAULT_CLOSED_GRACE_MS: Millis = 604_800_000;
-pub const DEFAULT_SETTLED_TTL_MS: Millis = 2_592_000_000;
+pub const DEFAULT_SETTLED_TTL_MS: Millis = 259_200_000;
 pub const CLOSED_POLL_FACTOR: Millis = 10;
 pub const NOTE_CAP: usize = 100;
 
@@ -53,6 +54,16 @@ impl ChangeRequestSpec {
 
     pub fn settled_ttl_ms(&self, defaults: &ChangeRequestDefaults) -> Millis {
         self.settled_ttl_ms.unwrap_or(defaults.settled_ttl_ms)
+    }
+
+    pub fn retention(
+        &self,
+        defaults: &ChangeRequestDefaults,
+        hand_applied: bool,
+    ) -> Option<Millis> {
+        let opted_in = !hand_applied || self.settled_ttl_ms.is_some();
+        let ttl = self.settled_ttl_ms(defaults);
+        (opted_in && ttl > 0).then_some(ttl)
     }
 }
 

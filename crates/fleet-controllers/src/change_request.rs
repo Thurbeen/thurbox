@@ -65,6 +65,15 @@ impl ChangeRequestController {
     pub fn due(&self, object: &Object, followed: bool, now: Millis) -> Result<bool, StoreError> {
         let status = &object.status;
         let millis = |field: &str| status.get(field).and_then(Value::as_u64);
+        let invalid =
+            |e: serde_json::Error| StoreError::Invalid(format!("ChangeRequest status: {e}"));
+        let phase: Phase = match status.get("phase") {
+            Some(v) => serde_json::from_value(v.clone()).map_err(invalid)?,
+            None => Phase::default(),
+        };
+        if phase == Phase::Settled {
+            return Ok(!followed && millis("notBefore").is_some_and(|t| t <= now));
+        }
         if millis("notBefore").is_none_or(|t| t <= now) {
             return Ok(true);
         }
@@ -72,12 +81,6 @@ impl ChangeRequestController {
             return Ok(false);
         }
         let spec: ChangeRequestSpec = typed(change_request::KIND, &object.spec)?;
-        let invalid =
-            |e: serde_json::Error| StoreError::Invalid(format!("ChangeRequest status: {e}"));
-        let phase: Phase = match status.get("phase") {
-            Some(v) => serde_json::from_value(v.clone()).map_err(invalid)?,
-            None => Phase::default(),
-        };
         let conditions: Vec<Condition> = match status.get("conditions") {
             Some(v) => serde_json::from_value(v.clone()).map_err(invalid)?,
             None => Vec::new(),
@@ -200,21 +203,34 @@ impl Pass<'_, '_> {
     fn retain(&mut self) {
         let now = self.now();
         let settled_at = *self.st.settled_at.get_or_insert(now);
-        let until = settled_at.saturating_add(self.spec.settled_ttl_ms(&self.input.defaults));
-        if until <= now {
+        let Some(ttl) = self
+            .spec
+            .retention(&self.input.defaults, self.hand_applied())
+        else {
+            self.st.not_before = None;
+            return;
+        };
+        let until = settled_at.saturating_add(ttl);
+        if until <= now && !self.input.followed {
             self.delete = true;
         } else {
             self.st.not_before = Some(until);
         }
     }
 
+    fn hand_applied(&self) -> bool {
+        self.input
+            .object
+            .metadata
+            .labels
+            .contains_key(change_request::HAND_APPLIED_LABEL)
+    }
+
     fn settle(&mut self, reason: &str, message: &str) {
-        let now = self.now();
         self.st.phase = Phase::Settled;
-        self.st.settled_at = Some(now);
+        self.st.settled_at = Some(self.now());
         self.cond(SETTLED, ConditionStatus::True, reason, message);
-        let ttl = self.spec.settled_ttl_ms(&self.input.defaults);
-        self.st.not_before = Some(now.saturating_add(ttl));
+        self.retain();
     }
 
     fn mergeable(&mut self, snapshot: &ChangeSnapshot) {
