@@ -55,7 +55,7 @@
 - [Configuration](https://thurbox.thurbeen.eu/docs/configuration.html): every config file and knob — settings.toml and its [fleets] table, themes, keybindings, and environment variables.
 - [The Interface](https://thurbox.thurbeen.eu/docs/interface.html): every pane is an editable Lua mod — how to move, disable, replace or write one, how a mod reacts to events and puts actions in the Ctrl+P command palette, how to have a coding agent do it for you, what the kernel refuses a mod, and the panes you install (thurbox-code-review, thurbox-info-panel).
 - [Architecture](https://thurbox.thurbeen.eu/docs/architecture.html): the three components (thurbox, Fleet, the runtimes), Fleets and places, the Lua-on-Rust mod kernel and its five rules, module isolation, and the decisions behind them.
-- [Recipes](https://thurbox.thurbeen.eu/docs/recipes.html): a script that starts a session per package of a monorepo with fleet.
+- [Recipes](https://thurbox.thurbeen.eu/docs/recipes.html): VEGA, a mission control Task that applies worker Tasks; thurstack (https://github.com/Thurbeen/thurstack), agent skills whose playbooks run as Fleet Tasks, and its install command; a nightly review on a CronTask; a script that starts a session per package of a monorepo with fleet.
 
 ## Optional
 

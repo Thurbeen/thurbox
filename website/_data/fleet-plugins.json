@@ -1,1 +1,7 @@
-[]
+[
+  {
+    "repo": "https://github.com/Thurbeen/thurstack",
+    "install": "npx skills add Thurbeen/thurstack --global --skill '*' \\\n  --agent universal claude-code --yes",
+    "notes": "Installs the skills. Then ask your agent to set up thurstack: its setup skill installs Fleet and registers this plugin, which runs on Node 22.20 or later."
+  }
+]
