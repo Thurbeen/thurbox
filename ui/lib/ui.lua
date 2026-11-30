@@ -57,6 +57,7 @@ function ui.dots(items, elapsed, status_of, id_of)
   return runs
 end
 
+-- MUST KILL: rearchitect — the kernel publishing each binding's compact spelling would retire this mirror of `KeyChord::compact`
 ---@param chord string
 ---@return string
 function ui.short_chord(chord)

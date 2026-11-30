@@ -327,7 +327,7 @@ fn the_action_band_carries_the_focus_the_counts_and_the_entries() {
     registry.declare_all(bindings, settings, pills);
 
     let state = band_state(&registry, &themes, None);
-    let row = band_row(thurbox::kernel::bands::Band::Action, &state, 130);
+    let row = band_row(thurbox::kernel::bands::Band::Action, &state, 110);
 
     assert!(row.contains(" Agent "), "the focus badge: {row}");
     assert!(row.contains("3 session(s)"), "v1's count spelling: {row}");
@@ -345,6 +345,12 @@ fn the_action_band_carries_the_focus_the_counts_and_the_entries() {
     assert!(
         !row.contains("Shell"),
         "the shell is offered by the tab strip, not twice: {row}"
+    );
+
+    let narrow = band_row(thurbox::kernel::bands::Band::Action, &state, 80);
+    assert!(
+        narrow.contains("New · ^N") && narrow.contains("Quit · ^Q"),
+        "at 80 columns every pill stays and the counts give way: {narrow}"
     );
 }
 
