@@ -98,3 +98,6 @@ fleet delete file hello
 ```
 
 The command line takes a plugin kind lowercased, as it takes `task`.
+A command serves the kind as soon as the plugin declares it. Before the first
+object exists, `fleet list file` prints an empty list and `fleet get file
+hello` exits 3 (not found).
