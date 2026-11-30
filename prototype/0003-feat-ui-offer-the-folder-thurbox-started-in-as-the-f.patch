@@ -1,0 +1,42 @@
+From 77e99195424b94969a7eedf3e0b03e131c2b2455 Mon Sep 17 00:00:00 2001
+From: letur <magicletur@protonmail.com>
+Date: Mon, 30 Nov 2026 17:00:48 +0100
+Subject: [PATCH 3/3] feat(ui): offer the folder thurbox started in as the
+ first repository
+
+---
+ crates/thurbox/src/kernel/repos.rs | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+
+diff --git a/crates/thurbox/src/kernel/repos.rs b/crates/thurbox/src/kernel/repos.rs
+index 50f0f8bc..92f466d0 100644
+--- a/crates/thurbox/src/kernel/repos.rs
++++ b/crates/thurbox/src/kernel/repos.rs
+@@ -542,9 +542,24 @@ fn read_bookmarks(host: &str) -> Vec<BookmarkRow> {
+     }
+     let mut rows = flatten(&bookmarks, &scan_parents(&bookmarks));
+     offer_interface_dir(&mut rows);
++    offer_launch_dir(&mut rows);
+     rows
+ }
+ 
++fn offer_launch_dir(rows: &mut Vec<BookmarkRow>) {
++    let Ok(dir) = std::env::current_dir() else {
++        return;
++    };
++    if !dir.join(".git").exists() || rows.iter().any(|row| row.path == dir.to_string_lossy()) {
++        return;
++    }
++    let mut offered = row(&dir, None, false, Some(true));
++    let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
++    offered.label = Some(format!("{name} — the folder you started thurbox in"));
++    offered.offered = true;
++    rows.insert(0, offered);
++}
++
+ fn offer_interface_dir(rows: &mut Vec<BookmarkRow>) {
+     let Ok((dir, _chosen, _report)) = super::bundled::resolve(false) else {
+         return;
+-- 
+2.56.1
+

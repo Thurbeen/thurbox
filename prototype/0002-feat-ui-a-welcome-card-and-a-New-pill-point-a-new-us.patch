@@ -1,0 +1,197 @@
+From 8bb34bcffe9d23c73ce66925e569cb85ec7ed289 Mon Sep 17 00:00:00 2001
+From: letur <magicletur@protonmail.com>
+Date: Mon, 30 Nov 2026 16:59:15 +0100
+Subject: [PATCH 2/3] feat(ui): a welcome card and a New pill point a new user
+ at their first session
+
+---
+ crates/thurbox/src/kernel/modals/mod.rs |  2 +-
+ ui/lib/ui.lua                           | 26 +++++++++++-
+ ui/mods/10_sessions.lua                 |  2 +-
+ ui/mods/20_agent.lua                    | 55 +++++++++++--------------
+ ui/mods/70_new_session.lua              |  4 ++
+ 5 files changed, 55 insertions(+), 34 deletions(-)
+
+diff --git a/crates/thurbox/src/kernel/modals/mod.rs b/crates/thurbox/src/kernel/modals/mod.rs
+index d99cf2b2..73b7abe6 100644
+--- a/crates/thurbox/src/kernel/modals/mod.rs
++++ b/crates/thurbox/src/kernel/modals/mod.rs
+@@ -73,7 +73,7 @@ pub fn bindings() -> Vec<Binding> {
+ pub fn pills() -> Vec<Pill> {
+     [
+         (ModalKind::Help, "Help", 90),
+-        (ModalKind::Theme, "Theme", 70),
++        (ModalKind::Palette, "Commands", 70),
+         (ModalKind::Settings, "Settings", 60),
+     ]
+     .into_iter()
+diff --git a/ui/lib/ui.lua b/ui/lib/ui.lua
+index 9ee55a86..e6c3c2da 100644
+--- a/ui/lib/ui.lua
++++ b/ui/lib/ui.lua
+@@ -57,6 +57,30 @@ function ui.dots(items, elapsed, status_of, id_of)
+   return runs
+ end
+ 
++---@param chord string
++---@return string
++function ui.short_chord(chord)
++  local modifiers, key = "", chord
++  while true do
++    local prefix, rest = string.match(key, "^(%a+)%+(.*)$")
++    if not prefix then
++      break
++    end
++    local symbol = ({ ctrl = "^", shift = "⇧", alt = "⌥", cmd = "⌘" })[prefix]
++    if not symbol then
++      break
++    end
++    modifiers = modifiers .. symbol
++    key = rest
++  end
++  if widgets.chars(key) == 1 then
++    key = string.upper(key)
++  elseif widgets.chars(key) > 1 then
++    key = string.upper(string.sub(key, 1, 1)) .. string.sub(key, 2)
++  end
++  return modifiers .. key
++end
++
+ local chord_cache = { src = nil, by_action = {} }
+ 
+ ---@param action string
+@@ -358,7 +382,7 @@ function ui.empty(opts)
+   local lines = { {}, centred(opts.title or "", width) }
+   local chord = opts.hint_action and ui.chord(opts.hint_action)
+   if chord and opts.hint then
+-    lines[#lines + 1] = centred(string.format(opts.hint, chord), width)
++    lines[#lines + 1] = centred(string.format(opts.hint, ui.short_chord(chord)), width)
+   end
+   if opts.note then
+     lines[#lines + 1] = {}
+diff --git a/ui/mods/10_sessions.lua b/ui/mods/10_sessions.lua
+index cd5b0bfb..bfc7fda4 100644
+--- a/ui/mods/10_sessions.lua
++++ b/ui/mods/10_sessions.lua
+@@ -1103,7 +1103,7 @@ pane = {
+         empty = ui.empty({
+           title = "No sessions yet",
+           width = inner_width,
+-          hint = "Press %s to create one",
++          hint = "%s new session",
+           hint_action = "new_session.open",
+         }),
+       }),
+diff --git a/ui/mods/20_agent.lua b/ui/mods/20_agent.lua
+index ad0a3e67..3f9a1ea0 100644
+--- a/ui/mods/20_agent.lua
++++ b/ui/mods/20_agent.lua
+@@ -292,27 +292,6 @@ local COLLAPSE_TOGGLE_MIN_WIDTH = 5
+ local COLLAPSE_HINT_MIN_WIDTH = 40
+ 
+ -- MUST KILL: rearchitect — the kernel publishing each binding's compact spelling would retire this mirror of `KeyChord::compact`
+-local function compact_chord(chord)
+-  local modifiers, key = "", chord
+-  while true do
+-    local prefix, rest = string.match(key, "^(%a+)%+(.*)$")
+-    if not prefix then
+-      break
+-    end
+-    local symbol = ({ ctrl = "^", shift = "⇧", alt = "⌥", cmd = "⌘" })[prefix]
+-    if not symbol then
+-      break
+-    end
+-    modifiers = modifiers .. symbol
+-    key = rest
+-  end
+-  if widgets.chars(key) == 1 then
+-    key = string.upper(key)
+-  elseif widgets.chars(key) > 1 then
+-    key = string.upper(string.sub(key, 1, 1)) .. string.sub(key, 2)
+-  end
+-  return modifiers .. key
+-end
+ 
+ local shortcut_cache = { src = nil, by_action = {} }
+ 
+@@ -332,13 +311,13 @@ local function shortcut_for(action)
+   for _, binding in ipairs(keys) do
+     if binding.action == action and binding.key then
+       if string.match(binding.key, "^f%d+$") then
+-        found = compact_chord(binding.key)
++        found = ui.short_chord(binding.key)
+         break
+       end
+       first = first or binding.key
+     end
+   end
+-  found = found or (first and compact_chord(first))
++  found = found or (first and ui.short_chord(first))
+   shortcut_cache.by_action[action] = found or false
+   return found
+ end
+@@ -486,7 +465,13 @@ local function border_frame(title, level, border, strip, bar)
+   }
+ end
+ 
+-local HINT_W, HINT_H = 33, 5
++local START_ACTIONS = {
++  { action = "new_session.open", label = "Start a coding agent session" },
++  { action = "palette.open", label = "Run any command" },
++  { action = "help.open", label = "See every key" },
++}
++
++local HINT_W, HINT_H = 44, #START_ACTIONS + 5
+ 
+ local function hint_box_lines()
+   local border = { fg = theme.border }
+@@ -507,16 +492,24 @@ local function hint_box_lines()
+   end
+ 
+   local rule = string.rep(chrome.SQUARE.h, inner)
+-  return {
++  local lines = {
+     { { text = chrome.SQUARE.tl .. rule .. chrome.SQUARE.tr, style = border } },
+-    row({ { text = "No active sessions", style = { fg = theme.secondary } } }),
++    row({ { text = "  Welcome to thurbox", style = { fg = theme.accent, bold = true } } }),
+     row({}),
+-    row({
+-      { text = "  F1    ", style = { fg = theme.hint } },
+-      { text = "  Help", style = { fg = theme.muted } },
+-    }),
+-    { { text = chrome.SQUARE.bl .. rule .. chrome.SQUARE.br, style = border } },
+   }
++  for _, entry in ipairs(START_ACTIONS) do
++    local chord = shortcut_for(entry.action) or ""
++    lines[#lines + 1] = row({
++      {
++        text = "  " .. chord .. string.rep(" ", math.max(1, 6 - widgets.len(chord))),
++        style = { fg = theme.hint, bold = true },
++      },
++      { text = entry.label, style = { fg = theme.text } },
++    })
++  end
++  lines[#lines + 1] = row({})
++  lines[#lines + 1] = { { text = chrome.SQUARE.bl .. rule .. chrome.SQUARE.br, style = border } }
++  return lines
+ end
+ 
+ local function empty_body(inner_w, inner_h)
+diff --git a/ui/mods/70_new_session.lua b/ui/mods/70_new_session.lua
+index 98611bc9..ded1f64a 100644
+--- a/ui/mods/70_new_session.lua
++++ b/ui/mods/70_new_session.lua
+@@ -1267,6 +1267,10 @@ return {
+   -- MUST KILL: rearchitect — moving the `ask` wants and the `select_newest` tick out of render would make `pure` safe on its face
+   pure = true,
+ 
++  pills = {
++    { action = "new_session.open", label = "New", priority = 95 },
++  },
++
+   keys = {
+     {
+       key = "ctrl+n",
+-- 
+2.56.1
+

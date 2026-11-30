@@ -1,0 +1,44 @@
+From 9300836401701df4995ccc4d83df670526ee726b Mon Sep 17 00:00:00 2001
+From: letur <magicletur@protonmail.com>
+Date: Mon, 30 Nov 2026 16:56:07 +0100
+Subject: [PATCH 1/3] feat(ui): default theme follows the terminal's foreground
+ and background
+
+---
+ crates/thurbox/src/theme/mod.rs | 10 +++++-----
+ 1 file changed, 5 insertions(+), 5 deletions(-)
+
+diff --git a/crates/thurbox/src/theme/mod.rs b/crates/thurbox/src/theme/mod.rs
+index 72683d86..cecef8c2 100644
+--- a/crates/thurbox/src/theme/mod.rs
++++ b/crates/thurbox/src/theme/mod.rs
+@@ -634,12 +634,12 @@ fn default_palette() -> ThemePalette {
+         status_unknown: Color::DarkGray,
+         status_background: Color::Magenta,
+ 
+-        text_primary: Color::White,
+-        text_secondary: Color::Gray,
++        text_primary: Color::Reset,
++        text_secondary: Color::Reset,
+         text_muted: Color::DarkGray,
+ 
+         border_focused: Color::Cyan,
+-        border_unfocused: Color::Gray,
++        border_unfocused: Color::DarkGray,
+ 
+         role_name: Color::Magenta,
+         branch_name: Color::Green,
+@@ -654,8 +654,8 @@ fn default_palette() -> ThemePalette {
+         selection_bg: Color::Indexed(24),
+         selection_fg: Color::White,
+ 
+-        modal_dim_bg: Color::Indexed(235),
+-        modal_bg: Color::Indexed(236),
++        modal_dim_bg: Color::Reset,
++        modal_bg: Color::Reset,
+         modal_border: Color::Cyan,
+ 
+         inverted_fg: Color::Black,
+-- 
+2.56.1
+
