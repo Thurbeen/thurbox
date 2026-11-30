@@ -42,6 +42,10 @@ pub fn invocation(_path: &Path) -> Option<super::Invocation> {
     None
 }
 
+pub fn process_group(_pid: u32) -> Option<String> {
+    None
+}
+
 pub fn unit_store(path: &Path) -> Option<String> {
     xml::between(&std::fs::read_to_string(path).ok()?, STORE, "</string>")
 }

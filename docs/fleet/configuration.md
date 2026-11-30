@@ -101,7 +101,7 @@ described after the systemd unit.
 | --- | --- |
 | `fleet service install [--name NAME] [--now]` | Writes `~/.config/systemd/user/NAME.service` (`fleet` by default) for the config, runs `daemon-reload` and enables the unit. `--now` also starts it. |
 | `fleet service start`, `stop`, `restart` | Runs `systemctl --user` with that verb on the store's unit. `stop` keeps the sessions. |
-| `fleet service restart --expect VERSION [--timeout SECONDS]` | Restarts the store's unit with `try-restart` when it runs, and waits until a manager that started since then serves `VERSION`. Exits 0 when it serves, and 0 when the unit was not running. Exits 1 when the unit fails first, for example on exit code 78, and 7 when the wait ends. The wait is twice `TimeoutStopSec`, plus one minute, by default. |
+| `fleet service restart --expect VERSION [--timeout SECONDS]` | Restarts the store's unit with `try-restart` when it runs, and waits until a manager that started since then serves `VERSION`. Exits 0 when it serves, and 0 when the unit was not running. Exits 1 when the unit fails first, for example on exit code 78, 5 when a manager outside the unit holds the store, and 7 when the wait ends. The wait is twice `TimeoutStopSec`, plus one minute, by default. |
 | `fleet service status` | Prints `systemctl --user status` of the store's unit, and exits with its code: 0 when the unit is active, 3 when it is not. |
 | `fleet service uninstall` | Stops and disables the store's unit, removes its file and runs `daemon-reload`. Its drop-ins stay. |
 
@@ -163,6 +163,15 @@ WantedBy=default.target
   `fleet version` names it as the supervisor.
 - `install` refuses a second unit for the same store, with exit code 5.
   Uninstall the first unit, or install it again under its own name.
+- On Linux, `install` also refuses, with exit code 5, while a manager
+  serves the store from another cgroup. The manager record names the
+  manager's pid. The manager holds `manager.lock`. Fleet reads the
+  manager's unit from `/proc/<pid>/cgroup`. This check finds a hand-written
+  unit that Fleet skips. Stop and disable that unit, and move its drop-ins
+  to `NAME.service.d/`. Otherwise the new unit waits behind the old manager.
+- `restart --expect` stops with exit code 5 when the manager that holds
+  the store is outside the restarted unit. The message names that
+  manager's pid and unit.
 - `install` with the name of an existing unit replaces the unit file. The
   unit's drop-ins (`NAME.service.d/`) stay. Put local changes, such as more
   directories on `PATH`, in a drop-in: `systemctl --user edit NAME.service`.

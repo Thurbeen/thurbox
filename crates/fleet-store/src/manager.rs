@@ -85,6 +85,20 @@ impl FileStore {
         }
     }
 
+    pub fn manager_lock_held(root: &Path) -> Result<bool, StoreError> {
+        let path = root.join(LOCK);
+        let file = match File::open(&path) {
+            Ok(file) => file,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+            Err(e) => return Err(io_failure(&path, e)),
+        };
+        match file.try_lock_shared() {
+            Ok(()) => Ok(false),
+            Err(TryLockError::WouldBlock) => Ok(true),
+            Err(TryLockError::Error(e)) => Err(io_failure(&path, e)),
+        }
+    }
+
     pub fn peek_manager(root: &Path) -> Result<Option<ManagerRecord>, StoreError> {
         let path = root.join(RECORD);
         match std::fs::read(&path) {

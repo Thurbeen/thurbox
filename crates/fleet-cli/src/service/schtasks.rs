@@ -58,6 +58,10 @@ pub fn invocation(_path: &Path) -> Option<super::Invocation> {
     None
 }
 
+pub fn process_group(_pid: u32) -> Option<String> {
+    None
+}
+
 pub fn unit_store(path: &Path) -> Option<String> {
     let text = from_utf16(&std::fs::read(path).ok()?)?;
     xml::between(

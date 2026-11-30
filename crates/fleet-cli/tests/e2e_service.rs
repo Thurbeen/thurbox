@@ -451,3 +451,52 @@ fn relative_to_cwd(path: &std::path::Path) -> String {
     let up = "../".repeat(cwd.components().count() - 1);
     format!("{up}{}", path.strip_prefix("/").unwrap().display())
 }
+
+fn serving_from_this_process(s: &Service, version: &str) -> fs::File {
+    let lock = fs::File::create(s.env.data.join("manager.lock")).unwrap();
+    lock.lock().unwrap();
+    fs::write(
+        s.env.data.join("manager.json"),
+        format!(
+            r#"{{"pid":{},"boot":null,"version":"{version}","exe":"/f","config":"/c","startedAt":1,"state":"serving"}}"#,
+            std::process::id()
+        ),
+    )
+    .unwrap();
+    lock
+}
+
+#[test]
+fn install_refuses_while_a_unit_it_cannot_read_serves_the_store() {
+    let s = hand_written(
+        "service-hand-written-serving",
+        "fleet-up.service",
+        "[Service]\nEnvironment=\"HOME=/home/someone\"\nExecStart=/opt/fleet/bin/fleet --config {config} up\n",
+    );
+    fs::create_dir_all(s.units().join("fleet-up.service.d")).unwrap();
+    fs::write(
+        s.units().join("fleet-up.service.d/env.conf"),
+        "[Service]\nEnvironmentFile=-%t/some.env\n",
+    )
+    .unwrap();
+    let _held = serving_from_this_process(&s, "3.31.0");
+
+    s.env
+        .fleet(&["service", "install", "--now"])
+        .code(5)
+        .stderr_has(&format!("pid {}", std::process::id()));
+
+    assert!(!s.units().join("fleet.service").exists());
+    assert!(s.calls().is_empty(), "{:?}", s.calls());
+}
+
+#[test]
+fn restart_expect_fails_fast_when_a_manager_outside_the_unit_holds_the_store() {
+    let s = installed("service-expect-held-elsewhere");
+    let _held = serving_from_this_process(&s, "3.31.0");
+
+    s.env
+        .fleet(&["service", "restart", "--expect", "9.9.9", "--timeout", "20"])
+        .code(5)
+        .stderr_has(&format!("pid {}", std::process::id()));
+}

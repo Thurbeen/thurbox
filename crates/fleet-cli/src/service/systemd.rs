@@ -36,6 +36,23 @@ pub fn unit_store(path: &Path) -> Option<String> {
         .map(str::to_string)
 }
 
+pub fn process_group(pid: u32) -> Option<String> {
+    let text = std::fs::read_to_string(format!("/proc/{pid}/cgroup")).ok()?;
+    leaf_group(&text)
+}
+
+fn leaf_group(cgroup: &str) -> Option<String> {
+    let path = cgroup.lines().find_map(|line| {
+        let (_, rest) = line.split_once(':')?;
+        let (controllers, path) = rest.split_once(':')?;
+        matches!(controllers, "" | "name=systemd").then_some(path)
+    })?;
+    Some(match path.trim_end_matches('/').rsplit_once('/') {
+        Some((_, leaf)) => leaf.to_string(),
+        None => "/".to_string(),
+    })
+}
+
 pub fn invocation(path: &Path) -> Option<Invocation> {
     if path
         .file_name()
@@ -288,6 +305,18 @@ mod tests {
         assert!(unit.contains("Environment=\"FLEET_CONFIG=/c/%%h.toml\"\n"));
         assert!(unit.contains("Environment=\"PATH=/opt/a \\\"b\\\" 100%%/$x:/usr/bin\"\n"));
         assert!(unit.contains("TimeoutStopSec=31s\n"));
+    }
+
+    #[test]
+    fn a_process_belongs_to_the_last_group_of_its_systemd_hierarchy() {
+        let unified =
+            "0::/user.slice/user-1000.slice/user@1000.service/app.slice/fleet-up.service\n";
+        assert_eq!(leaf_group(unified).as_deref(), Some("fleet-up.service"));
+        let hybrid =
+            "12:cpu,cpuacct:/x\n1:name=systemd:/user.slice/user@1000.service/fleet.service\n";
+        assert_eq!(leaf_group(hybrid).as_deref(), Some("fleet.service"));
+        assert_eq!(leaf_group("0::/\n").as_deref(), Some("/"));
+        assert_eq!(leaf_group("3:memory:/x\n"), None);
     }
 
     #[test]
