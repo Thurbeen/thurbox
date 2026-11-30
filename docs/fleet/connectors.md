@@ -188,6 +188,7 @@ channel. Give it a test channel:
 The flags give the account that each request carries: `--platform`
 (default `check`), `--bot`, `--team`, `--credentials`, and `--option
 KEY=VALUE`, once per option. A value that parses as JSON is JSON.
+`--call-timeout-ms` bounds each call (default 15000).
 
 ```sh
 fleet gateway check --platform teams --credentials /etc/fleet/teams.conf \

@@ -72,7 +72,7 @@ fleet-store        adapter        file store             -> api
 fleet-runtime      adapter        exec, fake, term-bridge -> api, exec,
 term-stream, otel-env
 fleet-forge        adapter        az, curl, gh, glab, fake -> api, exec
-fleet-gateway      adapter        curl (Slack, Discord), fake -> api, exec
+fleet-gateway      adapter        curl (Slack, Discord), connector, fake -> api, exec
 fleet-plugin       adapter        bounded plugin stdio   -> api, exec
 fleet-manager      orchestration  lease, plans, verbs    -> api, controllers
 fleet-cli          edge           the `fleet` binary     -> api, manager, store,

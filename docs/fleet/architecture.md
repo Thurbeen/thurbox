@@ -311,7 +311,8 @@ an idle thread with its Task and that directory; GatewayController, a third
 controller over the Task, owns `status.gateway`, relays new messages into the
 inbox under a cursor through `record_relay`, and posts what the Task declares
 as keyed effects through a `Gateway` port, with adapters in the
-`fleet-gateway` crate, for Slack and Discord. ListenerController reports
+`fleet-gateway` crate, for Slack, Discord and
+[gateway connector](connectors.md) programs. ListenerController reports
 each account's inbound health from the listener's own beats, on a
 [Listener](resources/listener.md). The purity and process rules above are
 unchanged: the Gateway runs no model, every adapter call is bounded, and no
