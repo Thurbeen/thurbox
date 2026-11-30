@@ -49,31 +49,6 @@ local function cell(label, value, role, width)
   }
 end
 
-local function untrusted(ctx)
-  return {
-    type = "box",
-    frame = widgets.panel("Repo", ctx.focused),
-    children = {
-      { type = "text", len = 1, text = "" },
-      {
-        type = "text",
-        len = 1,
-        text = { { { text = "  this pane runs git for you", style = { fg = theme.text } } } },
-      },
-      {
-        type = "text",
-        len = 1,
-        text = {
-          {
-            { text = "  trust it in settings → Interface → ", style = { fg = theme.muted } },
-            { text = "t", style = { fg = theme.accent, bold = true } },
-          },
-        },
-      },
-    },
-  }
-end
-
 return {
   name = "composite",
   slot = "center",
@@ -95,9 +70,6 @@ return {
   },
 
   render = function(ctx)
-    if not run then
-      return untrusted(ctx)
-    end
     local session = selected()
     if not session then
       return {

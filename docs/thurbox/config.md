@@ -85,7 +85,7 @@ failing check.
 | `~/.config/thurbox/ui/mods.toml` | TOML | you (or `thurbox-cli mod`) | on each `mod` command | **what the interface is composed of**: a source, a destination file and an optional pin, per installed pane |
 | `~/.config/thurbox/ui/mods.lock` | TOML | `thurbox-cli mod` | on each `mod` command | what each entry resolved to, and the digest of every file delivered. Machine-written — commit it beside the spec and the same interface reproduces elsewhere |
 | `~/.config/thurbox/ui.json` | JSON | `F1` / Interface tab (or you) | startup | your decisions *about* the interface: rebound chords, mod settings, and the action band's order (`"pills": { "<action>": <priority> }`, replacing what the declaring mod chose — an entry naming an action nothing declares is ignored, not drawn). Written back only by a registry that **read** it (`registry::Origin`), so a process holding no decisions cannot empty it |
-| `~/.config/thurbox/mod-state.json` | JSON | Interface tab (or `thurbox-cli mod`) | startup | **what a mod may do**: `trusted` (absolute path → the grant, a digest or `{pin, digest}` for an installed pane) and `disabled` (absolute paths turned off). Kept apart from `ui.json` so the file capabilities are granted from is written only when a grant or the disabled set changes. One that exists but cannot be read or parsed is never replaced, and `config validate` names it. Same `registry::Origin` rule as `ui.json` |
+| `~/.config/thurbox/mod-state.json` | JSON | Interface tab (or `thurbox-cli mod`) | startup | **which mods are off**: `disabled` (absolute paths turned off). An old `trusted` key is ignored on read and dropped on the next save. Kept apart from `ui.json` so it is written only when the disabled set changes. One that exists but cannot be read or parsed is never replaced, and `config validate` names it. Same `registry::Origin` rule as `ui.json` |
 | `~/.config/thurbox/interface.json` | JSON | thurbox (theme picker, `thurbox-cli editor`, the session list's order) | startup, and again after each change | the theme last chosen, the editor `Ctrl+O` opens and the manual session order. Rewritten whole under a lock every process takes (`interface.json.lock`). Missing or unreadable is the defaults |
 | `~/.local/share/thurbox/bookmarks.json` | JSON | the creation flow | each read of the repository list | the repositories and folders the creation flow remembers, per host. Rewritten whole under a lock every process takes (`bookmarks.json.lock`) |
 | `~/.local/share/thurbox/notify-dedupe.json` | JSON | `thurbox-cli notify send --key` | each keyed send | each dedupe key and when its hold ends; expired holds are dropped on the next keyed send. Rewritten whole under a lock (`notify-dedupe.json.lock`) |
@@ -96,11 +96,11 @@ failing check.
 Before mods were mods, these files had other names: `ui/plugins/`,
 `ui/plugins.toml`, `ui/plugins.lock` and `plugin-state.json`. thurbox moves
 each one to its new name once, at startup and before each `thurbox-cli mod`
-or `thurbox-cli config` command. The move keeps every trust grant, the
+or `thurbox-cli config` command. The move keeps the
 disabled set and each edited or deleted shipped pane. An older thurbox does not
 move them back. A move that cannot save a file leaves the old names in place.
 thurbox then starts on the embedded interface and names the file. It saves no
-grant, turned-off pane, mod setting or rebound key made there; thurbox's own
+turned-off pane, mod setting or rebound key made there; thurbox's own
 settings and the theme still save as usual. `thurbox-cli doctor` warns about an old name that is still
 there.
 [mods.md → Before mods were mods](mods.md#before-mods-were-mods) has the

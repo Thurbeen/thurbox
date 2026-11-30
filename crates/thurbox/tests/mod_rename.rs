@@ -146,7 +146,7 @@ fn old_layout(root: &Path) {
     let mine = key(root, "plugins/90_mine.lua");
     std::fs::write(
         config_dir(root).join("plugin-state.json"),
-        json!({ "trusted": { &mine: "feedface" }, "disabled": [&mine] }).to_string(),
+        json!({ "disabled": [&mine] }).to_string(),
     )
     .expect("state");
 }
@@ -196,12 +196,11 @@ fn assert_migrated(root: &Path, files: &BTreeMap<String, Value>) {
     )
     .expect("json");
     let mine = key(root, "mods/90_mine.lua");
-    assert_eq!(state["trusted"][&mine], "feedface", "{state}");
     assert_eq!(state["disabled"], json!([mine]), "{state}");
 }
 
 #[test]
-fn an_old_layout_moves_to_mods_keeping_trust_disabled_edits_and_installs() {
+fn an_old_layout_moves_to_mods_keeping_disabled_edits_and_installs() {
     let root = tempfile::tempdir().expect("tempdir");
     old_layout(root.path());
 

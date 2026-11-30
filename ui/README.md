@@ -74,8 +74,8 @@ said out loud.
    return instantly. Writes are commands, accepted now and applied later. Lua
    never blocks, so nothing you write here can stall the render loop on SQLite,
    git, or an unreachable host.
-4. **Capabilities by absence.** An ungranted capability is *not in the
-   environment* — not a function that returns an error. See below.
+4. **Capabilities by absence.** A capability your mod does not declare is *not
+   in its environment* — not a function that returns an error. See below.
 5. **Anything touching the world runs on a worker.** You ask; an answer appears
    on a later frame.
 
@@ -264,7 +264,7 @@ the base functions (`pairs`, `ipairs`, `type`, `tostring`, `tonumber`, `select`,
 | `store` | scratch state that survives a frame, and how you *ask* for things (`store.want_branches`, `store.want_worktrees`, `store.want_content`, …) |
 | `state` | your mod's own scratch state — survives a reload, **not** a restart |
 | `require` | `lib/` modules only |
-| `run(key, cmd, opts)` | run a program and read its output — **only if trusted**, see below |
+| `run(key, cmd, opts)` | run a program and read its output — **only if declared**, see below |
 | `files` | bounded reads the kernel performs for you |
 | `thurbox.platform` | `os` and `arch`, so a mod shipping several builds can pick one |
 
@@ -347,9 +347,10 @@ mod declares (in `keys` or `commands`) is dropped. Your `on_action` reads the
 pressed row from the action's `args.session_id`. The full contract is in
 `docs/thurbox/mods.md` → *The right button*.
 
-`thurbox.granted` tells you which capabilities *this* file has been granted
-(`granted.run`, `granted.program`, `granted.sessions`, `granted.files`). It exists
-because not every capability can be withheld by absence: `run` and `files` are
+`thurbox.granted` lists the capabilities *this* file declared, all of which a
+loaded mod holds (`granted.run`, `granted.program`, `granted.sessions`,
+`granted.files`). It exists because not every capability can be withheld by
+absence: `run` and `files` are
 globals, so `if not run then` is the check, but an interactive program pane, and
 the verbs that drive an agent or lose something for good (`sessions`), are asked for
 through `command`, which every mod has.
@@ -418,14 +419,13 @@ These are the ones that cost real time.
 - **The answer is not there yet.** `run` returns nothing useful on the frame you
   ask. Read `thurbox.runs[key]` and handle `nil` and `state ~= "done"` — a pane
   that assumes the answer is present renders an error on its first frame.
-- **`run` is nil until the user trusts the file.** Declaring
-  `capabilities = { "run" }` does not grant it. Check `if not run then` and draw
-  something honest; do not call it and hope.
+- **`run` is nil unless the file declares it.** Declare
+  `capabilities = { "run" }` and the mod holds `run` as soon as it loads. There
+  is no approval prompt.
 - **`send`, `create`, `fork`, `restart`, `dispatch`, `plugin` and a force
   `delete` need `sessions`; `open` needs `run`.** Without
-  the grant the command is refused and `command.failed` says why. `files` is nil
-  until the file is granted `files`. Check `thurbox.granted.sessions` before
-  offering a key that would only be refused.
+  the capability declared, the command is refused and `command.failed` says why.
+  `files` is nil unless the file declares `files`.
 - **A program pane needs `focusable = true`.** `capabilities = { "program" }` plus
   `input = "session"` gets you a terminal you can never type at, because raw input
   only reaches the mod that *has* focus. It draws perfectly and ignores the
@@ -512,7 +512,7 @@ spec; nothing edits the lock. Commit both and this interface reproduces elsewher
 
 `.bundled.json` records what delivery did; `ui.json` and `mod-state.json`
 record what you decided (any rebindings and the action band's order; which files
-are off and which are trusted). Editing a shipped
+are off). Editing a shipped
 file is fine — delivery stops overwriting it once you have. Deleting one is how
 you remove it, and the Interface tab (`Ctrl+,` → `]`) will `r` restore it from
 the binary (an edited `layout.lua` is kept as `layout.lua.bak` first). So no edit

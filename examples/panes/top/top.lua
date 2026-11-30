@@ -150,9 +150,6 @@ return {
   },
 
   render = function(ctx)
-    if not run then
-      return saying(ctx, "not trusted yet — settings → Interface → t")
-    end
     local session = selected_session()
     if not session then
       return saying(ctx, "no session selected")

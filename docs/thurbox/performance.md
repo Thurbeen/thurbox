@@ -646,12 +646,11 @@ second, each one draining in the same batch:
 |---|---|---|
 | `Terminals::links` | walked every cell of **every** live session's grid, building a `String` per row, to find OSC 8 targets and bare URLs | that session's `output_stamp` — the same atomic the redraw signal reads |
 | `Terminals::screens` (search content; replaced by `kernel::search` in ADR-P26) | re-read every grid again, capped at `CONTENT_LINE_CAP` | `output_generation`, plus the existing "is anything asking" check |
-| the interface inventory | `read_to_string` + digest of **every file** in the interface directory, and a `mods.lock` TOML parse, to answer "is this file still the one that was trusted" | a `trust_stale` flag set by `refresh_sources`, which every path that changes the directory or a grant already calls |
+| the interface inventory | `read_to_string` + digest of **every file** in the interface directory, and a `mods.lock` TOML parse, to answer "is this file still the one that was trusted" | nothing: mods hold what they declare, so the inventory reads no file. `refresh_sources` lists the directory again on every path that changes it |
 
 The rows of the inventory are still assembled every publish: which pane is *on
 screen* depends on the frame, and that half is a set lookup. Only the file reads
-behind them are cached, which is ADR-P13's rule applied — the cached answer carries
-the thing that makes it current, not merely the fact that it exists.
+behind them were cached, until removing the trust check removed the reads.
 
 **Measured by**: the `renders` counter is unchanged (the same trees are built); what
 falls is the work between them. There is no counter for "publishes", which is the

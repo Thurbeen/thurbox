@@ -394,7 +394,6 @@ pub struct LuaHost {
     queue: Queue,
     behalf: Rc<RefCell<Option<Vec<String>>>>,
     runs: Rc<RefCell<Vec<(String, super::runs::Request)>>>,
-    trusted: Rc<RefCell<Vec<String>>>,
     disabled: Rc<RefCell<Vec<String>>>,
     run_answers: Rc<RefCell<RunAnswers>>,
     pub mods: Vec<Mod>,
@@ -513,7 +512,6 @@ impl LuaHost {
             queue: Queue::default(),
             behalf: Rc::new(RefCell::new(None)),
             runs: Rc::new(RefCell::new(Vec::new())),
-            trusted: Rc::new(RefCell::new(Vec::new())),
             disabled: Rc::new(RefCell::new(disabled)),
             run_answers: Rc::new(RefCell::new(std::collections::HashMap::new())),
             roots: Roots::default(),
@@ -1057,7 +1055,8 @@ impl LuaHost {
     }
 
     pub fn may(&self, loaded: &Mod, capability: Capability) -> bool {
-        loaded.capabilities.contains(&capability) && self.trusted.borrow().contains(&loaded.path)
+        loaded.capabilities.contains(&capability)
+            && !self.disabled.borrow().iter().any(|off| off == &loaded.path)
     }
 
     pub fn may_path(&self, path: &str, capability: Capability) -> bool {
@@ -1129,10 +1128,6 @@ impl LuaHost {
         *self.disabled.borrow_mut() = paths;
     }
 
-    pub fn set_trusted(&self, paths: Vec<String>) {
-        *self.trusted.borrow_mut() = paths;
-    }
-
     pub fn poll_files(&self) -> bool {
         let roots = self.roots.borrow();
         let mut wants = self.file_wants.borrow_mut();
@@ -1167,7 +1162,10 @@ impl LuaHost {
 
     pub fn drain_run_requests(&self) -> Vec<(String, super::runs::Request)> {
         let mut asked = std::mem::take(&mut *self.runs.borrow_mut());
-        asked.retain(|(owner, _)| self.mods.iter().any(|loaded| loaded.path == *owner));
+        asked.retain(|(owner, request)| match request {
+            super::runs::Request::Ask(_) => self.may_path(owner, Capability::Run),
+            super::runs::Request::Forget(_) => self.mods.iter().any(|loaded| loaded.path == *owner),
+        });
         if self.perf_timing.get() {
             let mut table = self.mod_perf.borrow_mut();
             for (path, request) in &asked {

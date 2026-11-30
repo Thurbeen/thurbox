@@ -642,9 +642,8 @@
 ---@class (exact) thurbox.Chrome
 ---@field status_rows integer
 
---- Capabilities THIS mod has been granted. A boolean about a decision the
---- user already made; it grants nothing. Absent, like `thurbox.runs`, for a
---- mod that declares no capability.
+--- Capabilities THIS mod holds: the ones it declares. A loaded mod holds
+--- them all. Absent, like `thurbox.runs`, for a mod that declares no capability.
 ---@class (exact) thurbox.Granted
 ---@field run? boolean
 ---@field program? boolean

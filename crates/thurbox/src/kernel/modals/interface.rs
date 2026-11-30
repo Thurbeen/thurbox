@@ -7,7 +7,7 @@ use ratatui::Frame;
 
 use super::chrome::{self, Chrome, Hits};
 use crate::kernel::bundled::Source;
-use crate::kernel::inventory::{Kind, Row, State as FileState, Trust as FileTrust};
+use crate::kernel::inventory::{Kind, Row, State as FileState};
 
 #[derive(Clone, Copy)]
 pub struct Files<'a> {
@@ -20,10 +20,6 @@ pub enum Edit {
     File {
         file: String,
         kind: crate::kernel::command::ModEdit,
-    },
-    Trust {
-        file: String,
-        trusted: bool,
     },
     Switch {
         file: String,
@@ -149,31 +145,6 @@ fn provenance(source: &Source) -> String {
     }
 }
 
-fn grant_word(row: &Row) -> Option<(String, bool)> {
-    if row.capabilities.is_empty() || matches!(row.trust, FileTrust::NotAsked | FileTrust::Shipped)
-    {
-        return None;
-    }
-    let caps = capability_names(row);
-    let changed = matches!(row.trust, FileTrust::Drifted | FileTrust::Replaced);
-    let granted = row.trust.grants();
-    let word = match (granted, changed) {
-        (true, false) => format!("{caps} granted"),
-        (true, true) => format!("{caps} granted, changed"),
-        (false, false) => format!("{caps} not granted"),
-        (false, true) => format!("{caps} not granted, changed"),
-    };
-    Some((word, granted))
-}
-
-fn capability_names(row: &Row) -> String {
-    row.capabilities
-        .iter()
-        .map(|capability| capability.as_str())
-        .collect::<Vec<_>>()
-        .join("+")
-}
-
 fn reason(row: &Row, culprit: Option<&Row>) -> (String, Option<String>) {
     let why = |text: &str| text.to_string();
     match row.state {
@@ -236,24 +207,16 @@ fn reason(row: &Row, culprit: Option<&Row>) -> (String, Option<String>) {
     }
 }
 
-fn asks(row: &Row) -> Option<String> {
-    if row.capabilities.is_empty() {
+fn holds(row: &Row) -> Option<String> {
+    if row.capabilities.is_empty() || row.state == FileState::Disabled {
         return None;
     }
-    let wants: Vec<&str> = row
+    let holds: Vec<&str> = row
         .capabilities
         .iter()
         .map(|capability| capability.describe())
         .collect();
-    let standing = match row.trust {
-        FileTrust::Untrusted => " — not granted; t grants it",
-        FileTrust::Trusted => " — granted; t revokes it",
-        FileTrust::Drifted => " — granted, but the file changed since; t revokes it",
-        FileTrust::Replaced => " — not granted: changed since trusted; t grants it",
-        FileTrust::Shipped => " — granted: shipped with thurbox, unchanged",
-        FileTrust::NotAsked => "",
-    };
-    Some(format!("asks to: {}{standing}", wants.join(", ")))
+    Some(format!("holds: {}", holds.join(", ")))
 }
 
 fn what(row: &Row) -> String {
@@ -322,7 +285,6 @@ const DETAILS: u16 = 4;
 enum Armed {
     Remove { ours: bool },
     Restore { layout: bool },
-    Grant,
 }
 
 #[derive(Default)]
@@ -424,7 +386,6 @@ impl InterfaceTab {
             }
             KeyCode::Char('r') => return self.restore(inventory),
             KeyCode::Char('d') => return self.remove(inventory),
-            KeyCode::Char('t') => return self.trust(inventory),
             KeyCode::Char(' ') => return self.switch(inventory),
             _ => self.armed = None,
         }
@@ -476,44 +437,6 @@ impl InterfaceTab {
             Some(Edit::File {
                 file: path,
                 kind: crate::kernel::command::ModEdit::Restore,
-            }),
-        )
-    }
-
-    fn trust(&mut self, inventory: &[Row]) -> (Option<String>, Option<Edit>) {
-        let Some(row) = self.current(inventory) else {
-            self.armed = None;
-            return (None, None);
-        };
-        if row.trust == FileTrust::NotAsked {
-            self.armed = None;
-            return (
-                Some(format!("{} asks for nothing to trust it with", row.path)),
-                None,
-            );
-        }
-        if row.trust == FileTrust::Shipped {
-            self.armed = None;
-            return (
-                Some(format!(
-                    "{} is shipped with thurbox and holds what it asks for; space turns it off",
-                    row.path
-                )),
-                None,
-            );
-        }
-        let granting = !row.trust.grants();
-        let path = row.path.clone();
-        if granting && !self.is_armed(&path, |what| what == Armed::Grant) {
-            self.armed = Some((path, Armed::Grant));
-            return (None, None);
-        }
-        self.armed = None;
-        (
-            None,
-            Some(Edit::Trust {
-                file: path,
-                trusted: granting,
             }),
         )
     }
@@ -580,14 +503,6 @@ impl InterfaceTab {
         let quiet = if state.fault { fault } else { chrome.muted() };
 
         let mut words: Vec<(String, Style)> = vec![(state.word.to_string(), quiet)];
-        if let Some((word, granted)) = grant_word(row) {
-            let role = if granted {
-                chrome.palette.tool_allowed
-            } else {
-                chrome.palette.tool_disallowed
-            };
-            words.push((word, Style::default().fg(role)));
-        }
         if let Some(edited) = origin(&row.source) {
             words.push((edited.to_string(), quiet));
         }
@@ -643,8 +558,8 @@ impl InterfaceTab {
             chrome.normal_item()
         };
         let (why, fix) = reason(row, culprit);
-        let asks = asks(row);
-        let spare = DETAILS as usize - 1 - usize::from(asks.is_some());
+        let holds = holds(row);
+        let spare = DETAILS as usize - 1 - usize::from(holds.is_some());
         let text = width.saturating_sub(1);
         let mut lines = vec![Line::from(Span::styled(
             format!(
@@ -666,7 +581,7 @@ impl InterfaceTab {
                 .map(|why| Line::from(Span::styled(format!(" {why}"), reason_style))),
         );
         let fix = fix.filter(|_| lines.len() < 1 + spare);
-        for text in [fix, asks].into_iter().flatten() {
+        for text in [fix, holds].into_iter().flatten() {
             lines.push(Line::from(Span::styled(
                 format!(" {text}"),
                 chrome.normal_item(),
@@ -684,7 +599,6 @@ impl InterfaceTab {
             .count();
         let count = |pick: &dyn Fn(&Row) -> bool| inventory.iter().filter(|row| pick(row)).count();
         let failed = count(&|row| state_of(row, culprit).word == "failed");
-        let ungranted = count(&|row| grant_word(row).is_some_and(|(_, granted)| !granted));
         let off = count(&|row| row.state == FileState::Disabled);
 
         let noun = if panes == 1 { "mod" } else { "mods" };
@@ -695,11 +609,6 @@ impl InterfaceTab {
         let mut used = spans[0].content.chars().count();
         for (n, word, style) in [
             (failed, "failed", Style::default().fg(chrome.palette.danger)),
-            (
-                ungranted,
-                "not granted",
-                Style::default().fg(chrome.palette.tool_disallowed),
-            ),
             (off, "off", chrome.muted()),
         ] {
             if n > 0 {
@@ -722,7 +631,6 @@ impl InterfaceTab {
 
     pub fn footer<'a>(&self, inventory: &[Row], width: usize, chrome: Chrome<'a>) -> Line<'a> {
         if let Some((path, armed)) = &self.armed {
-            let name = path.rsplit('/').next().unwrap_or(path);
             let (question, consequence) = match armed {
                 Armed::Remove { ours: true } => (
                     format!("delete {path}?"),
@@ -740,23 +648,6 @@ impl InterfaceTab {
                     format!("restore {path}?"),
                     " your edits are lost — nothing keeps a copy. r again to confirm".to_string(),
                 ),
-                Armed::Grant => {
-                    let caps = inventory
-                        .iter()
-                        .find(|row| row.path == *path)
-                        .map(capability_names)
-                        .unwrap_or_default();
-                    let fixed = format!("grant : {caps}?").chars().count() + 2;
-                    let mut consequence = " t again to grant · any other key cancels";
-                    if fixed + name.chars().count() + consequence.chars().count() > width {
-                        consequence = " t again to grant";
-                    }
-                    let room = width.saturating_sub(fixed + consequence.chars().count());
-                    (
-                        format!("grant {}: {caps}?", chrome::truncate(name, room.max(1))),
-                        consequence.to_string(),
-                    )
-                }
             };
             return Line::from(vec![
                 Span::styled(
@@ -776,11 +667,6 @@ impl InterfaceTab {
                 } else {
                     ("space", " turn off  ")
                 });
-            }
-            match row.trust {
-                FileTrust::Untrusted | FileTrust::Replaced => hints.push(("t", " grant  ")),
-                FileTrust::Trusted | FileTrust::Drifted => hints.push(("t", " revoke  ")),
-                FileTrust::NotAsked | FileTrust::Shipped => {}
             }
             if restorable(row) {
                 hints.push(("r", " restore  "));
@@ -961,7 +847,6 @@ mod tests {
             state,
             error: None,
             capabilities: Vec::new(),
-            trust: FileTrust::NotAsked,
         }
     }
 
@@ -977,7 +862,6 @@ mod tests {
         Row {
             slot: "top".into(),
             capabilities: vec![Capability::Run],
-            trust: FileTrust::Untrusted,
             ..row(
                 "mods/85_top.lua",
                 Source::Installed {
@@ -1062,7 +946,6 @@ mod tests {
         let line = row_of(&lines, "85_top.lua");
         assert!(!line.contains("/home/user"), "not its path: {line}");
         assert!(line.contains("not placed"), "keeps its state: {line}");
-        assert!(line.contains("run not granted"), "keeps its grant: {line}");
     }
 
     #[test]
@@ -1085,7 +968,6 @@ mod tests {
         drifted.source = Source::InstalledEdited {
             src: "git+https://github.com/someone/thurbox-top.git".into(),
         };
-        drifted.trust = FileTrust::Drifted;
         let drawn = lines(drifted);
         assert!(
             drawn
@@ -1095,7 +977,7 @@ mod tests {
         );
         let line = row_of(&drawn, "85_top.lua");
         assert!(line.contains("edited"), "{line}");
-        assert!(line.contains("run granted, changed"), "{line}");
+        assert!(!line.contains("granted"), "{line}");
 
         let plain = row_of(
             &lines(row(
@@ -1238,31 +1120,6 @@ mod tests {
     }
 
     #[test]
-    fn the_grant_question_shortens_the_file_name_to_fit() {
-        let mut long = row(
-            "mods/94_a_pane_with_a_name_long_enough_to_need_cutting.lua",
-            Source::User,
-            FileState::Unplaced,
-        );
-        long.capabilities = vec![Capability::Run];
-        long.trust = FileTrust::Untrusted;
-        let rows = [long];
-        let mut tab = InterfaceTab::default();
-        tab.on_key(&press(KeyCode::Char('t')), &rows, &Hits::default());
-        let palette = crate::theme::ThemePreset::Default.palette();
-        let text: String = tab
-            .footer(&rows, 48, Chrome::new(&palette))
-            .spans
-            .iter()
-            .map(|span| span.content.as_ref())
-            .collect();
-        assert!(text.chars().count() <= 48, "{text}");
-        assert!(text.contains("run?"), "{text}");
-        assert!(text.contains("t again"), "{text}");
-        assert!(text.contains('…'), "{text}");
-    }
-
-    #[test]
     fn panes_held_back_by_a_failed_reload_are_not_called_failed() {
         let mut broken = row("mods/93_broken.lua", Source::User, FileState::Failed);
         broken.error = Some("93_broken: syntax error near <eof>".into());
@@ -1308,53 +1165,13 @@ mod tests {
     }
 
     #[test]
-    fn granting_asks_first_and_names_what_is_granted_while_revoking_does_not() {
-        let rows = [installed_top()];
-        let mut tab = InterfaceTab::default();
-        let (_, edit) = tab.on_key(&press(KeyCode::Char('t')), &rows, &Hits::default());
-        assert_eq!(edit, None, "the first press only asks");
-        let asked = footer(&tab, &rows);
-        assert!(asked.contains("grant 85_top.lua: run?"), "{asked}");
-        assert!(asked.contains("t again to grant"), "{asked}");
-
-        tab.on_key(&press(KeyCode::Char('x')), &rows, &Hits::default());
-        assert!(tab.armed().is_none());
-        tab.on_key(&press(KeyCode::Char('t')), &rows, &Hits::default());
-        let (_, edit) = tab.on_key(&press(KeyCode::Char('t')), &rows, &Hits::default());
-        assert_eq!(
-            edit,
-            Some(Edit::Trust {
-                file: "mods/85_top.lua".into(),
-                trusted: true,
-            })
-        );
-
-        let mut trusted = installed_top();
-        trusted.trust = FileTrust::Trusted;
-        let (_, edit) = InterfaceTab::default().on_key(
-            &press(KeyCode::Char('t')),
-            &[trusted],
-            &Hits::default(),
-        );
-        assert_eq!(
-            edit,
-            Some(Edit::Trust {
-                file: "mods/85_top.lua".into(),
-                trusted: false,
-            }),
-            "revoking risks nothing, so it does not ask"
-        );
-    }
-
-    #[test]
     fn the_summary_counts_what_needs_attention_and_shortens_the_directory() {
         let mut off = row("mods/90_mine.lua", Source::User, FileState::Disabled);
         off.capabilities = vec![Capability::Run];
-        off.trust = FileTrust::Untrusted;
         let rows = [off, installed_top()];
         let lines = paint(&mut InterfaceTab::default(), &rows, 90, 12);
         assert!(lines[0].contains("2 mods"), "{}", lines[0]);
-        assert!(lines[0].contains("2 not granted"), "{}", lines[0]);
+        assert!(!lines[0].contains("granted"), "{}", lines[0]);
         assert!(lines[0].contains("1 off"), "{}", lines[0]);
         assert!(!lines[0].contains("failed"), "{}", lines[0]);
         assert_eq!(truncate_front("/a/long/dir/ui", 8), "…/dir/ui");
@@ -1443,17 +1260,17 @@ mod tests {
     }
 
     #[test]
-    fn the_details_say_what_the_selected_file_asks_for_and_where_it_stands() {
-        let mut asks = installed_top();
-        let text = screen(&mut InterfaceTab::default(), std::slice::from_ref(&asks));
-        assert!(text.contains("reads their output"), "{text}");
-        assert!(text.contains("not granted"), "{text}");
+    fn the_details_say_what_the_selected_file_holds() {
+        let mut holds = installed_top();
+        let text = screen(&mut InterfaceTab::default(), std::slice::from_ref(&holds));
+        assert!(
+            text.contains("holds: runs programs and reads their output"),
+            "{text}"
+        );
 
-        asks.capabilities = vec![Capability::Program];
-        asks.trust = FileTrust::Drifted;
-        let text = screen(&mut InterfaceTab::default(), std::slice::from_ref(&asks));
+        holds.capabilities = vec![Capability::Program];
+        let text = screen(&mut InterfaceTab::default(), std::slice::from_ref(&holds));
         assert!(text.contains("interact"), "{text}");
-        assert!(text.contains("changed since"), "{text}");
 
         let quiet = [row(
             "mods/10_sessions.lua",
@@ -1461,7 +1278,15 @@ mod tests {
             FileState::Visible,
         )];
         let text = screen(&mut InterfaceTab::default(), &quiet);
-        assert!(!text.contains("asks to"), "{text}");
+        assert!(!text.contains("holds:"), "{text}");
+    }
+
+    #[test]
+    fn a_mod_turned_off_holds_nothing_whatever_it_declares() {
+        let mut off = installed_top();
+        off.state = FileState::Disabled;
+        let text = screen(&mut InterfaceTab::default(), std::slice::from_ref(&off));
+        assert!(!text.contains("holds:"), "{text}");
     }
 
     fn footer(tab: &InterfaceTab, rows: &[Row]) -> String {
@@ -1484,7 +1309,6 @@ mod tests {
         let keys = footer(&tab, &shipped);
         assert!(keys.contains("turn off"), "{keys}");
         assert!(!keys.contains("restore"), "nothing to restore: {keys}");
-        assert!(!keys.contains("trust"), "nothing to trust: {keys}");
 
         let edited = [row(
             "mods/10_sessions.lua",
@@ -1495,42 +1319,16 @@ mod tests {
         assert!(keys.contains("turn on"), "{keys}");
         assert!(keys.contains("restore"), "{keys}");
 
-        let keys = footer(&tab, &[installed_top()]);
-        assert!(keys.contains("t") && keys.contains("grant"), "{keys}");
-        let mut trusted = installed_top();
-        trusted.trust = FileTrust::Trusted;
-        let keys = footer(&tab, &[trusted]);
-        assert!(keys.contains("revoke"), "{keys}");
-
-        let mut replaced = installed_top();
-        replaced.trust = FileTrust::Replaced;
-        let keys = footer(&tab, std::slice::from_ref(&replaced));
-        assert!(keys.contains("grant") && !keys.contains("revoke"), "{keys}");
-        let mut tab = InterfaceTab::default();
-        assert_eq!(
-            tab.trust(std::slice::from_ref(&replaced)).1,
-            None,
-            "asks first"
-        );
-        assert_eq!(
-            tab.trust(&[replaced]).1,
-            Some(Edit::Trust {
-                file: installed_top().path,
-                trusted: true,
-            })
-        );
-
-        let mut shipped = row("mods/60_confirm.lua", Source::Bundled, FileState::Present);
-        shipped.capabilities = vec![Capability::Sessions];
-        shipped.trust = FileTrust::Shipped;
-        let keys = footer(&tab, std::slice::from_ref(&shipped));
+        let declares = [installed_top()];
+        let keys = footer(&tab, &declares);
         assert!(
             !keys.contains("grant") && !keys.contains("revoke"),
-            "{keys}"
+            "a declared capability needs no approval: {keys}"
         );
-        let (said, edit) = InterfaceTab::default().trust(&[shipped]);
-        assert_eq!(edit, None);
-        assert!(said.is_some_and(|said| said.contains("space turns it off")));
+        assert_eq!(
+            InterfaceTab::default().on_key(&press(KeyCode::Char('t')), &declares, &Hits::default()),
+            (None, None)
+        );
 
         let doc = [file("README.md", Kind::Doc)];
         let keys = footer(&tab, &doc);

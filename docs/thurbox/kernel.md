@@ -79,10 +79,10 @@ and return instantly. Writes are commands that are accepted and surface later.
 Lua never blocks and never awaits, so no mod — including ones nobody has
 written — can stall the loop on Fleet, git, or an unreachable host.
 
-**4. Capabilities by absence.** An ungranted capability is not in the
-environment. Not blocked; absent. The file viewer needs file contents, so the
+**4. Capabilities by absence.** A capability a mod does not declare is not in
+its environment. Not blocked; absent. The file viewer needs file contents, so the
 kernel reads them and the mod draws — it does not get a filesystem. The
-granted set is asserted by a test, so adding one is a deliberate edit.
+set of capabilities is asserted by a test, so adding one is a deliberate edit.
 
 **5. Anything that touches the world runs on a worker.** Attaching a terminal,
 running a command, computing a diff, sampling metrics and answering the creation
@@ -94,7 +94,7 @@ before its first paint. It also needs the runtime *entered* on the worker, since
 adopting a pane wires its reader and writer as tokio tasks.) (`kernel::metrics` is the
 clearest to copy: `sysinfo` walks `/proc` and a pane's pid is a control-mode
 round trip — one cadence, one published result. Account quotas are not among
-them: a provider query belongs to a mod granted `run`, not to the kernel.
+them: a provider query belongs to a mod that declares `run`, not to the kernel.
 `kernel::repos` is the newest, and adds the one wrinkle the others do not have:
 its reads are *parameterised* — which directory, which repository — and a
 mod cannot call something that waits, so the flow asks by leaving a key in
@@ -119,14 +119,14 @@ the render loop to poll completions.
 
 "Capabilities are absent rather than blocked" is easy while the answer is always
 absent: there is no `os`, no `io`, no `package`, and `thurbox.yml` says so. The
-first capability a mod can be *granted* breaks that symmetry — it has to be
+first capability a mod can *declare* breaks that symmetry — it has to be
 present for the mod that may use it and absent for every other, in one Lua
 state they all share.
 
 **Each mod runs in an environment of its own** (`host::api::mod_env`).
 Every mod shares one Lua state, so "the mod running now" cannot say who
 issued a call: a pane that replaced a global another pane calls — `type`, say —
-would run its own code inside that pane's call, holding its grant and stamped
+would run its own code inside that pane's call, holding its capabilities and stamped
 with its path. So identity is bound where a function is made, never read from
 who is running. A mod's chunk gets its own `_ENV`, and `command`, `run`,
 `files`, `state` and `require` are created for that mod with its path bound
@@ -175,13 +175,16 @@ finds only its own mod's values.
 
 `run` and `files` are installed **per call**: `LuaHost::enter` puts the
 mod's own `run` and `files` into its environment, or takes them out. A mod
-that was not granted one does not get a function that refuses; it gets nothing,
-which is the same world every other mod has always had. Revoking is
-therefore immediate. `layout.lua` runs in an environment of its own that never
+that does not declare one does not get a function that refuses; it gets nothing,
+which is the same world every other mod has always had. A mod turned off holds
+nothing from the next call, even before the reload drops it: `LuaHost::may`
+refuses a path in the disabled set, and a `run` request is checked against it
+when the queue is drained, so a `run` function the mod kept starts nothing.
+`layout.lua` runs in an environment of its own that never
 holds either.
 
 A capability once sat in the shared globals as `__run_impl`, and a leading `__`
-is a naming convention rather than a boundary: an untrusted mod could call
+is a naming convention rather than a boundary: a mod that did not declare `run` could call
 the other name and get a program run with the user's authority. Nothing a
 mod may not have is parked anywhere it can name. `tests/kernel_mvp.rs`
 enumerates every global a mod can reach and has no blanket exemption for a
@@ -198,20 +201,16 @@ agent or loses something for good. Every variant answers in one exhaustive
 `match` with no catch-all arm, so a new verb does not compile until it decides. An
 `action` runs the declaring mod's handler, so every request carries the
 chain of mods it came through (`LuaHost::acting_for`, `api::requester`) and is
-allowed only with what every mod in that chain holds
+allowed only with what every mod in that chain declares
 (`Command::refusal_by`): neither the asker nor the handler can lend the other a
-grant, through any number of hops.
+capability, through any number of hops.
 `program` is checked the same way when its pane is started.
 
-The grant itself comes from one place, `packages::granted` → `trust_of` →
-`Trust::grants`, the same decision the Interface tab draws. A bundled file that
-is byte for byte what the binary ships is `Shipped` and holds what it declares
-without a trust record — the confirmation and the creation flow need `sessions`
-before anyone could press `t` — and an edited one is decided like any other file.
-
-The cost, accepted: a mod must handle the absence, exactly as it handles a
-session having no worktree. `examples/lua/composite.lua` shows the shape — draw
-what is missing, not a blank pane.
+A loaded mod holds exactly the capabilities it declares, as soon as it loads.
+There is no approval prompt, for a bundled, local or installed mod. A mod runs
+in-process with your rights: install only mods you trust, and read a mod before
+you install it. To stop a mod, turn it off in settings → Interface (select it,
+press `space`). A turned-off mod is not loaded and holds nothing.
 
 ## Events are derived, never raised
 

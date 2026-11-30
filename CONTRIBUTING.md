@@ -319,8 +319,8 @@ To list a mod:
 
 1. Publish the mod in a public GitHub repository.
 2. Add the `thurbox-mods` topic to the repository.
-3. Link setup instructions in your README: required Thurbox versions, capability
-   grants, dependencies, platform limits and conflicts with other panes.
+3. Link setup instructions in your README: required Thurbox versions, the
+   capabilities it declares, dependencies, platform limits and conflicts with other panes.
 4. Optional: add a preview and a `[gallery]` table, as described below.
 
 Forks and archived repositories are left out. Repositories owned by `Thurbeen`
@@ -347,7 +347,7 @@ media = "media/demo.gif"
 media_alt = "What the screenshot shows"
 install = "thurbox-cli mod install git+https://github.com/you/thurbox-widget"
 platforms = ["Linux", "macOS"]
-notes = "Required capability grants, layout changes and conflicts."
+notes = "Required capabilities, layout changes and conflicts."
 ```
 
 `media` is a path in the repository or an HTTPS URL. A path cannot leave the

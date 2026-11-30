@@ -1,6 +1,6 @@
 ---
 name: thurbox-kernel
-description: The thurbox mod kernel: the five rules, where the module dependency rules live (crates/architecture.toml), module responsibilities, the event loop, and writing an interface mod - the bundled panes, delivery vs decision vs composition, installable panes and mods.toml, capabilities (run, program, events, commands) and trust. Use when working on src/kernel, src/coordinator, module boundaries, or the mod API and its capabilities.
+description: The thurbox mod kernel: the five rules, where the module dependency rules live (crates/architecture.toml), module responsibilities, the event loop, and writing an interface mod - the bundled panes, delivery vs decision vs composition, installable panes and mods.toml, capabilities (run, program, events, commands) and what a mod holds. Use when working on src/kernel, src/coordinator, module boundaries, or the mod API and its capabilities.
 ---
 
 # Thurbox mod kernel and mod authoring
@@ -37,12 +37,12 @@ pane.
 3. **Snapshot-read, command-write** — reads come from an in-memory snapshot and
    return instantly; writes are commands accepted now and surfaced later. Lua never
    blocks, so no mod can stall the loop on Fleet, git or an unreachable host.
-4. **Capabilities by absence** — an ungranted capability is *not in the
-   environment*. `io`, `os`, `debug`, `package` and the loaders are withheld, and
+4. **Capabilities by absence** — a capability a mod does not declare is *not in
+   its environment*. `io`, `os`, `debug`, `package` and the loaders are withheld, and
    `thurbox.yml` makes selene enforce that statically. One capability cannot be
    expressed that way: a program pane is asked for through `command`, which every
-   mod has, so `thurbox.granted` reports the grant instead — a boolean about a
-   decision already made, which withholds nothing.
+   mod has, so `thurbox.granted` lists the capabilities the mod declared instead —
+   a loaded mod holds all of them, and the table withholds nothing.
 5. **Anything touching the world runs on a worker** — terminal attach, commands,
    the `fleet watch` that feeds the snapshot (`kernel::snapshot::fleet`), diffs,
    metrics, git stats, repository reads, update checks, and programs a mod
@@ -90,7 +90,7 @@ crate graph and `runtime-mux`'s module rules.
 
 - **`kernel/`** — the interface. `node` (four primitives), `layout` (rects before
   render), `convert` (Lua table ↔ node), `paint` (node → ratatui), `host` (the VM,
-  reload, isolation, capability grants), `registry` (keys + settings mods
+  reload, isolation, the capabilities a mod declares), `registry` (keys + settings mods
   declare, plus the chord-less commands the palette lists), `events` (the
   closed set a mod may subscribe to, and the deriver that diffs a snapshot
   into them), `modals/` (help, settings, theme picker, the command palette —
@@ -316,7 +316,7 @@ derived from `paths::config_file()` like every other config path — `settings.t
 `~/.config/thurbox-dev/ui`** and cannot touch the release copy.
 `THURBOX_CONFIG_DIR` overrides that anchor. `config show` prints
 the resolved `ui_dir`/`ui_json` beside the rest. The resolved directory is
-made **absolute** — trust, the disabled set and rebindings are keyed by
+made **absolute** — the disabled set and rebindings are keyed by
 `ui_dir.join(file)` and compared verbatim, so a relative `ui` would be shared by
 every checkout on the machine. It is *not* canonicalised: that would return a
 `\\?\D:\…` extended-length path on Windows and resolve `/var` to `/private/var` on
@@ -325,12 +325,13 @@ macOS, and this path is shown to people.
 **Delivery vs. decision vs. composition.** `.bundled.json` records what delivery did
 (bundled / edited / yours / removed / installed); `ui.json` records what the *user*
 decided about the interface (rebindings, settings, pill order) and `mod-state.json`
-what a mod may do (trust, the disabled set); `mods.toml` records what the interface is
+which mods are off (the disabled set; an old `trusted` key is ignored and
+dropped on the next save); `mods.toml` records what the interface is
 **composed of** and `mods.lock` what each entry resolved to.
 `ui.json` and `mod-state.json` share the atomic config writer with
 `settings.toml`: each stages the whole file beside the destination before a native
 same-directory replacement, so a failed save cannot expose a truncated mix of those
-decisions. A grant or a disabled toggle writes only `mod-state.json`. The
+decisions. A disabled toggle writes only `mod-state.json`. The
 writer does not promise durability
 across storage or operating-system failure because neither file nor directory is
 explicitly synced. An existing config-file symlink remains a link and its target is
@@ -339,7 +340,7 @@ Deleting a bundled file is how you remove it — delivery records
 the removal and never writes it back, which is what makes a differently-named
 replacement possible on equal terms. Turning one **off** is a third thing: present on
 disk, intact, not loaded — implemented by `build` not reading the file, so a disabled
-mod declares no keys, occupies no slot and is granted no capability. A broken one
+mod declares no keys, occupies no slot and holds no capability. A broken one
 can be switched off to get a working interface back.
 
 **A mod that carries more than Lua is a repository** (`fetch::Source::Git`,
@@ -380,12 +381,6 @@ package may deliver shared modules only under `lib/<its own name>/` — enforced
 install time, since `require` splits on every dot and would otherwise let a package
 replace `lib/theme.lua`.
 
-**Trust for an installed pane is keyed to `(src, pin)` *and* the lock's digest**
-(`registry::Granted::Managed`, `inventory::Trust::resolve_installed`). Contents alone
-would report every ordinary release as tampering; `(src, pin)` alone would let an
-upstream re-tag of the same version inherit a grant made to what that version used to
-be. Both are checked.
-
 **A mod can run a program you interact with** (`Capability::Program`,
 `kernel::terminal`'s `programs` map). `run` captures output once with no stdin and
 no tty, so it cannot give you `htop`, `lazygit` or a REPL; a *program pane* holds a
@@ -401,8 +396,8 @@ with no session id, so it can never resolve as a session's agent — ADR-25), an
 that **nothing is persisted**: the window name is deterministic, so re-adoption
 after a restart is a lookup (`find_program_window`) and there is no stored id to go stale. Gated by its own
 capability, **not** `run`'s — `run` is bounded (256 KB, 600 s, 4 at a time) and an
-interactive program is none of those, so an existing grant must not silently widen.
-Four panes per mod. `thurbox.granted.<name>` is how a pane knows, since
+interactive program is none of those, so declaring `run` must not silently widen to it.
+Four panes per mod. `thurbox.granted.<name>` is how a pane checks it holds one, since
 `command` is present whether or not it may.
 
 **A mod can run a program** (`kernel::runs`) — `git status`, `docker compose ps` —
@@ -419,22 +414,20 @@ intended pattern** because a fresh answer is a map lookup rather than a process
 key is in flight). Bounds are the kernel's: output capped with truncation flagged, a
 timeout, four at a time with the rest queued.
 
-This is the first capability that reaches outside thurbox, so it is granted **per
-mod**: declare `capabilities = { "run" }` and get nothing until the user trusts
-the file (settings → Interface → `t`). Trust is keyed by absolute path with the
-digest recorded, so a changed trusted file reads `trusted · modified` and keeps the
-grant — unless it is installed, where the same change reads `untrusted · modified`
-and withdraws it. The enforced grant (`packages::granted`, fed to `set_trusted`)
-and the row both go through `packages::trust_of` → `Trust::grants`; never gate on
-the bare registry record. It is
-deliberately **not a sandbox** — a program thurbox spawns has the user's authority —
-and the position is that thurbox can only refuse to run things unasked.
+This is the first capability that reaches outside thurbox, so it is held **per
+mod**: a mod that declares `capabilities = { "run" }` holds it as soon as it loads.
+There is no approval prompt, for a bundled, local or installed mod, and nothing is
+asked again when a pin moves or the contents change. Mods run in-process with the
+user's rights. It is deliberately **not a sandbox** — a program thurbox spawns has
+the user's authority. Users install only mods they trust and read a mod before
+they install it. To stop a mod, the user turns it off in settings → Interface
+(select it, press `space`); a turned-off mod is not loaded and holds nothing.
 `examples/lua/composite.lua` is the worked example.
 
 `machine = "host:<exact-name>"` targets a configured/discovered host without a
 session, in its home and platform shell.
-Hosts config is process-cached; restart to refresh it. The existing `run` grant
-covers this selector. `run_forget(key)` has the same owner/grant and removes an
+Hosts config is process-cached; restart to refresh it. The existing `run` capability
+covers this selector. `run_forget(key)` has the same owner and capability and removes an
 answer and queued request in call order, discarding old active completions even
 if the key is reused. Active captures keep their slots until finish/timeout;
 there is no remote cancellation promise. Mods must bound desired keys and
@@ -444,7 +437,7 @@ result and lifetime semantics are owned by `docs/thurbox/mods.md`.
 
 **Every mod runs in its own `_ENV`** (`host::api::mod_env`): one Lua state
 is shared, so identity is bound where a function is made, never read from who is
-running, so a pane that wraps `type` never runs inside a trusted pane's call
+running, so a pane that wraps `type` never runs inside another pane's call
 with its `run` and its path. `command`, `run`, `run_forget`, `files`, `state` and `require` (with a
 per-mod module cache, modules run in the requirer's env) are created per mod;
 reads fall through to the sealed shared globals, writes stay in the mod's table.
@@ -462,12 +455,10 @@ window, so every delete is for good) need `sessions`; `open` needs
 `run`; `program` needs `program`; an `action` naming `kernel.paste` needs
 `sessions`, and every request carries the chain of mods it came through
 (`LuaHost::acting_for`, `drain_requests`), allowed only with what every member
-holds (`Command::refusal_by`). Refused in
+declares (`Command::refusal_by`). Refused in
 `coordinator::commands::refuse_ungranted` against the owner bound into the issuing
-mod's own `command` (`LuaHost::drain_issued`). A bundled file byte for byte as
-shipped is `Trust::Shipped` and holds what it declares untrusted — `60_confirm`
-and `70_new_session` need it — and
-`60_confirm` forwards only the verbs its `FORWARDS` table names, since any pane can
+mod's own `command` (`LuaHost::drain_issued`). `60_confirm` and
+`70_new_session` declare `sessions`, and `60_confirm` forwards only the verbs its `FORWARDS` table names, since any pane can
 write `store.confirm`; it words the change itself from the command, names the
 asker via `store_writer` (the writer's chain, recorded by its own `store` view), and on `y`
 issues the request it last drew, not `store.confirm` re-read.

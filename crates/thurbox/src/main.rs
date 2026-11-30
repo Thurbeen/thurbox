@@ -224,8 +224,6 @@ struct App {
     last_link_paints: Vec<thurbox::kernel::terminal::HyperlinkPaint>,
     link_scans: std::collections::HashMap<String, Instant>,
     search: thurbox::kernel::search::SearchStore,
-    trust: std::collections::HashMap<String, thurbox::kernel::inventory::Trust>,
-    trust_stale: bool,
     hud: bool,
     events: coordinator::events::Events,
     quit: bool,

@@ -47,8 +47,9 @@ A mod that carries a program or a data file is a **repository**, and `git+<url>`
 (or a `.git` suffix, or `git@host:path`) clones it into `<interface dir>/<name>/`,
 keeping its `.git`. Say plainly what that does before running it: **it puts that
 repository's files on the user's disk, executables included.** Nothing is executed by
-installing, and a program still needs the `program` capability the user grants — but
-the files are theirs now, so do not install a repository the user did not name.
+installing, and a program still needs the `program` capability the mod declares — but
+the files are theirs now, a mod holds every capability it declares as soon as it
+loads, so do not install a repository the user did not name.
 
 `thurbox.platform` gives a pane `os` and `arch`, which is how a mod shipping
 several binaries picks one. The manifest does not do it for you.
@@ -190,12 +191,11 @@ whose call took the time.
   "help.open" })` runs a declared action — which is how a **key handler** opens
   help, settings, themes or the palette, rather than painting a `role =
   "action:…"` node and hoping for a click.
-- **No granting yourself a capability.** A pane that wants to run a program, type
+- **Declare every capability you use.** A pane that wants to run a program, type
   into or create a session (`sessions`) or read a session's files (`files`) says so
-  with `capabilities = { … }`, and the *user* grants it in settings
-  (`Ctrl+,` → `]` → `t`, confirmed with a second `t`). You cannot do that step
-  for them, and you should not edit `mod-state.json` to fake it. Draw the
-  untrusted state honestly instead.
+  with `capabilities = { … }`. A loaded mod holds every capability it declares, with
+  no approval prompt, so declare only what the pane needs. The user stops a mod by
+  turning it off in settings (`Ctrl+,` → `]` → select it → `space`).
 
 ## What `lib/` promises a file that calls it
 

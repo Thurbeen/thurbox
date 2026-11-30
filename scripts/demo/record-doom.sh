@@ -88,7 +88,7 @@ trap cleanup EXIT
 paths=$(thurbox-cli config show --json 2>/dev/null | python3 -c '
 import json, sys
 paths = json.load(sys.stdin)["paths"]
-print(paths["ui_dir"]); print(paths["mod_state_json"]); print(paths["interface_json"])
+print(paths["ui_dir"]); print(paths["interface_json"])
 ')
 [ -n "$paths" ] || {
     echo "error: could not read the resolved paths from thurbox-cli config show" >&2
@@ -96,7 +96,6 @@ print(paths["ui_dir"]); print(paths["mod_state_json"]); print(paths["interface_j
 }
 {
     IFS= read -r UI_DIR
-    IFS= read -r PLUGIN_STATE
     IFS= read -r INTERFACE_JSON
 } <<< "$paths"
 
@@ -120,25 +119,6 @@ ENGINE="$UI_DIR/thurbox-doom/engine/bin/$plat_os-$plat_arch/doom"
     echo "  build one with 'cd $UI_DIR/thurbox-doom/engine/src && make'" >&2
     exit 1
 }
-
-echo "==> granting the program capability"
-seed_the_grant_the_settings_modal_writes_from_mods_lock() {
-    python3 - "$UI_DIR" "$PLUGIN_STATE" <<'PYTRUST'
-import json, pathlib, sys, tomllib
-
-ui_dir, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-lock = tomllib.loads((ui_dir / "mods.lock").read_text())
-entries = lock.get("mod", [])
-if len(entries) != 1:
-    sys.exit(f"expected one installed plugin, found {len(entries)}")
-entry = entries[0]
-pane = entry["file"]
-grant = {"pin": f"{entry['src']}@{entry['version']}", "digest": entry["files"][pane]}
-out.write_text(json.dumps({"trusted": {str(ui_dir / pane): grant}}, indent=2))
-print(f"trusting {pane} at {grant['pin']}")
-PYTRUST
-}
-seed_the_grant_the_settings_modal_writes_from_mods_lock || exit 1
 
 agents=()
 for a in claude codex opencode agy; do

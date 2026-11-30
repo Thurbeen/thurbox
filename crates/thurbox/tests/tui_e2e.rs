@@ -2380,11 +2380,8 @@ fn the_interface_tab_explains_each_file_and_drives_every_action() {
     tui.wait_gone("cannot be undone");
 
     select_file(&mut tui, "92_tbrun.lua");
-    tui.wait_for("not granted");
-    tui.send(b"t");
-    tui.wait_for("t again to grant");
-    tui.send(b"t");
-    tui.wait_for("t revokes it");
+    tui.wait_for("holds: runs programs and reads their output");
+    assert!(!line_of(&tui, "92_tbrun.lua").contains("granted"));
 
     select_file(&mut tui, "10_sessions.lua");
     tui.wait_for("r restore");
@@ -2477,8 +2474,8 @@ fn the_interface_tab_groups_mods_by_where_they_came_from() {
     assert!(at("85_top.lua") < at("SHIPPED"), "{frame}");
     assert!(at("SHIPPED") < at("10_sessions.lua"), "{frame}");
 
-    let asks = line_of(&tui, "92_tbrun.lua");
-    assert!(asks.contains("run not granted"), "{asks}");
+    let declares = line_of(&tui, "92_tbrun.lua");
+    assert!(!declares.contains("granted"), "{declares}");
     let edited = line_of(&tui, "10_sessions.lua");
     assert!(edited.contains("edited"), "{edited}");
     assert!(!frame.contains("lib/chrome.lua"), "{frame}");
@@ -2559,58 +2556,6 @@ fn a_broken_layout_reads_failed_with_its_error() {
 }
 
 #[test]
-fn granting_a_capability_asks_first_and_revoking_does_not() {
-    let profile = Profile::new();
-    let interface = mixed_interface(&profile);
-    let mut tui = Tui::spawn_with(&profile, 40, 120, |cmd| {
-        cmd.env("THURBOX_UI_DIR", interface.path());
-    });
-    tui.wait_for("No sessions yet");
-    open_interface_tab(&mut tui);
-    let store = profile.path("config/mod-state.json");
-    let granted = || {
-        std::fs::read_to_string(&store)
-            .unwrap_or_default()
-            .contains("92_tbrun.lua")
-    };
-
-    select_file(&mut tui, "92_tbrun.lua");
-    tui.wait_for("not granted; t grants it");
-    tui.send(b"t");
-    tui.wait_for("grant 92_tbrun.lua");
-    tui.wait_for("runs programs and reads their output");
-    tui.wait_for("t again to grant");
-    assert!(!granted(), "the first press only asks");
-
-    tui.send(b"j");
-    tui.wait_gone("t again to grant");
-    select_file(&mut tui, "92_tbrun.lua");
-    tui.send(b"t");
-    tui.wait_for("t again to grant");
-    tui.send(b"]");
-    tui.wait_gone("SHIPPED");
-    tui.send(b"[");
-    tui.wait_for("SHIPPED");
-    tui.wait_gone("t again to grant");
-    tui.send(b"t");
-    tui.wait_for("t again to grant");
-    assert!(!granted(), "a press after coming back asks again");
-    tui.send(b"t");
-    tui.wait_for("granted; t revokes it");
-    assert!(granted(), "the second press grants");
-    let row = line_of(&tui, "92_tbrun.lua");
-    assert!(row.contains("run granted"), "{row}");
-
-    tui.send(b"t");
-    tui.wait_for("not granted; t grants it");
-    assert!(!granted(), "revoking takes one press");
-
-    tui.send(ESC);
-    tui.wait_gone("SHIPPED");
-    assert!(tui.quit().success());
-}
-
-#[test]
 fn the_interface_tab_keeps_each_rows_state_on_a_narrow_terminal() {
     let profile = Profile::new();
     let interface = mixed_interface(&profile);
@@ -2631,21 +2576,10 @@ fn the_interface_tab_keeps_each_rows_state_on_a_narrow_terminal() {
     let long = line_of(&tui, "94_a_pane");
     assert!(long.contains('…'), "the name is what gives way: {long}");
     assert!(long.contains("not placed"), "{long}");
-    assert!(long.contains("run not granted"), "{long}");
-    let asks = line_of(&tui, "92_tbrun.lua");
-    assert!(asks.contains("run not granted"), "{asks}");
+    assert!(!long.contains("granted"), "{long}");
     let footer = line_of(&tui, "j/k");
     assert!(footer.contains("Close"), "{footer}");
     assert!(!footer.contains("ta Close"), "{footer}");
-
-    select_file(&mut tui, "94_a_pane");
-    tui.send(b"t");
-    tui.wait_for("grant 94_");
-    let question = line_of(&tui, "grant 94_");
-    assert!(question.contains("run?"), "{question}");
-    assert!(question.contains("t again"), "{question}");
-    assert!(question.contains("Close"), "{question}");
-    tui.send(b"j");
 
     tui.send(ESC);
     tui.wait_gone("SHIPPED");
@@ -2904,23 +2838,11 @@ fn a_press_right_after_a_reload_never_reaches_a_pane_that_did_not_paint_it() {
     assert!(status.success(), "exit must be clean: {status:?}");
 }
 
-fn trust(profile: &Profile, interface: &Path, file: &str, contents: &str) {
-    let digest = thurbox::kernel::bundled::digest(contents);
-    let raw = interface.join(file);
-    let canonical = raw.canonicalize().expect("canonicalize");
-    std::fs::write(
-        profile.path("config/mod-state.json"),
-        format!(r#"{{"trusted": {{ {raw:?}: "{digest}", {canonical:?}: "{digest}" }}}}"#),
-    )
-    .expect("seed trust");
-}
-
 #[test]
 fn a_sessionless_run_is_refused_before_queueing_and_local_runs_complete() {
     let body = r#"return {
   name = "run-contract", slot = "sessions", capabilities = { "run" },
   render = function()
-    if not run then return { type = "text", text = "untrusted" } end
     local accepted, err = pcall(run, "missing", "echo SHOULD-NOT-RUN", { ttl = 60 })
     if not state.asked then
       run("local", "echo LOCAL-RUN-OK", { machine = "local", ttl = 60 })
@@ -2940,7 +2862,6 @@ fn a_sessionless_run_is_refused_before_queueing_and_local_runs_complete() {
     )
     .expect("layout");
     let profile = Profile::new();
-    trust(&profile, interface.path(), "mods/10_sessions.lua", body);
     let mut tui = Tui::spawn_with(&profile, 24, 140, |cmd| {
         cmd.env("THURBOX_UI_DIR", interface.path());
     });
@@ -2948,6 +2869,125 @@ fn a_sessionless_run_is_refused_before_queueing_and_local_runs_complete() {
     tui.wait_for("LOCAL-RUN-OK");
     assert!(!tui.frame().contains("MISSING-ACCEPTED"));
     assert!(tui.quit().success());
+}
+
+fn declares_run(name: &str, slot: &str, marker: &str) -> String {
+    format!(
+        r#"return {{
+  name = "{name}", slot = "{slot}", capabilities = {{ "run" }},
+  render = function()
+    if not run then return {{ type = "text", text = "{marker}-WITHOUT-RUN" }} end
+    if not state.asked then
+      run("{marker}", "touch \"$HOME/{marker}-ran\"; printf {marker}-RAN", {{ machine = "local", ttl = 60 }})
+      state.asked = true
+    end
+    local got = thurbox.runs["{marker}"]
+    return {{ type = "text", text = got and (got.stdout or got.state) or "{marker}-PENDING" }}
+  end,
+}}"#
+    )
+}
+
+fn install_at(ui: &Path, file: &str, version: &str, contents: &str) -> String {
+    use thurbox::kernel::packages;
+    let entry = thurbox::session::mod_spec::ModEntry {
+        src: "atlas".into(),
+        file: file.into(),
+        pin: Some(version.into()),
+    };
+    let mut lock = packages::read_lock(ui).expect("lock");
+    packages::deliver(
+        ui,
+        &entry,
+        "src",
+        version,
+        &[packages::Payload {
+            file: file.into(),
+            contents: contents.into(),
+        }],
+        &mut lock,
+    )
+    .expect("deliver");
+    packages::write_lock(ui, &lock).expect("write lock");
+    let entry = lock.covering(file).expect("covered");
+    format!("{}@{}", entry.src, entry.version)
+}
+
+fn both_spellings(path: &Path) -> [String; 2] {
+    [
+        path.to_string_lossy().into_owned(),
+        path.canonicalize()
+            .expect("canonicalize")
+            .to_string_lossy()
+            .into_owned(),
+    ]
+}
+
+#[test]
+fn every_loaded_mod_holds_what_it_declares_and_a_turned_off_mod_holds_nothing() {
+    let local = declares_run("local-asker", "sessions", "LOCAL");
+    let interface = interface_with("mods/10_sessions.lua", &local);
+    let ui = interface.path();
+    let installed = "mods/91_installed.lua";
+    let old_pin = install_at(
+        ui,
+        installed,
+        "v1",
+        &declares_run("installed", "installed", "OLD"),
+    );
+    install_at(
+        ui,
+        installed,
+        "v2",
+        &declares_run("installed", "installed", "INSTALLED"),
+    );
+    let off = "mods/92_off.lua";
+    std::fs::write(ui.join(off), declares_run("off", "off", "OFF")).expect("off");
+    std::fs::write(
+        ui.join("layout.lua"),
+        "return function() return { children = { { slot = 'sessions' }, { slot = 'installed' }, { slot = 'off' } } } end",
+    )
+    .expect("layout");
+    let profile = Profile::new();
+    let mut trusted = serde_json::Map::new();
+    for key in both_spellings(&ui.join(installed)) {
+        trusted.insert(
+            key,
+            serde_json::json!({ "pin": old_pin, "digest": "sha256:old" }),
+        );
+    }
+    std::fs::write(
+        profile.path("config/mod-state.json"),
+        serde_json::json!({ "trusted": trusted, "disabled": both_spellings(&ui.join(off)) })
+            .to_string(),
+    )
+    .expect("old state");
+
+    let mut tui = Tui::spawn_with(&profile, 40, 140, |cmd| {
+        cmd.env("THURBOX_UI_DIR", ui);
+    });
+    tui.wait_for("LOCAL-RAN");
+    tui.wait_for("INSTALLED-RAN");
+    let frame = tui.frame();
+    assert!(
+        !frame.contains("OFF-"),
+        "a turned-off mod was drawn:\n{frame}"
+    );
+    assert!(!profile.path("home/OFF-ran").exists());
+
+    open_interface_tab(&mut tui);
+    select_file(&mut tui, "92_off.lua");
+    tui.send(b" ");
+    tui.send(ESC);
+    tui.wait_for("OFF-RAN");
+    assert!(tui.quit().success());
+
+    let state: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(profile.path("config/mod-state.json")).expect("mod-state"),
+    )
+    .expect("json");
+    assert!(state.get("trusted").is_none(), "{state}");
+    assert_eq!(state["disabled"], serde_json::json!([]), "{state}");
 }
 
 struct CutProgramInput {
@@ -3082,7 +3122,7 @@ esac
 const CONFIGURED_HOST_RUN: &str = r#"return {
   name = "host-run", slot = "sessions", capabilities = { "run" },
   render = function()
-    if not run then return { type = "text", text = "HOST-RUN-UNTRUSTED" } end
+    if not run then return { type = "text", text = "HOST-RUN-UNDECLARED" } end
     local ok, err = pcall(function()
       run("host:local:ok", [[printf 'HOST-API-OK:%s' "$PWD"]], { machine = "host:local", ttl = 60 })
       run("host:local:offline", "echo HOST-API-OFFLINE", { machine = "host:local", ttl = 60 })
@@ -3113,13 +3153,14 @@ const CONFIGURED_HOST_RUN: &str = r#"return {
 }"#;
 
 #[test]
-fn configured_host_runs_still_require_a_trusted_run_capability() {
-    let interface = interface_with("mods/10_sessions.lua", CONFIGURED_HOST_RUN);
+fn configured_host_runs_still_require_a_declared_run_capability() {
+    let undeclared = CONFIGURED_HOST_RUN.replace(r#"capabilities = { "run" },"#, "");
+    let interface = interface_with("mods/10_sessions.lua", &undeclared);
     let profile = configured_host_run_profile();
     let mut tui = Tui::spawn_with(&profile, 24, 140, |cmd| {
         cmd.env("THURBOX_UI_DIR", interface.path());
     });
-    tui.wait_for("HOST-RUN-UNTRUSTED");
+    tui.wait_for("HOST-RUN-UNDECLARED");
     let calls = std::fs::read_to_string(profile.path("host-run-calls")).unwrap_or_default();
     assert!(!calls.contains("HOST-API-"), "{calls}");
     assert!(tui.quit().success());
@@ -3171,21 +3212,6 @@ fn forgetting_an_asked_key_preserves_another_mods_answer_with_that_key() {
     )
     .expect("layout");
     let profile = Profile::new();
-    trust(
-        &profile,
-        interface.path(),
-        "mods/10_sessions.lua",
-        forgetting,
-    );
-    let grants = profile.path("config/mod-state.json");
-    let mut config: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(&grants).expect("trust")).expect("json");
-    let path = interface.path().join(second);
-    let digest = thurbox::kernel::bundled::digest(keeping);
-    for path in [path.clone(), path.canonicalize().expect("canonicalize")] {
-        config["trusted"][path.to_string_lossy().as_ref()] = serde_json::json!(digest);
-    }
-    std::fs::write(grants, serde_json::to_string(&config).expect("encode")).expect("trust keeper");
     let mut tui = Tui::spawn_with(&profile, 24, 140, |cmd| {
         cmd.env("THURBOX_UI_DIR", interface.path());
     });
@@ -3260,7 +3286,6 @@ fn a_refused_keystroke_reaches_the_mod_with_the_reason_it_was_refused() {
     let interface = interface_plus("91_typist.lua", TYPIST);
     let profile = Profile::new();
     let mut relay = CutProgramInput::install(&profile);
-    trust(&profile, interface.path(), "mods/91_typist.lua", TYPIST);
     let mut tui = Tui::spawn_with(&profile, 40, 120, |cmd| {
         cmd.env("THURBOX_UI_DIR", interface.path());
     });
@@ -3339,7 +3364,6 @@ fn a_program_pane_draws_what_its_program_prints() {
     }
     let interface = interface_plus("91_painter.lua", PAINTER);
     let profile = Profile::new();
-    trust(&profile, interface.path(), "mods/91_painter.lua", PAINTER);
     let mut tui = Tui::spawn_with(&profile, 30, 100, |cmd| {
         cmd.env("THURBOX_UI_DIR", interface.path());
     });
@@ -5169,7 +5193,6 @@ fn memory_fallback_reaps_programs_owned_by_panes_it_removed() {
 }"#;
     std::fs::write(interface.path().join("mods/92_owned.lua"), program).expect("program pane");
     let profile = Profile::new();
-    trust(&profile, interface.path(), "mods/92_owned.lua", program);
     let mut tui = Tui::spawn_with(&profile, 40, 120, |cmd| {
         cmd.env("THURBOX_UI_DIR", interface.path());
     });

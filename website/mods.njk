@@ -15,7 +15,7 @@ navScrolled: true
     <p>Panes, extensions and themes published on GitHub, discovered automatically from the <a href="https://github.com/topics/thurbox-mods"><code>thurbox-mods</code></a> topic. Install one with its command, then follow its README for setup.</p>
     <p><a href="#submit-mod">Publish yours</a> · <a href="./docs/interface.html">Mod guide</a> · Looking for new resource kinds? See <a href="./fleet-plugins.html">Fleet plugins</a>.</p>
   </header>
-  <p class="plugin-notice">Official mods are maintained by Thurbeen. Community mods list themselves with the topic and are not reviewed by Thurbeen: read the README and check the capability grants a mod asks for before you install it.</p>
+  <p class="plugin-notice">Official mods are maintained by Thurbeen. Community mods list themselves with the topic and are not reviewed by Thurbeen: read the README and check the capabilities a mod declares before you install it: a mod holds them as soon as it loads.</p>
   {{ gallery.controls(modGallery, "mods", "Name, owner, topic or description") }}
   <div class="plugin-grid" id="plugin-grid">
     {% for mod in modGallery %}{{ gallery.card(mod) }}{% endfor %}
@@ -33,7 +33,7 @@ navScrolled: true
 media = "media/demo.gif"
 media_alt = "What the screenshot shows"
 platforms = ["Linux", "macOS"]
-notes = "Required capability grants, layout changes and conflicts."</code></pre>
+notes = "Required capabilities, layout changes and conflicts."</code></pre>
     <p>Every field is optional. <code>media</code> is a path in the repository or an HTTPS URL. The install command is <code>thurbox-cli mod install git+</code> and the repository URL. A mod that needs another command asks for it in the reviewed overlay. The <a href="https://github.com/Thurbeen/thurbox/blob/main/CONTRIBUTING.md#mod-gallery">contributing guide</a> describes the curated overlay that maintainers use for notes and removals.</p>
     <details><summary>Official repositories outside this gallery</summary><p><a href="https://github.com/Thurbeen/thurbox-plugin-orchestrator">thurbox-plugin-orchestrator</a> is archived and targets the earlier admin plugin model. <a href="https://github.com/Thurbeen/thurbox-discord">thurbox-discord</a> manages the community Discord server; it is not a Thurbox add-on.</p></details>
   </section>

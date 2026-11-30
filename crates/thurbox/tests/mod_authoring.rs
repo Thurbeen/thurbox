@@ -593,7 +593,7 @@ fn the_composite_example_loads_and_declares_what_it_needs() {
 }
 
 #[test]
-fn an_untrusted_composite_draws_how_to_trust_it_rather_than_failing() {
+fn a_composite_with_no_selected_session_says_so_rather_than_failing() {
     let home = tempfile::tempdir().expect("tempdir");
     let ui = at(home.path());
     thurbox::kernel::bundled::materialize(&ui);
@@ -616,11 +616,11 @@ fn an_untrusted_composite_draws_how_to_trust_it_rather_than_failing() {
                 frame: 0,
             },
         )
-        .expect("an untrusted plugin must still render");
+        .expect("it must render with no session");
     let drawn = format!("{:?}", rendered.node);
     assert!(
-        drawn.contains("trust it"),
-        "it must say how to grant it: {drawn}"
+        drawn.contains("no session selected"),
+        "it must say what it is waiting for: {drawn}"
     );
 }
 

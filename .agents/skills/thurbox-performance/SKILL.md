@@ -145,9 +145,9 @@ extraction itself is computed once per output stamp and shared by the link
 scan, the click-time URL resolve and the OSC 8 repaint (a link nothing
 painted can be neither clicked nor handed to the outer terminal, and the scan
 walks a whole vt100 grid — doing it for every live pane cost ~1.2ms a frame with
-three of them), the search content scan on `output_generation`, and the interface
-inventory's per-file digests on a `trust_stale` flag every path that changes the
-directory or a grant already sets. The link scan carries a **second** gate,
+three of them), and the search content scan on `output_generation`. The interface
+inventory reads no file: mods hold what they declare, so there is no digest to
+check. The link scan carries a **second** gate,
 `LINK_SCAN_INTERVAL` (250 ms), because the stamp is exact for a screen that has
 stopped and no gate at all for one that has not: a printing agent moves it every
 frame, and a scrolling screen puts its URLs on new rows each time, so the scan

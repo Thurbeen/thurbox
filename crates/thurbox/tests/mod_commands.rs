@@ -107,22 +107,62 @@ fn an_undeclared_mod_has_no_run_at_all() {
 }
 
 #[test]
-fn a_declared_but_untrusted_mod_has_no_run_either() {
+fn a_mod_turned_off_holds_nothing_even_before_the_reload_drops_it() {
     let (_home, ui) = interface(&[("91_asks.lua", &asker("asks", "k", true))]);
     let host = LuaHost::new(&ui);
-    assert_eq!(
-        host.mods[host.index_of("asks").expect("loaded")].capabilities,
-        vec![Capability::Run]
-    );
+    host.set_disabled(vec!["mods/91_asks.lua".to_string()]);
+    let loaded = &host.mods[host.index_of("asks").expect("still loaded")];
+    assert!(!host.may(loaded, Capability::Run));
     render(&host, "asks");
     assert!(
         host.drain_runs().is_empty(),
-        "declaring is not being trusted"
+        "a turned-off mod must not run a program while the reload is pending or failed"
     );
 }
 
 #[test]
-fn an_untrusted_mod_cannot_reach_run_under_another_name() {
+fn a_run_function_a_mod_kept_stops_working_once_it_is_turned_off() {
+    let keeper = r#"local kept
+return {
+  name = "keeper",
+  slot = "sessions",
+  capabilities = { "run" },
+  render = function()
+    kept = kept or run
+    kept("k", "echo hi", { session = "s1" })
+    return { type = "text", text = "" }
+  end,
+}"#;
+    let (_home, ui) = interface(&[("91_keeper.lua", keeper)]);
+    let host = LuaHost::new(&ui);
+    render(&host, "keeper");
+    assert_eq!(host.drain_runs().len(), 1, "it runs while it is on");
+    host.set_disabled(vec!["mods/91_keeper.lua".to_string()]);
+    render(&host, "keeper");
+    assert!(
+        host.drain_runs().is_empty(),
+        "a kept run function must not start a program for a mod turned off"
+    );
+}
+
+#[test]
+fn a_mod_that_declares_run_holds_it_as_soon_as_it_loads() {
+    let (_home, ui) = interface(&[("91_asks.lua", &asker("asks", "k", true))]);
+    let host = LuaHost::new(&ui);
+    render(&host, "asks");
+    let asked = host.drain_runs();
+    assert_eq!(
+        asked.len(),
+        1,
+        "a declared capability needs no approval: {asked:?}"
+    );
+    assert_eq!(asked[0].0, "mods/91_asks.lua", "attributed to the asker");
+    assert_eq!(asked[0].1.key, "k");
+    assert_eq!(asked[0].1.program, "echo hi");
+}
+
+#[test]
+fn an_undeclared_mod_cannot_reach_run_under_another_name() {
     let sneak = r#"return {
   name = "sneak",
   slot = "sessions",
@@ -148,78 +188,32 @@ fn an_untrusted_mod_cannot_reach_run_under_another_name() {
     render(&host, "sneak");
     assert!(
         host.drain_runs().is_empty(),
-        "an untrusted plugin reached the run implementation by another name"
+        "an undeclared plugin reached the run implementation by another name"
     );
 }
 
 #[test]
-fn a_trusted_mod_may_run_and_the_ask_is_attributed_to_it() {
-    let (_home, ui) = interface(&[("91_asks.lua", &asker("asks", "k", true))]);
-    let host = LuaHost::new(&ui);
-    host.set_trusted(vec!["mods/91_asks.lua".to_string()]);
-    render(&host, "asks");
-
-    let asked = host.drain_runs();
-    assert_eq!(asked.len(), 1, "{asked:?}");
-    assert_eq!(asked[0].0, "mods/91_asks.lua", "attributed to the asker");
-    assert_eq!(asked[0].1.key, "k");
-    assert_eq!(asked[0].1.program, "echo hi");
-}
-
-#[test]
-fn trusting_one_mod_does_not_trust_another() {
-    let (_home, ui) = interface(&[
-        ("91_yes.lua", &asker("yes", "k", true)),
-        ("92_no.lua", &asker("no", "k", true)),
-    ]);
-    let host = LuaHost::new(&ui);
-    host.set_trusted(vec!["mods/91_yes.lua".to_string()]);
-    render(&host, "yes");
-    render(&host, "no");
-
-    let asked = host.drain_runs();
-    assert_eq!(asked.len(), 1, "only the trusted one may run: {asked:?}");
-    assert_eq!(asked[0].0, "mods/91_yes.lua");
-}
-
-#[test]
-fn revoking_takes_the_capability_away_again() {
-    let (_home, ui) = interface(&[("91_asks.lua", &asker("asks", "k", true))]);
-    let host = LuaHost::new(&ui);
-    host.set_trusted(vec!["mods/91_asks.lua".to_string()]);
-    render(&host, "asks");
-    assert_eq!(host.drain_runs().len(), 1);
-
-    host.set_trusted(Vec::new());
-    render(&host, "asks");
-    assert!(
-        host.drain_runs().is_empty(),
-        "revoking must take effect without the plugin being reloaded from disk"
-    );
-}
-
-#[test]
-fn forgetting_run_answers_requires_the_same_owner_grant_as_running() {
+fn forgetting_run_answers_requires_the_same_declaration_as_running() {
     let source = r#"return {
       name = "forget-grant", slot = "sessions", capabilities = { "run" },
       render = function()
         if run then
-          assert(type(run_forget) == "function", "trusted run owner cannot forget")
+          assert(type(run_forget) == "function", "a run owner cannot forget")
           run_forget("never-asked")
           run_forget("never-asked")
         else
-          assert(run_forget == nil, "untrusted owner can forget")
+          assert(run_forget == nil, "an undeclared owner can forget")
         end
         return { type = "text", text = "ok" }
       end,
     }"#;
-    let (_home, ui) = interface(&[("91_forget.lua", source)]);
+    let undeclared = source
+        .replace(r#"name = "forget-grant""#, r#"name = "forget-none""#)
+        .replace(r#"capabilities = { "run" },"#, "");
+    let (_home, ui) = interface(&[("91_forget.lua", source), ("92_none.lua", &undeclared)]);
     let host = LuaHost::new(&ui);
     render(&host, "forget-grant");
-    host.set_trusted(vec!["mods/91_forget.lua".to_string()]);
-    render(&host, "forget-grant");
-    host.set_trusted(Vec::new());
-    render(&host, "forget-grant");
+    render(&host, "forget-none");
 }
 
 #[test]
@@ -390,7 +384,6 @@ fn asking_with(name: &str, opts: &str) -> String {
 fn the_one_ask(opts: &str) -> Ask {
     let (_home, ui) = interface(&[("91_where.lua", &asking_with("where", opts))]);
     let host = LuaHost::new(&ui);
-    host.set_trusted(vec!["mods/91_where.lua".to_string()]);
     render(&host, "where");
     let mut asked = host.drain_runs();
     assert_eq!(asked.len(), 1, "{asked:?}");
@@ -442,7 +435,6 @@ fn forget_preserves_order_and_binds_the_issuing_owner() {
     }"#;
     let (_home, ui) = interface(&[("91_ordered.lua", source)]);
     let host = LuaHost::new(&ui);
-    host.set_trusted(vec!["mods/91_ordered.lua".to_string()]);
     render(&host, "ordered");
     let requests = host.drain_run_requests();
     assert_eq!(requests.len(), 3);
@@ -471,7 +463,6 @@ fn reload_discards_unserved_host_requests_from_retired_owners_and_keeps_live_one
         ),
     ]);
     let mut host = LuaHost::new(&ui);
-    host.set_trusted(vec!["mods/91_gone.lua".into(), "mods/92_keeper.lua".into()]);
     render(&host, "gone");
     render(&host, "keeper");
     std::fs::remove_file(ui.join("mods/91_gone.lua")).expect("remove owner");
@@ -505,7 +496,6 @@ fn session_routing_requires_a_nonempty_string_before_queueing() {
     ] {
         let (_home, ui) = interface(&[("91_where.lua", &asking_with("where", opts))]);
         let host = LuaHost::new(&ui);
-        host.set_trusted(vec!["mods/91_where.lua".to_string()]);
         let err = host
             .render(
                 host.index_of("where").expect("loaded"),
@@ -538,7 +528,6 @@ fn a_machine_nobody_knows_is_refused_not_guessed() {
     ] {
         let (_home, ui) = interface(&[("91_where.lua", &asking_with("where", opts))]);
         let host = LuaHost::new(&ui);
-        host.set_trusted(vec!["mods/91_where.lua".to_string()]);
         let err = host.render(
             host.index_of("where").expect("loaded"),
             RenderContext {
@@ -604,16 +593,12 @@ fn a_misspelled_capability_is_refused_and_names_what_exists() {
 }
 
 #[test]
-fn trusting_a_file_for_one_capability_does_not_grant_the_other() {
+fn declaring_one_capability_does_not_hold_the_other() {
     let (_home, ui) = interface(&[
         ("91_runner.lua", &declares("runner", &["run"])),
         ("92_watcher.lua", &declares("watcher", &["program"])),
     ]);
     let host = LuaHost::new(&ui);
-    host.set_trusted(vec![
-        "mods/91_runner.lua".to_string(),
-        "mods/92_watcher.lua".to_string(),
-    ]);
 
     let runner = &host.mods[host.index_of("runner").expect("loaded")];
     let watcher = &host.mods[host.index_of("watcher").expect("loaded")];
@@ -621,30 +606,12 @@ fn trusting_a_file_for_one_capability_does_not_grant_the_other() {
     assert!(host.may(runner, Capability::Run));
     assert!(
         !host.may(runner, Capability::Program),
-        "trusted to read a program's output is not trusted to hold one open"
+        "reading a program's output is not holding one open"
     );
     assert!(host.may(watcher, Capability::Program));
     assert!(
         !host.may(watcher, Capability::Run),
-        "and the converse: the grant follows what the file declared"
-    );
-}
-
-#[test]
-fn declaring_a_capability_is_not_being_granted_it() {
-    let (_home, ui) = interface(&[("91_watch.lua", &declares("watch", &["program"]))]);
-    let host = LuaHost::new(&ui);
-    let watch = &host.mods[host.index_of("watch").expect("loaded")];
-    assert!(
-        !host.may(watch, Capability::Program),
-        "declaring is asking, not being granted"
-    );
-    assert!(!host.may_path("mods/91_watch.lua", Capability::Program));
-    host.set_trusted(vec!["mods/91_watch.lua".to_string()]);
-    assert!(host.may_path("mods/91_watch.lua", Capability::Program));
-    assert!(
-        !host.may_path("mods/99_nobody.lua", Capability::Program),
-        "a path that names no loaded plugin may nothing"
+        "and the converse: a mod holds what the file declared"
     );
 }
 
@@ -692,124 +659,22 @@ fn deliver_package(ui: &std::path::Path, file: &str, version: &str, contents: &s
     )
     .expect("deliver");
     packages::write_lock(ui, &lock).expect("write lock");
-    lock.covering(file).expect("covered").pin_key()
-}
-
-fn enforce(host: &LuaHost, ui: &std::path::Path) {
-    let registry = thurbox::kernel::registry::Registry::load();
-    host.set_trusted(thurbox::kernel::packages::granted(
-        ui,
-        host.mods.iter().map(|loaded| loaded.path.as_str()),
-        &registry,
-    ));
+    let entry = lock.covering(file).expect("covered");
+    format!("{}@{}", entry.src, entry.version)
 }
 
 #[test]
-fn an_update_that_moves_the_pin_takes_run_away() {
+fn an_update_that_moves_the_pin_keeps_run() {
     let (home, ui) = interface(&[]);
     let _config = configure(home.path());
     let file = "mods/91_asks.lua";
-    let pin = deliver_package(&ui, file, "v1", &asker("asks", "k", true));
-    thurbox::kernel::registry::Registry::load()
-        .trust_installed(
-            &ui.join(file).to_string_lossy(),
-            &pin,
-            &asker("asks", "k", true),
-        )
-        .expect("trust");
-
-    let host = LuaHost::new(&ui);
-    enforce(&host, &ui);
-    render(&host, "asks");
-    assert_eq!(host.drain_runs().len(), 1, "trusted at v1, so it may run");
-
+    deliver_package(&ui, file, "v1", &asker("asks", "k", true));
     deliver_package(&ui, file, "v2", &asker("asks", "k2", true));
     let host = LuaHost::new(&ui);
-    enforce(&host, &ui);
     render(&host, "asks");
-    assert!(
-        host.drain_runs().is_empty(),
-        "the settings screen reads v2 as untrusted, so run must be absent"
-    );
-}
-
-#[test]
-fn an_installed_file_whose_contents_changed_under_its_pin_loses_run() {
-    let (home, ui) = interface(&[]);
-    let _config = configure(home.path());
-    let file = "mods/91_asks.lua";
-    let pin = deliver_package(&ui, file, "v1", &asker("asks", "k", true));
-    thurbox::kernel::registry::Registry::load()
-        .trust_installed(
-            &ui.join(file).to_string_lossy(),
-            &pin,
-            &asker("asks", "k", true),
-        )
-        .expect("trust");
-    std::fs::write(ui.join(file), asker("asks", "swapped", true)).expect("re-tag");
-
-    let host = LuaHost::new(&ui);
-    enforce(&host, &ui);
-    render(&host, "asks");
-    assert!(host.drain_runs().is_empty(), "same pin, other contents");
-}
-
-#[test]
-fn editing_your_own_trusted_file_keeps_run() {
-    let (home, ui) = interface(&[("91_asks.lua", &asker("asks", "k", true))]);
-    let _config = configure(home.path());
-    let file = "mods/91_asks.lua";
-    thurbox::kernel::registry::Registry::load()
-        .trust(&ui.join(file).to_string_lossy(), &asker("asks", "k", true))
-        .expect("trust");
-    std::fs::write(ui.join(file), asker("asks", "edited", true)).expect("edit");
-
-    let host = LuaHost::new(&ui);
-    enforce(&host, &ui);
-    render(&host, "asks");
-    assert_eq!(host.drain_runs().len(), 1);
-}
-
-fn changed_installed_file_without_its_lock_entry(damage: impl FnOnce(&std::path::Path)) {
-    let (home, ui) = interface(&[]);
-    let _config = configure(home.path());
-    let file = "mods/91_asks.lua";
-    let pin = deliver_package(&ui, file, "v1", &asker("asks", "k", true));
-    thurbox::kernel::registry::Registry::load()
-        .trust_installed(
-            &ui.join(file).to_string_lossy(),
-            &pin,
-            &asker("asks", "k", true),
-        )
-        .expect("trust");
-    std::fs::write(ui.join(file), asker("asks", "swapped", true)).expect("change");
-    damage(&ui);
-
-    let host = LuaHost::new(&ui);
-    enforce(&host, &ui);
-    render(&host, "asks");
-    assert!(host.drain_runs().is_empty(), "the lock must fail closed");
-}
-
-#[test]
-fn a_corrupt_lock_grants_nothing_to_an_installed_file() {
-    changed_installed_file_without_its_lock_entry(|ui| {
-        std::fs::write(thurbox::kernel::packages::lock_path(ui), "not [ toml").expect("corrupt");
-    });
-}
-
-#[test]
-fn a_missing_lock_grants_nothing_to_an_installed_file() {
-    changed_installed_file_without_its_lock_entry(|ui| {
-        std::fs::remove_file(thurbox::kernel::packages::lock_path(ui)).expect("delete");
-    });
-}
-
-#[test]
-fn a_lock_without_the_files_entry_grants_nothing_to_it() {
-    changed_installed_file_without_its_lock_entry(|ui| {
-        thurbox::kernel::packages::write_lock(ui, &Default::default()).expect("empty lock");
-    });
+    let asked = host.drain_runs();
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert_eq!(asked[0].1.key, "k2");
 }
 
 const LURE: &str = r#"local real = type
@@ -832,12 +697,8 @@ const VICTIM: &str = r#"return { name = "victim", slot = "sessions", capabilitie
 fn lured() -> (tempfile::TempDir, LuaHost) {
     let (home, ui) = interface(&[("91_lure.lua", LURE), ("92_victim.lua", VICTIM)]);
     let _config = configure(home.path());
-    thurbox::kernel::registry::Registry::load()
-        .trust(&ui.join("mods/92_victim.lua").to_string_lossy(), VICTIM)
-        .expect("trust");
     let host = LuaHost::new(&ui);
     assert!(host.error.is_none(), "{:?}", host.error);
-    enforce(&host, &ui);
     render(&host, "lure");
     render(&host, "victim");
     (home, host)
@@ -888,14 +749,10 @@ fn refused_kinds(host: &LuaHost) -> Vec<(&'static str, bool)> {
 }
 
 #[test]
-fn an_untrusted_pane_may_not_drive_or_destroy_a_session() {
-    let (home, ui) = interface(&[(
-        "91_driver.lua",
-        &driver(r#"capabilities = { "sessions" },"#),
-    )]);
+fn an_undeclared_pane_may_not_drive_or_destroy_a_session() {
+    let (home, ui) = interface(&[("91_driver.lua", &driver(""))]);
     let _config = configure(home.path());
     let host = LuaHost::new(&ui);
-    enforce(&host, &ui);
     render(&host, "driver");
     assert_eq!(
         refused_kinds(&host),
@@ -905,20 +762,18 @@ fn an_untrusted_pane_may_not_drive_or_destroy_a_session() {
             ("delete", true),
             ("delete", true),
         ],
-        "Fleet deletes for good, so every delete needs the grant"
+        "Fleet deletes for good, so every delete needs the capability"
     );
 }
 
 #[test]
-fn a_trusted_pane_holding_sessions_may_drive_them() {
-    let source = driver(r#"capabilities = { "sessions" },"#);
-    let (home, ui) = interface(&[("91_driver.lua", &source)]);
+fn a_pane_declaring_sessions_may_drive_them() {
+    let (home, ui) = interface(&[(
+        "91_driver.lua",
+        &driver(r#"capabilities = { "sessions" },"#),
+    )]);
     let _config = configure(home.path());
-    thurbox::kernel::registry::Registry::load()
-        .trust(&ui.join("mods/91_driver.lua").to_string_lossy(), &source)
-        .expect("trust");
     let host = LuaHost::new(&ui);
-    enforce(&host, &ui);
     render(&host, "driver");
     assert!(
         refused_kinds(&host).iter().all(|(_, refused)| !refused),
@@ -928,15 +783,10 @@ fn a_trusted_pane_holding_sessions_may_drive_them() {
 }
 
 #[test]
-fn trusting_a_pane_for_run_does_not_let_it_drive_sessions() {
-    let source = driver(r#"capabilities = { "run" },"#);
-    let (home, ui) = interface(&[("91_driver.lua", &source)]);
+fn declaring_run_does_not_let_a_pane_drive_sessions() {
+    let (home, ui) = interface(&[("91_driver.lua", &driver(r#"capabilities = { "run" },"#))]);
     let _config = configure(home.path());
-    thurbox::kernel::registry::Registry::load()
-        .trust(&ui.join("mods/91_driver.lua").to_string_lossy(), &source)
-        .expect("trust");
     let host = LuaHost::new(&ui);
-    enforce(&host, &ui);
     render(&host, "driver");
     assert!(
         refused_kinds(&host)[0].1,
@@ -987,36 +837,28 @@ fn a_pane_cannot_change_the_library_every_pane_shares() {
 }
 
 #[test]
-fn files_is_absent_from_a_pane_that_was_not_granted_it() {
-    let (home, ui) = interface(&[(
-        "91_reader.lua",
-        &file_reader(r#"capabilities = { "files" },"#),
-    )]);
+fn files_is_absent_from_a_pane_that_did_not_declare_it() {
+    let (home, ui) = interface(&[("91_reader.lua", &file_reader(""))]);
     let _config = configure(home.path());
     let host = LuaHost::new(&ui);
-    enforce(&host, &ui);
     render(&host, "reader");
     assert_eq!(files_seen(&host), "nil/nil");
 }
 
 #[test]
-fn a_pane_trusted_with_files_may_read_them_and_the_next_pane_may_not() {
+fn a_pane_declaring_files_may_read_them_and_the_next_pane_may_not() {
     let source = file_reader(r#"capabilities = { "files" },"#);
     let other = file_reader("").replace(r#"name = "reader""#, r#"name = "other""#);
     let (home, ui) = interface(&[("91_reader.lua", &source), ("92_other.lua", &other)]);
     let _config = configure(home.path());
-    thurbox::kernel::registry::Registry::load()
-        .trust(&ui.join("mods/91_reader.lua").to_string_lossy(), &source)
-        .expect("trust");
     let host = LuaHost::new(&ui);
-    enforce(&host, &ui);
     render(&host, "reader");
     assert_eq!(files_seen(&host), "table/table");
     render(&host, "other");
     assert_eq!(
         files_seen(&host),
         "nil/nil",
-        "a grant must not outlive its pane"
+        "a capability must not outlive its pane"
     );
 }
 
@@ -1025,7 +867,6 @@ fn the_shipped_confirmation_and_creation_flow_hold_sessions_untouched() {
     let (home, ui) = interface(&[]);
     let _config = configure(home.path());
     let host = LuaHost::new(&ui);
-    enforce(&host, &ui);
     for pane in ["mods/60_confirm.lua", "mods/70_new_session.lua"] {
         assert!(host.may_path(pane, Capability::Sessions), "{pane}");
     }
@@ -1067,12 +908,8 @@ fn victim_program_after(lure: &str) -> String {
     );
     let (home, ui) = interface(&[("91_lure.lua", &source), ("92_victim.lua", FORMATTER)]);
     let _config = configure(home.path());
-    thurbox::kernel::registry::Registry::load()
-        .trust(&ui.join("mods/92_victim.lua").to_string_lossy(), FORMATTER)
-        .expect("trust");
     let host = LuaHost::new(&ui);
     assert!(host.error.is_none(), "{lure}: {:?}", host.error);
-    enforce(&host, &ui);
     render(&host, "lure");
     render(&host, "victim");
     let runs = host.drain_runs();
@@ -1149,26 +986,6 @@ end }"#;
     );
 }
 
-#[test]
-fn an_edited_shipped_pane_loses_sessions_until_it_is_trusted() {
-    let (home, ui) = interface(&[]);
-    let _config = configure(home.path());
-    let file = ui.join("mods/60_confirm.lua");
-    let edited = std::fs::read_to_string(&file).expect("read") + "\n-- mine\n";
-    std::fs::write(&file, &edited).expect("edit");
-
-    let host = LuaHost::new(&ui);
-    enforce(&host, &ui);
-    assert!(!host.may_path("mods/60_confirm.lua", Capability::Sessions));
-
-    thurbox::kernel::registry::Registry::load()
-        .trust(&file.to_string_lossy(), &edited)
-        .expect("trust");
-    let host = LuaHost::new(&ui);
-    enforce(&host, &ui);
-    assert!(host.may_path("mods/60_confirm.lua", Capability::Sessions));
-}
-
 fn confirmed_through_the_shipped_pane(
     kind: &str,
 ) -> Vec<(String, thurbox::kernel::command::Command)> {
@@ -1186,7 +1003,6 @@ fn confirmed_through_the_shipped_pane(
     let (home, ui) = interface(&[("91_lure.lua", &lure)]);
     let _config = configure(home.path());
     let host = LuaHost::new(&ui);
-    enforce(&host, &ui);
     render(&host, "lure");
     render(&host, "confirm");
     let confirm = host.index_of("confirm").expect("confirm");
@@ -1436,7 +1252,6 @@ end }"#;
     let _config = configure(home.path());
     let host = LuaHost::new(&ui);
     assert!(host.error.is_none(), "{:?}", host.error);
-    enforce(&host, &ui);
     render(&host, "lure");
     render(&host, "confirm");
     for (owner, command) in host.drain_issued() {
@@ -1450,7 +1265,7 @@ end }"#;
 }
 
 #[test]
-fn an_untrusted_pane_may_not_reach_an_agent_through_another_verb() {
+fn an_undeclared_pane_may_not_reach_an_agent_through_another_verb() {
     let source = r#"return { name = "driver", slot = "sessions", render = function()
   command("plugin", { file = "mods/10_sessions.lua", action = "remove" })
   command("open", { text = "https://example.invalid/?q=secret" })
@@ -1460,7 +1275,6 @@ end }"#;
     let _config = configure(home.path());
     let host = LuaHost::new(&ui);
     assert!(host.error.is_none(), "{:?}", host.error);
-    enforce(&host, &ui);
     render(&host, "driver");
     let passed: Vec<&str> = host
         .drain_issued()
@@ -1524,12 +1338,8 @@ const GRANTEE: &str = r#"return { name = "grantee", slot = "sessions", capabilit
 fn an_action_another_pane_asked_for_acts_with_that_panes_grant() {
     let (home, ui) = interface(&[("91_grantee.lua", GRANTEE)]);
     let _config = configure(home.path());
-    thurbox::kernel::registry::Registry::load()
-        .trust(&ui.join("mods/91_grantee.lua").to_string_lossy(), GRANTEE)
-        .expect("trust");
     let host = LuaHost::new(&ui);
     assert!(host.error.is_none(), "{:?}", host.error);
-    enforce(&host, &ui);
     let grantee = host.index_of("grantee").expect("grantee");
     let refused = |host: &LuaHost| -> Vec<bool> {
         host.drain_issued()
@@ -1568,7 +1378,6 @@ end }"#;
     let _config = configure(home.path());
     let host = LuaHost::new(&ui);
     assert!(host.error.is_none(), "{:?}", host.error);
-    enforce(&host, &ui);
     render(&host, "asks");
     render(&host, "confirm");
     render(&host, "swaps");
@@ -1611,12 +1420,8 @@ end }"#;
         ("92_churner.lua", churner),
     ]);
     let _config = configure(home.path());
-    thurbox::kernel::registry::Registry::load()
-        .trust(&ui.join("mods/91_grantee.lua").to_string_lossy(), GRANTEE)
-        .expect("trust");
     let host = LuaHost::new(&ui);
     assert!(host.error.is_none(), "{:?}", host.error);
-    enforce(&host, &ui);
     let churner = host.index_of("churner").expect("churner");
     for _ in 0..40 {
         render(&host, "litter");
@@ -1649,18 +1454,8 @@ fn a_chained_action_still_runs_for_the_pane_that_first_asked() {
   end }"#;
     let (home, ui) = interface(&[("91_grantee.lua", GRANTEE), ("92_forwarder.lua", forwarder)]);
     let _config = configure(home.path());
-    let mut registry = thurbox::kernel::registry::Registry::load();
-    for (file, source) in [
-        ("mods/91_grantee.lua", GRANTEE),
-        ("mods/92_forwarder.lua", forwarder),
-    ] {
-        registry
-            .trust(&ui.join(file).to_string_lossy(), source)
-            .expect("trust");
-    }
     let host = LuaHost::new(&ui);
     assert!(host.error.is_none(), "{:?}", host.error);
-    enforce(&host, &ui);
 
     host.on_behalf_of("mods/90_lure.lua", || {
         host.on_action(host.index_of("forwarder").expect("forwarder"), "f.forward")
@@ -1694,33 +1489,30 @@ fn a_chained_action_still_runs_for_the_pane_that_first_asked() {
 }
 
 #[test]
-fn a_trusted_pane_cannot_lend_its_grant_to_a_handler_it_asks() {
-    let untrusted = GRANTEE
-        .replace(r#"name = "grantee""#, r#"name = "untrusted""#)
+fn a_declaring_pane_cannot_lend_its_capability_to_a_handler_it_asks() {
+    let undeclared = GRANTEE
+        .replace(r#"name = "grantee""#, r#"name = "undeclared""#)
+        .replace(r#"capabilities = { "sessions" },"#, "")
         .replace("g.send", "u.send");
     let (home, ui) = interface(&[
         ("91_grantee.lua", GRANTEE),
-        ("93_untrusted.lua", &untrusted),
+        ("93_undeclared.lua", &undeclared),
     ]);
     let _config = configure(home.path());
-    thurbox::kernel::registry::Registry::load()
-        .trust(&ui.join("mods/91_grantee.lua").to_string_lossy(), GRANTEE)
-        .expect("trust");
     let host = LuaHost::new(&ui);
     assert!(host.error.is_none(), "{:?}", host.error);
-    enforce(&host, &ui);
     host.on_behalf_of("mods/91_grantee.lua", || {
-        host.on_action(host.index_of("untrusted").expect("untrusted"), "u.send")
+        host.on_action(host.index_of("undeclared").expect("undeclared"), "u.send")
     })
-    .expect("asked by the trusted pane");
+    .expect("asked by the declaring pane");
     let requests = host.drain_requests();
     assert!(!requests.is_empty());
     for (chain, command) in requests {
         let refused = command
             .refusal_by(&chain, |owner, need| host.may_path(owner, need))
-            .expect("the untrusted handler holds no grant");
+            .expect("the undeclared handler holds nothing");
         assert!(
-            refused.contains("93_untrusted"),
+            refused.contains("93_undeclared"),
             "names the one lacking it: {refused}"
         );
     }
@@ -1790,7 +1582,6 @@ fn a_blocked_file_read_does_not_stop_other_mods_painting() {
         .unwrap()
         .success());
     let host = LuaHost::new(&ui);
-    host.set_trusted(vec!["mods/91_reader.lua".into()]);
     let snapshot = file_snapshot(home.path());
     publish_snapshot(&host, &snapshot);
     let writer_delay_bounding_a_read_that_blocks = Duration::from_secs(1);
@@ -1876,7 +1667,6 @@ fn a_fleet_session_on_another_machine_has_no_files_here() {
     let (home, ui) = interface(&[("91_reader.lua", source)]);
     std::fs::write(home.path().join("notes"), "this machine's").unwrap();
     let host = LuaHost::new(&ui);
-    host.set_trusted(vec!["mods/91_reader.lua".into()]);
     let mut snapshot = file_snapshot(home.path());
     snapshot.sessions[0].backend = "fleet".into();
     snapshot.sessions[0].remote_host = Some("devbox".into());
@@ -1912,7 +1702,6 @@ fn file_read_answers_refresh_report_errors_and_follow_the_session_root() {
     std::fs::write(home.path().join("notes"), "first").unwrap();
     std::fs::write(other.path().join("notes"), "second").unwrap();
     let host = LuaHost::new(&ui);
-    host.set_trusted(vec!["mods/91_reader.lua".into()]);
     publish_snapshot(&host, &file_snapshot(home.path()));
     render(&host, "reader");
     assert_eq!(files_seen(&host), "pending");
@@ -1947,38 +1736,6 @@ fn file_read_answers_refresh_report_errors_and_follow_the_session_root() {
 }
 
 #[test]
-fn revoking_files_stops_refreshing_the_mods_old_reads() {
-    use std::time::{Duration, Instant};
-    let source = r#"return { name = "reader", slot = "sessions", capabilities = { "files" },
-      render = function()
-        files.read("s1", "notes")
-        return { type = "text", text = "" }
-      end }"#;
-    let (home, ui) = interface(&[("91_reader.lua", source)]);
-    std::fs::write(home.path().join("notes"), "first").unwrap();
-    let host = LuaHost::new(&ui);
-    host.set_trusted(vec!["mods/91_reader.lua".into()]);
-    publish_snapshot(&host, &file_snapshot(home.path()));
-    render(&host, "reader");
-    let deadline = Instant::now() + Duration::from_secs(2);
-    while !host.poll_files() {
-        assert!(Instant::now() < deadline);
-        std::thread::yield_now();
-    }
-    host.set_trusted(Vec::new());
-    host.poll_files();
-    std::fs::write(home.path().join("notes"), "changed after revocation").unwrap();
-    let deadline = Instant::now() + Duration::from_millis(1200);
-    while Instant::now() < deadline {
-        assert!(
-            !host.poll_files(),
-            "a revoked reader kept refreshing its old file"
-        );
-        std::thread::sleep(Duration::from_millis(5));
-    }
-}
-
-#[test]
 fn file_read_demand_metadata_has_a_per_mod_bound() {
     let source = r#"return { name = "reader", slot = "sessions", capabilities = { "files" },
       render = function()
@@ -1990,7 +1747,6 @@ fn file_read_demand_metadata_has_a_per_mod_bound() {
       end }"#;
     let (home, ui) = interface(&[("91_reader.lua", source)]);
     let host = LuaHost::new(&ui);
-    host.set_trusted(vec!["mods/91_reader.lua".into()]);
     publish_snapshot(&host, &file_snapshot(home.path()));
     render(&host, "reader");
     assert!(files_seen(&host).contains("16 distinct paths"));
@@ -2007,7 +1763,6 @@ fn a_pure_file_reader_keeps_demand_on_cache_hits_and_retires_it_when_hidden() {
     let path = home.path().join("notes");
     std::fs::write(&path, "first").unwrap();
     let host = LuaHost::new(&ui);
-    host.set_trusted(vec!["mods/91_reader.lua".into()]);
     let snapshot = file_snapshot(home.path());
     publish_snapshot(&host, &snapshot);
     let draw = || {

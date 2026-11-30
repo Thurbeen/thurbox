@@ -319,7 +319,6 @@ fn publish(host: &LuaHost, snapshot: &Snapshot) {
         state: thurbox::kernel::inventory::State::Failed,
         error: Some("10_x: broken".into()),
         capabilities: Vec::new(),
-        trust: thurbox::kernel::inventory::Trust::NotAsked,
     }];
     let links: HashMap<String, Vec<(String, usize, usize)>> = HashMap::from([(
         "lead#shell".to_string(),

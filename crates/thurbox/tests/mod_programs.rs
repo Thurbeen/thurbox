@@ -62,18 +62,11 @@ fn an_undeclared_mod_asking_for_a_program_is_queued_but_may_not_run_it() {
 }
 
 #[test]
-fn a_declared_but_untrusted_mod_still_may_not_run_a_program() {
+fn a_mod_that_declares_program_may_run_one() {
     let (_home, ui) = interface(&[("91_watch.lua", &watch_pane("watch", "watch", true))]);
     let host = LuaHost::new(&ui);
     let loaded = &host.mods[host.index_of("watch").expect("loaded")];
     assert_eq!(loaded.capabilities, vec![Capability::Program]);
-    assert!(
-        !host.may(loaded, Capability::Program),
-        "declaring is asking, not being granted"
-    );
-
-    host.set_trusted(vec!["mods/91_watch.lua".to_string()]);
-    let loaded = &host.mods[host.index_of("watch").expect("loaded")];
     assert!(host.may(loaded, Capability::Program));
 }
 
