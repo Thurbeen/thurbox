@@ -1423,19 +1423,28 @@ silently drops everything (`off`, a soft switch distinct from the
 
 ## Empty Terminal State
 
-When the active session has no terminal content yet, the terminal
-panel shows a centered hint box:
+With no session selected, the terminal panel shows a welcome card with
+the keys a new user needs first:
 
 ```text
-┌───────────────────────────────┐
-│ No active sessions            │
-│                               │
-│   F1      Help                │
-└───────────────────────────────┘
+┌──────────────────────────────────────┐
+│  Welcome to thurbox                  │
+│                                      │
+│  ^N    Start a coding agent session  │
+│  ^P    Run any command               │
+│  F1    See every key                 │
+│                                      │
+└──────────────────────────────────────┘
 ```
 
-The session list is empty until the first session is created; the
-active terminal can also briefly be empty during spawn.
+Each chord comes from the keybinding registry, written the way the
+action band writes it, so a rebound key shows here. An action with no
+key leaves the card. A pane too small for the card shows the title and
+the first key, such as `^N new session`. The session list's own empty
+state says `^N new session`, and the action band carries a `New · ^N`
+pill and a `Commands · ^P` pill. At 80 columns every pill stays and the
+session count gives way. The theme picker has no pill: `F4` and `Ctrl+Y`
+open it, and help and the palette list it.
 
 ---
 

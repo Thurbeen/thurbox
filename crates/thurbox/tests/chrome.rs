@@ -333,13 +333,24 @@ fn the_action_band_carries_the_focus_the_counts_and_the_entries() {
     assert!(row.contains("3 session(s)"), "v1's count spelling: {row}");
     assert!(row.contains("^H/^L Focus"), "the focus hint: {row}");
     assert!(row.contains("^O Open"), "the open hint: {row}");
+    assert!(row.contains("New · ^N"), "{row}");
     assert!(row.contains("Help · F1"), "{row}");
-    assert!(row.contains("Theme · F4"), "{row}");
+    assert!(row.contains("Commands · ^P"), "{row}");
+    assert!(
+        !row.contains("Theme"),
+        "the theme picker is a one-time choice, reached by F4 or the palette: {row}"
+    );
     assert!(row.contains("Settings · F6"), "{row}");
     assert!(row.contains("Quit · ^Q"), "{row}");
     assert!(
         !row.contains("Shell"),
         "the shell is offered by the tab strip, not twice: {row}"
+    );
+
+    let narrow = band_row(thurbox::kernel::bands::Band::Action, &state, 80);
+    assert!(
+        narrow.contains("New · ^N") && narrow.contains("Quit · ^Q"),
+        "at 80 columns every pill stays and the counts give way: {narrow}"
     );
 }
 

@@ -57,6 +57,31 @@ function ui.dots(items, elapsed, status_of, id_of)
   return runs
 end
 
+-- MUST KILL: rearchitect — the kernel publishing each binding's compact spelling would retire this mirror of `KeyChord::compact`
+---@param chord string
+---@return string
+function ui.short_chord(chord)
+  local modifiers, key = "", chord
+  while true do
+    local prefix, rest = string.match(key, "^(%a+)%+(.*)$")
+    if not prefix then
+      break
+    end
+    local symbol = ({ ctrl = "^", shift = "⇧", alt = "⌥", cmd = "⌘" })[prefix]
+    if not symbol then
+      break
+    end
+    modifiers = modifiers .. symbol
+    key = rest
+  end
+  if widgets.chars(key) == 1 then
+    key = string.upper(key)
+  elseif widgets.chars(key) > 1 then
+    key = string.upper(string.sub(key, 1, 1)) .. string.sub(key, 2)
+  end
+  return modifiers .. key
+end
+
 local chord_cache = { src = nil, by_action = {} }
 
 ---@param action string
@@ -358,7 +383,7 @@ function ui.empty(opts)
   local lines = { {}, centred(opts.title or "", width) }
   local chord = opts.hint_action and ui.chord(opts.hint_action)
   if chord and opts.hint then
-    lines[#lines + 1] = centred(string.format(opts.hint, chord), width)
+    lines[#lines + 1] = centred(string.format(opts.hint, ui.short_chord(chord)), width)
   end
   if opts.note then
     lines[#lines + 1] = {}

@@ -2013,7 +2013,7 @@ fn ui_state_reports_an_explicit_error_when_the_snapshot_exceeds_the_reply_limit(
     let mut tui = Tui::spawn_with(&profile, 40, 120, |cmd| {
         cmd.env("THURBOX_UI_DIR", interface.path());
     });
-    tui.wait_for("No active sessions");
+    tui.wait_for("Welcome to thurbox");
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_thurbox-cli"));
     profile.apply(&mut cmd);
     let output = cmd.args(["--json", "ui", "state"]).output().expect("state");
@@ -2061,7 +2061,7 @@ return {
     let mut tui = Tui::spawn_with(&profile, 40, 120, |cmd| {
         cmd.env("THURBOX_UI_DIR", interface.path());
     });
-    tui.wait_for("No active sessions");
+    tui.wait_for("Welcome to thurbox");
     let cli = |args: &[&str]| -> serde_json::Value {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_thurbox-cli"));
         profile.apply(&mut cmd);

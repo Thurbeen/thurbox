@@ -291,29 +291,6 @@ local COLLAPSE_CHEVRON_CELLS = 3
 local COLLAPSE_TOGGLE_MIN_WIDTH = 5
 local COLLAPSE_HINT_MIN_WIDTH = 40
 
--- MUST KILL: rearchitect — the kernel publishing each binding's compact spelling would retire this mirror of `KeyChord::compact`
-local function compact_chord(chord)
-  local modifiers, key = "", chord
-  while true do
-    local prefix, rest = string.match(key, "^(%a+)%+(.*)$")
-    if not prefix then
-      break
-    end
-    local symbol = ({ ctrl = "^", shift = "⇧", alt = "⌥", cmd = "⌘" })[prefix]
-    if not symbol then
-      break
-    end
-    modifiers = modifiers .. symbol
-    key = rest
-  end
-  if widgets.chars(key) == 1 then
-    key = string.upper(key)
-  elseif widgets.chars(key) > 1 then
-    key = string.upper(string.sub(key, 1, 1)) .. string.sub(key, 2)
-  end
-  return modifiers .. key
-end
-
 local shortcut_cache = { src = nil, by_action = {} }
 
 local function shortcut_for(action)
@@ -332,13 +309,13 @@ local function shortcut_for(action)
   for _, binding in ipairs(keys) do
     if binding.action == action and binding.key then
       if string.match(binding.key, "^f%d+$") then
-        found = compact_chord(binding.key)
+        found = ui.short_chord(binding.key)
         break
       end
       first = first or binding.key
     end
   end
-  found = found or (first and compact_chord(first))
+  found = found or (first and ui.short_chord(first))
   shortcut_cache.by_action[action] = found or false
   return found
 end
@@ -486,64 +463,6 @@ local function border_frame(title, level, border, strip, bar)
   }
 end
 
-local HINT_W, HINT_H = 33, 5
-
-local function hint_box_lines()
-  local border = { fg = theme.border }
-  local inner = HINT_W - 2
-
-  local function row(runs)
-    local width = 0
-    for _, run in ipairs(runs) do
-      width = width + widgets.len(run.text)
-    end
-    local line = { { text = chrome.SQUARE.v, style = border } }
-    for _, run in ipairs(runs) do
-      line[#line + 1] = run
-    end
-    line[#line + 1] = { text = string.rep(" ", math.max(0, inner - width)) }
-    line[#line + 1] = { text = chrome.SQUARE.v, style = border }
-    return line
-  end
-
-  local rule = string.rep(chrome.SQUARE.h, inner)
-  return {
-    { { text = chrome.SQUARE.tl .. rule .. chrome.SQUARE.tr, style = border } },
-    row({ { text = "No active sessions", style = { fg = theme.secondary } } }),
-    row({}),
-    row({
-      { text = "  F1    ", style = { fg = theme.hint } },
-      { text = "  Help", style = { fg = theme.muted } },
-    }),
-    { { text = chrome.SQUARE.bl .. rule .. chrome.SQUARE.br, style = border } },
-  }
-end
-
-local function empty_body(inner_w, inner_h)
-  if inner_w < HINT_W or inner_h < HINT_H then
-    return { type = "text", fill = 1, text = "" }
-  end
-  return {
-    type = "box",
-    axis = "vertical",
-    fill = 1,
-    children = {
-      { type = "text", len = math.floor((inner_h - HINT_H) / 2), text = "" },
-      {
-        type = "box",
-        axis = "horizontal",
-        len = HINT_H,
-        children = {
-          { type = "text", len = math.floor((inner_w - HINT_W) / 2), text = "" },
-          { type = "text", len = HINT_W, text = hint_box_lines() },
-          { type = "text", fill = 1, text = "" },
-        },
-      },
-      { type = "text", fill = 1, text = "" },
-    },
-  }
-end
-
 local function centered(lines)
   local children = { { type = "text", fill = 1, text = "" } }
   for _, line in ipairs(lines) do
@@ -559,6 +478,107 @@ end
 
 local function key(chord)
   return { text = chord, style = { fg = theme.hint, bold = true } }
+end
+
+local START_ACTIONS = {
+  { action = "new_session.open", label = "Start a coding agent session", brief = "new session" },
+  { action = "palette.open", label = "Run any command", brief = "commands" },
+  { action = "help.open", label = "See every key", brief = "help" },
+}
+
+local WELCOME = "Welcome to thurbox"
+local CARD_PAD = 2
+local CHORD_GAP = 4
+
+local function bound_start_actions()
+  local rows, chord_w = {}, 0
+  for _, entry in ipairs(START_ACTIONS) do
+    local chord = shortcut_for(entry.action)
+    if chord then
+      rows[#rows + 1] = { chord = chord, label = entry.label, brief = entry.brief }
+      chord_w = math.max(chord_w, widgets.len(chord))
+    end
+  end
+  return rows, chord_w
+end
+
+local function welcome_card(rows, chord_w)
+  local inner = CARD_PAD + widgets.len(WELCOME) + CARD_PAD
+  for _, entry in ipairs(rows) do
+    inner = math.max(inner, CARD_PAD + chord_w + CHORD_GAP + widgets.len(entry.label) + CARD_PAD)
+  end
+  local border = { fg = theme.border }
+
+  local function row(runs)
+    local width = 0
+    for _, run in ipairs(runs) do
+      width = width + widgets.len(run.text)
+    end
+    local line = { { text = chrome.SQUARE.v, style = border } }
+    for _, run in ipairs(runs) do
+      line[#line + 1] = run
+    end
+    line[#line + 1] = { text = string.rep(" ", math.max(0, inner - width)) }
+    line[#line + 1] = { text = chrome.SQUARE.v, style = border }
+    return line
+  end
+
+  local margin = string.rep(" ", CARD_PAD)
+  local rule = string.rep(chrome.SQUARE.h, inner)
+  local lines = {
+    { { text = chrome.SQUARE.tl .. rule .. chrome.SQUARE.tr, style = border } },
+    row({ { text = margin .. WELCOME, style = { fg = theme.accent, bold = true } } }),
+    row({}),
+  }
+  for _, entry in ipairs(rows) do
+    local gap = chord_w - widgets.len(entry.chord) + CHORD_GAP
+    lines[#lines + 1] = row({
+      {
+        text = margin .. entry.chord .. string.rep(" ", gap),
+        style = { fg = theme.hint, bold = true },
+      },
+      { text = entry.label, style = { fg = theme.text } },
+    })
+  end
+  lines[#lines + 1] = row({})
+  lines[#lines + 1] = { { text = chrome.SQUARE.bl .. rule .. chrome.SQUARE.br, style = border } }
+  return lines, inner + 2
+end
+
+local function welcome_in_brief(rows)
+  local lines = { { { text = WELCOME, style = { fg = theme.accent, bold = true } } } }
+  local first = rows[1]
+  if first then
+    lines[#lines + 1] = { key(first.chord), muted(" " .. first.brief) }
+  end
+  return centered(lines)
+end
+
+local function empty_body(inner_w, inner_h)
+  local rows, chord_w = bound_start_actions()
+  local card, card_w = welcome_card(rows, chord_w)
+  if inner_w < card_w or inner_h < #card then
+    return welcome_in_brief(rows)
+  end
+  return {
+    type = "box",
+    axis = "vertical",
+    fill = 1,
+    children = {
+      { type = "text", len = math.floor((inner_h - #card) / 2), text = "" },
+      {
+        type = "box",
+        axis = "horizontal",
+        len = #card,
+        children = {
+          { type = "text", len = math.floor((inner_w - card_w) / 2), text = "" },
+          { type = "text", len = card_w, text = card },
+          { type = "text", fill = 1, text = "" },
+        },
+      },
+      { type = "text", fill = 1, text = "" },
+    },
+  }
 end
 
 local function starting_lines(name, elapsed)

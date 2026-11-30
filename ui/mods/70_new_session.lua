@@ -1267,6 +1267,10 @@ return {
   -- MUST KILL: rearchitect — moving the `ask` wants and the `select_newest` tick out of render would make `pure` safe on its face
   pure = true,
 
+  pills = {
+    { action = "new_session.open", label = "New", priority = 95 },
+  },
+
   keys = {
     {
       key = "ctrl+n",

@@ -3347,7 +3347,10 @@ fn the_empty_session_list_names_the_chord_that_creates_one() {
         .collect::<Vec<_>>()
         .join("\n");
     assert!(screen.contains("No sessions yet"), "{screen}");
-    assert!(screen.contains("ctrl+n"), "{screen}");
+    assert!(
+        screen.contains("^N new session"),
+        "the chord in the footer's spelling: {screen}"
+    );
 }
 
 #[test]

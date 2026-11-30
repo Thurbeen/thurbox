@@ -93,6 +93,7 @@ ui.panel function
 ui.printing function
 ui.reset function
 ui.row function
+ui.short_chord function
 ui.rule function
 ui.status function
 widgets.chars function

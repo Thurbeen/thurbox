@@ -1103,7 +1103,7 @@ pane = {
         empty = ui.empty({
           title = "No sessions yet",
           width = inner_width,
-          hint = "Press %s to create one",
+          hint = "%s new session",
           hint_action = "new_session.open",
         }),
       }),

@@ -31,7 +31,8 @@ fn themes() -> Themes {
 
 fn registry(host: &LuaHost) -> Registry {
     let mut registry = Registry::default();
-    let (bindings, settings) = host.declarations();
+    let (mut bindings, settings) = host.declarations();
+    bindings.extend(thurbox::kernel::modals::bindings());
     registry.declare(bindings, settings);
     registry
 }
@@ -45,11 +46,25 @@ fn publish_hovered(
     snapshot: &Snapshot,
     hovered: Option<&thurbox::kernel::node::Identity>,
 ) {
-    publish_inner(host, snapshot, &HashMap::new(), &HashMap::new(), hovered);
+    publish_inner(
+        host,
+        snapshot,
+        &HashMap::new(),
+        &HashMap::new(),
+        hovered,
+        &registry(host),
+    );
 }
 
 fn publish_with(host: &LuaHost, snapshot: &Snapshot, attach_errors: &HashMap<String, String>) {
-    publish_inner(host, snapshot, attach_errors, &HashMap::new(), None);
+    publish_inner(
+        host,
+        snapshot,
+        attach_errors,
+        &HashMap::new(),
+        None,
+        &registry(host),
+    );
 }
 
 fn publish_meta(
@@ -58,7 +73,7 @@ fn publish_meta(
     attach_errors: &HashMap<String, String>,
     meta: &HashMap<String, AgentMeta>,
 ) {
-    publish_inner(host, snapshot, attach_errors, meta, None);
+    publish_inner(host, snapshot, attach_errors, meta, None, &registry(host));
 }
 
 fn publish_inner(
@@ -67,9 +82,9 @@ fn publish_inner(
     attach_errors: &HashMap<String, String>,
     meta: &HashMap<String, AgentMeta>,
     hovered: Option<&thurbox::kernel::node::Identity>,
+    registry: &Registry,
 ) {
     let themes = themes();
-    let registry = registry(host);
     let diffs = thurbox::kernel::diff::DiffStore::new();
     let repos = thurbox::kernel::repos::RepoStore::new();
     host.publish(&Published {
@@ -79,7 +94,7 @@ fn publish_inner(
         starts: &Default::default(),
         inflight: &[],
         themes: &themes,
-        registry: &registry,
+        registry,
         diffs: &diffs,
         links: &Default::default(),
         search: None,
@@ -769,22 +784,63 @@ fn a_list_without_the_style_props_paints_no_band() {
 }
 
 #[test]
-fn the_agent_pane_with_nothing_selected() {
+fn the_agent_pane_with_nothing_selected_welcomes_with_the_keys_that_matter() {
     let host = host();
     publish(&host, &snapshot(Vec::new()));
     assert_frame(
-        &text(&paint(&host, "agent", 50, 8, true)),
+        &text(&paint(&host, "agent", 50, 12, true)),
         &[
             "┏ ▸ No Session ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓",
-            "┃       ┌───────────────────────────────┐        ┃",
-            "┃       │No active sessions             │        ┃",
-            "┃       │                               │        ┃",
-            "┃       │  F1      Help                 │        ┃",
-            "┃       └───────────────────────────────┘        ┃",
+            "┃                                                ┃",
+            "┃    ┌──────────────────────────────────────┐    ┃",
+            "┃    │  Welcome to thurbox                  │    ┃",
+            "┃    │                                      │    ┃",
+            "┃    │  ^N    Start a coding agent session  │    ┃",
+            "┃    │  ^P    Run any command               │    ┃",
+            "┃    │  F1    See every key                 │    ┃",
+            "┃    │                                      │    ┃",
+            "┃    └──────────────────────────────────────┘    ┃",
             "┃                                                ┃",
             "┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛",
         ],
     );
+}
+
+#[test]
+fn the_welcome_card_shows_a_rebound_chord() {
+    let host = host();
+    let mut bindings = registry(&host).bindings().to_vec();
+    for binding in &mut bindings {
+        if binding.action == "new_session.open" {
+            binding.chord = "alt+n".into();
+            binding.default_chord = "alt+n".into();
+        }
+    }
+    let mut rebound = Registry::default();
+    rebound.declare(bindings, Vec::new());
+    publish_inner(
+        &host,
+        &snapshot(Vec::new()),
+        &HashMap::new(),
+        &HashMap::new(),
+        None,
+        &rebound,
+    );
+    let screen = text(&paint(&host, "agent", 50, 12, true)).join("\n");
+    assert!(
+        screen.contains("⌥N    Start a coding agent session"),
+        "{screen}"
+    );
+    assert!(!screen.contains("^N"), "{screen}");
+}
+
+#[test]
+fn a_pane_too_small_for_the_welcome_card_still_names_the_first_key() {
+    let host = host();
+    publish(&host, &snapshot(Vec::new()));
+    let screen = text(&paint(&host, "agent", 30, 8, true)).join("\n");
+    assert!(screen.contains("Welcome to thurbox"), "{screen}");
+    assert!(screen.contains("^N new session"), "{screen}");
 }
 
 #[test]
