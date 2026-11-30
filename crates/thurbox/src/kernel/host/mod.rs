@@ -1162,7 +1162,10 @@ impl LuaHost {
 
     pub fn drain_run_requests(&self) -> Vec<(String, super::runs::Request)> {
         let mut asked = std::mem::take(&mut *self.runs.borrow_mut());
-        asked.retain(|(owner, _)| self.mods.iter().any(|loaded| loaded.path == *owner));
+        asked.retain(|(owner, request)| match request {
+            super::runs::Request::Ask(_) => self.may_path(owner, Capability::Run),
+            super::runs::Request::Forget(_) => self.mods.iter().any(|loaded| loaded.path == *owner),
+        });
         if self.perf_timing.get() {
             let mut table = self.mod_perf.borrow_mut();
             for (path, request) in &asked {

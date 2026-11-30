@@ -208,7 +208,7 @@ fn reason(row: &Row, culprit: Option<&Row>) -> (String, Option<String>) {
 }
 
 fn holds(row: &Row) -> Option<String> {
-    if row.capabilities.is_empty() {
+    if row.capabilities.is_empty() || row.state == FileState::Disabled {
         return None;
     }
     let holds: Vec<&str> = row
@@ -1278,6 +1278,14 @@ mod tests {
             FileState::Visible,
         )];
         let text = screen(&mut InterfaceTab::default(), &quiet);
+        assert!(!text.contains("holds:"), "{text}");
+    }
+
+    #[test]
+    fn a_mod_turned_off_holds_nothing_whatever_it_declares() {
+        let mut off = installed_top();
+        off.state = FileState::Disabled;
+        let text = screen(&mut InterfaceTab::default(), std::slice::from_ref(&off));
         assert!(!text.contains("holds:"), "{text}");
     }
 

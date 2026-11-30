@@ -121,6 +121,31 @@ fn a_mod_turned_off_holds_nothing_even_before_the_reload_drops_it() {
 }
 
 #[test]
+fn a_run_function_a_mod_kept_stops_working_once_it_is_turned_off() {
+    let keeper = r#"local kept
+return {
+  name = "keeper",
+  slot = "sessions",
+  capabilities = { "run" },
+  render = function()
+    kept = kept or run
+    kept("k", "echo hi", { session = "s1" })
+    return { type = "text", text = "" }
+  end,
+}"#;
+    let (_home, ui) = interface(&[("91_keeper.lua", keeper)]);
+    let host = LuaHost::new(&ui);
+    render(&host, "keeper");
+    assert_eq!(host.drain_runs().len(), 1, "it runs while it is on");
+    host.set_disabled(vec!["mods/91_keeper.lua".to_string()]);
+    render(&host, "keeper");
+    assert!(
+        host.drain_runs().is_empty(),
+        "a kept run function must not start a program for a mod turned off"
+    );
+}
+
+#[test]
 fn a_mod_that_declares_run_holds_it_as_soon_as_it_loads() {
     let (_home, ui) = interface(&[("91_asks.lua", &asker("asks", "k", true))]);
     let host = LuaHost::new(&ui);
@@ -634,7 +659,8 @@ fn deliver_package(ui: &std::path::Path, file: &str, version: &str, contents: &s
     )
     .expect("deliver");
     packages::write_lock(ui, &lock).expect("write lock");
-    lock.covering(file).expect("covered").pin_key()
+    let entry = lock.covering(file).expect("covered");
+    format!("{}@{}", entry.src, entry.version)
 }
 
 #[test]

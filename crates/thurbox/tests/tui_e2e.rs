@@ -2909,7 +2909,8 @@ fn install_at(ui: &Path, file: &str, version: &str, contents: &str) -> String {
     )
     .expect("deliver");
     packages::write_lock(ui, &lock).expect("write lock");
-    lock.covering(file).expect("covered").pin_key()
+    let entry = lock.covering(file).expect("covered");
+    format!("{}@{}", entry.src, entry.version)
 }
 
 fn both_spellings(path: &Path) -> [String; 2] {

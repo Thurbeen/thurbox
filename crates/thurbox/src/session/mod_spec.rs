@@ -332,10 +332,6 @@ impl LockEntry {
     pub fn digest(&self, file: &str) -> Option<&str> {
         self.files.get(file).map(String::as_str)
     }
-
-    pub fn pin_key(&self) -> String {
-        format!("{}@{}", self.src, self.version)
-    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -753,7 +749,6 @@ file = "mods/80_notes.lua"
         assert_eq!(again, lock);
         let entry = again.entry("mods/75_atlas.lua").expect("entry");
         assert_eq!(entry.digest("mods/75_atlas.lua"), Some("aaaa"));
-        assert_eq!(entry.pin_key(), "atlas@v0.3.1");
         assert_eq!(
             again.covering("lib/atlas/util.lua").map(|e| e.src.as_str()),
             Some("atlas")
