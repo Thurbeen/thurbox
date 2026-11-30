@@ -13,7 +13,8 @@ pub const SEED_THEMES_TOML: &str = r##"# Thurbox custom themes  —  ~/.config/t
 # "lightcyan"), indexed ("14"), or "reset" (terminal default — useful for
 # app_bg).
 #
-# Dark bases: default, catppuccin-mocha, tokyo-night, gruvbox-dark, doom,
+# default follows the terminal's own colours.
+# Dark bases: catppuccin-mocha, tokyo-night, gruvbox-dark, doom,
 # nord, dracula, one-dark, rose-pine-moon, everforest, kanagawa,
 # solarized-dark, monokai, ayu-dark, ayu-mirage, material, rose-pine,
 # oxocarbon, github-dark, nightfox, sonokai, melange, zenburn, iceberg,

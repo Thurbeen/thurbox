@@ -485,7 +485,11 @@ fn render_preview(frame: &mut Frame, area: Rect, palette: &ThemePalette, chrome:
         ]),
         Line::from(vec![
             label("  Modal bg    "),
-            chip("█████", palette.modal_bg, Some(palette.text_primary)),
+            if palette.modal_bg == Color::Reset {
+                Span::styled("terminal", Style::default().fg(palette.text_muted))
+            } else {
+                chip("█████", palette.modal_bg, Some(palette.text_primary))
+            },
         ]),
     ];
     frame.render_widget(Paragraph::new(swatch), area);

@@ -1,6 +1,6 @@
 use ratatui::buffer::{Buffer, CellDiffOption};
 use ratatui::layout::{Alignment, Position, Rect};
-use ratatui::style::{Modifier, Style};
+use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::Line;
 use ratatui::widgets::{Block, BorderType, Borders as RatBorders, Clear, Paragraph, Wrap};
 use ratatui::Frame;
@@ -133,7 +133,10 @@ pub fn render_recording(
             style,
             ..
         } => {
-            let text: Vec<Line> = lines.iter().map(|runs| to_line(runs)).collect();
+            let text: Vec<Line> = lines
+                .iter()
+                .map(|runs| terminal_foreground_takes_the_node_colour(to_line(runs), style))
+                .collect();
             // ratatui fills the rect with the paragraph style and each run patches over it.
             let paragraph = Paragraph::new(text).style(*style).scroll((*scroll, 0));
             let paragraph = match align {
@@ -601,6 +604,18 @@ fn pad(area: Rect, padding: u16) -> Rect {
         width: area.width.saturating_sub(horizontal),
         height: area.height.saturating_sub(horizontal),
     }
+}
+
+fn terminal_foreground_takes_the_node_colour<'a>(mut line: Line<'a>, node: &Style) -> Line<'a> {
+    let Some(colour) = node.fg else {
+        return line;
+    };
+    for span in &mut line.spans {
+        if span.style.fg == Some(Color::Reset) {
+            span.style.fg = Some(colour);
+        }
+    }
+    line
 }
 
 #[cfg(test)]

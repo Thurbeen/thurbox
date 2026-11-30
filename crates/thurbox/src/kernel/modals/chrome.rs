@@ -198,11 +198,15 @@ pub fn paint_row_hover(frame: &mut Frame, hits: &Hits, chrome: Chrome<'_>) {
         return;
     };
     let background = chrome.row_hovered_bg();
+    let text = chrome.palette.selection_fg;
     let buffer = frame.buffer_mut();
     for y in rect.y..rect.y.saturating_add(rect.height) {
         for x in rect.x..rect.x.saturating_add(rect.width) {
             if let Some(cell) = buffer.cell_mut(Position::new(x, y)) {
                 cell.set_bg(background);
+                if cell.fg == Color::Reset {
+                    cell.set_fg(text);
+                }
             }
         }
     }

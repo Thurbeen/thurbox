@@ -543,7 +543,10 @@ That is what a selection bar or a hover band is. The style reaches the right
 edge of the rect whatever the spans say, so nothing has to append a spacer span
 sized by hand — and a span that names a colour keeps it, because the node style
 only supplies what a span left unsaid. A search highlight therefore stays
-visible on the selected row with the bar painting through it.
+visible on the selected row with the bar painting through it. A span whose
+`fg` is `"reset"` (the terminal's own foreground, which Default's text roles
+are) counts as unsaid when the node style sets an `fg`: on a band it takes the
+band's text colour, so it does not draw dark on the band in a light terminal.
 
 `input` carries one thing the other three do not: a claim on the **caret**. A
 screen can hold several fields and the terminal has one cursor, so the field

@@ -1339,6 +1339,26 @@ fn the_row_under_the_pointer_takes_a_band() {
 }
 
 #[test]
+fn a_hovered_row_draws_its_text_in_the_selection_colour() {
+    let host = host();
+    let registry = registry(&host);
+    let themes = Themes::load(None);
+    let palette = themes.active().palette.clone();
+    let mut modals = Modals::default();
+    modals.toggle(ModalKind::Theme);
+
+    let resting = modal_buffer(&mut modals, &registry, &themes, 100, 60);
+    let (x, y) = locate(&resting, 100, 60, "Gruvbox Dark");
+    assert!(modals.on_hover(x, y));
+    let hovered = modal_buffer(&mut modals, &registry, &themes, 100, 60);
+    assert_eq!(
+        hovered[(x, y)].fg,
+        palette.selection_fg,
+        "the terminal's own foreground is unreadable on the selection band in a light terminal"
+    );
+}
+
+#[test]
 fn a_pointer_crossing_one_target_costs_a_single_repaint() {
     // A terminal's motion reporting sends one event per cell the pointer crosses.
     let host = host();

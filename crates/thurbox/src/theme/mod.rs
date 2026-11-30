@@ -605,6 +605,14 @@ impl CustomThemeDef {
         for (field, value, slot) in fields {
             apply_color(&mut warnings, &self.name, field, value, slot);
         }
+        if palette.app_bg != Color::Reset {
+            if self.text_primary.is_none() && palette.text_primary == Color::Reset {
+                palette.text_primary = Color::White;
+            }
+            if self.text_secondary.is_none() && palette.text_secondary == Color::Reset {
+                palette.text_secondary = Color::Gray;
+            }
+        }
 
         let entry = ThemeEntry {
             name: self.name.clone(),
@@ -875,6 +883,19 @@ mod tests {
             blend_rgb(Color::Green, Color::Rgb(0, 0, 0), 0.5),
             Color::Green
         );
+    }
+
+    #[test]
+    fn a_custom_theme_on_default_with_its_own_background_draws_concrete_text() {
+        let def = CustomThemeDef {
+            name: "x".into(),
+            base: Some("default".into()),
+            app_bg: Some("#1e1e1e".into()),
+            ..Default::default()
+        };
+        let (entry, _) = def.resolve();
+        assert_eq!(entry.palette.text_primary, Color::White);
+        assert_eq!(entry.palette.text_secondary, Color::Gray);
     }
 
     #[test]
