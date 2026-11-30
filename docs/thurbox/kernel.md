@@ -176,8 +176,9 @@ finds only its own mod's values.
 `run` and `files` are installed **per call**: `LuaHost::enter` puts the
 mod's own `run` and `files` into its environment, or takes them out. A mod
 that does not declare one does not get a function that refuses; it gets nothing,
-which is the same world every other mod has always had. Turning a mod off is
-therefore immediate. `layout.lua` runs in an environment of its own that never
+which is the same world every other mod has always had. A mod turned off holds
+nothing from the next call, even before the reload drops it: `LuaHost::may`
+refuses a path in the disabled set. `layout.lua` runs in an environment of its own that never
 holds either.
 
 A capability once sat in the shared globals as `__run_impl`, and a leading `__`

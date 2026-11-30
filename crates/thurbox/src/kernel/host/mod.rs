@@ -1056,6 +1056,7 @@ impl LuaHost {
 
     pub fn may(&self, loaded: &Mod, capability: Capability) -> bool {
         loaded.capabilities.contains(&capability)
+            && !self.disabled.borrow().iter().any(|off| off == &loaded.path)
     }
 
     pub fn may_path(&self, path: &str, capability: Capability) -> bool {

@@ -107,6 +107,20 @@ fn an_undeclared_mod_has_no_run_at_all() {
 }
 
 #[test]
+fn a_mod_turned_off_holds_nothing_even_before_the_reload_drops_it() {
+    let (_home, ui) = interface(&[("91_asks.lua", &asker("asks", "k", true))]);
+    let host = LuaHost::new(&ui);
+    host.set_disabled(vec!["mods/91_asks.lua".to_string()]);
+    let loaded = &host.mods[host.index_of("asks").expect("still loaded")];
+    assert!(!host.may(loaded, Capability::Run));
+    render(&host, "asks");
+    assert!(
+        host.drain_runs().is_empty(),
+        "a turned-off mod must not run a program while the reload is pending or failed"
+    );
+}
+
+#[test]
 fn a_mod_that_declares_run_holds_it_as_soon_as_it_loads() {
     let (_home, ui) = interface(&[("91_asks.lua", &asker("asks", "k", true))]);
     let host = LuaHost::new(&ui);
