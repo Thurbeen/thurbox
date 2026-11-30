@@ -2452,6 +2452,15 @@ fn service_failure(refusal: service::Refusal) -> Failure {
             why,
             Some("fleet service status and the service's log say why".to_string()),
         ),
+        Refusal::Held(why) => (
+            exit::CONFLICT,
+            why,
+            Some(
+                "one manager serves a store at a time: stop and disable the other unit, \
+                 and move its drop-ins to this unit's .d directory"
+                    .to_string(),
+            ),
+        ),
         Refusal::StillRunning(why) => (
             exit::TIMEOUT,
             why,

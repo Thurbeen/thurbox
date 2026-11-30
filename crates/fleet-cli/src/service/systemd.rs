@@ -36,6 +36,25 @@ pub fn unit_store(path: &Path) -> Option<String> {
         .map(str::to_string)
 }
 
+pub fn outside(pid: u32, unit: &str) -> Option<String> {
+    outside_of(
+        &std::fs::read_to_string(format!("/proc/{pid}/cgroup")).ok()?,
+        unit,
+    )
+}
+
+fn outside_of(cgroup: &str, unit: &str) -> Option<String> {
+    let path = cgroup.lines().find_map(|line| {
+        let (_, rest) = line.split_once(':')?;
+        let (controllers, path) = rest.split_once(':')?;
+        matches!(controllers, "" | "name=systemd").then_some(path)
+    })?;
+    let mut groups = path.split('/').rev();
+    let in_unit = groups.next() == Some(unit)
+        && groups.any(|g| g.starts_with("user@") && g.ends_with(".service"));
+    (!in_unit).then(|| path.to_string())
+}
+
 pub fn invocation(path: &Path) -> Option<Invocation> {
     if path
         .file_name()
@@ -288,6 +307,25 @@ mod tests {
         assert!(unit.contains("Environment=\"FLEET_CONFIG=/c/%%h.toml\"\n"));
         assert!(unit.contains("Environment=\"PATH=/opt/a \\\"b\\\" 100%%/$x:/usr/bin\"\n"));
         assert!(unit.contains("TimeoutStopSec=31s\n"));
+    }
+
+    #[test]
+    fn only_the_user_manager_s_unit_of_that_name_counts_as_the_unit() {
+        let user = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/fleet.service\n";
+        assert_eq!(outside_of(user, "fleet.service"), None);
+        assert_eq!(
+            outside_of(user, "fleet-up.service").as_deref(),
+            Some("/user.slice/user-1000.slice/user@1000.service/app.slice/fleet.service")
+        );
+        let system = "0::/system.slice/fleet.service\n";
+        assert_eq!(
+            outside_of(system, "fleet.service").as_deref(),
+            Some("/system.slice/fleet.service")
+        );
+        let hybrid = "12:cpu:/x\n1:name=systemd:/user.slice/user@1000.service/fleet.service\n";
+        assert_eq!(outside_of(hybrid, "fleet.service"), None);
+        assert_eq!(outside_of("0::/\n", "fleet.service").as_deref(), Some("/"));
+        assert_eq!(outside_of("3:memory:/x\n", "fleet.service"), None);
     }
 
     #[test]

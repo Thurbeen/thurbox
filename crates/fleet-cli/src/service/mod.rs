@@ -56,6 +56,7 @@ pub enum Refusal {
     Supervisor(String),
     StillRunning(String),
     Stopped(String),
+    Held(String),
     Io(String),
 }
 
@@ -199,12 +200,26 @@ fn search_path(install: &Install, separator: &str) -> Result<String, Refusal> {
     printable(Path::new(&path_env), "PATH")
 }
 
+fn held_outside(data_dir: &Path, unit: &str) -> Option<String> {
+    let record = FileStore::peek_manager(data_dir).ok()??;
+    if record.state == ManagerState::Stopped || !FileStore::manager_lock_held(data_dir).ok()? {
+        return None;
+    }
+    let group = host::outside(record.pid, unit)?;
+    Some(format!("the manager (pid {}) in {group}", record.pid))
+}
+
 pub fn install(install: &Install) -> Result<Unit, Refusal> {
     let name = host::unit_name(install.name)?;
     if let Some(other) = store_unit(install.data_dir).map_err(Refusal::Io)?
         && other.name != name
     {
         return Err(Refusal::Taken(other));
+    }
+    if let Some(holder) = held_outside(install.data_dir, &name) {
+        return Err(Refusal::Held(format!(
+            "{holder} already serves this store; {name} would wait behind it"
+        )));
     }
     let dir = host::unit_dir().ok_or_else(|| Refusal::Io("no home directory".into()))?;
     let bytes = host::render(install, &name)?;
@@ -270,6 +285,11 @@ pub fn restart_expecting(
     host::try_restart(unit)?;
     let mut seen = "no manager record".to_string();
     loop {
+        if let Some(holder) = held_outside(data_dir, name) {
+            return Err(Refusal::Held(format!(
+                "{holder} holds the store, so {name} cannot serve {version}"
+            )));
+        }
         if let Ok(Some(record)) = FileStore::peek_manager(data_dir) {
             if record.started_at >= since
                 && record.state == ManagerState::Serving
