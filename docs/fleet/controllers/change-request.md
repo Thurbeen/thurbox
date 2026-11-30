@@ -160,9 +160,12 @@ Task declares it. Only a ChangeRequest that a Task declared at some time
 ChangeRequest a person applied to watch a change stays until that person
 deletes it. `settledTtlMs: 0` keeps every ChangeRequest it applies to.
 
-A settled ChangeRequest is due when `notBefore` has passed and no Task
-follows it, or when a Task follows it and `everFollowed` is not yet set. A
-retained ChangeRequest has no `notBefore`, so the sweep skips it. The
+A ChangeRequest that a Task follows while `everFollowed` is not yet set is
+due in every phase. That pass records the follower and asks the forge
+nothing unless a poll is due too, so a `retryAfter` wait still holds. A
+settled ChangeRequest is otherwise due when `notBefore` has passed and no
+Task follows it. A retained ChangeRequest has no `notBefore`, so the sweep
+skips it. The
 decision reads only stored status and the Task list, so it gives the same
 answer after a restart. This is
 the pattern of a Kubernetes Job with a TTL after finishing: the object's own

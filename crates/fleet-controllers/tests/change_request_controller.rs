@@ -708,6 +708,53 @@ fn a_mirror_settled_before_everfollowed_existed_keeps_its_old_retention() {
 }
 
 #[test]
+fn a_new_follower_is_recorded_while_the_forge_poll_waits_out_retry_after() {
+    let mut obj = object(None);
+    obj.spec = json!({"url": "https://forge.test/acme/widgets/pull/7"});
+    let unfollowed = ChangeRequestInput {
+        object: &obj,
+        observations: seen(snapshot(ChangeState::Open)),
+        now: NOW,
+        defaults: ChangeRequestDefaults::default(),
+        followed: false,
+    };
+    let plan = ChangeRequestController.reconcile(&unfollowed).unwrap();
+    obj.status = plan.status.unwrap();
+    let throttled = ChangeRequestInput {
+        object: &obj,
+        observations: ChangeRequestObservations {
+            change: Some(ChangeObservation::Unknown {
+                kind: Uncertainty::Throttled,
+                why: "secondary rate limit".into(),
+                retry_after: Some(90_000),
+            }),
+            ..Default::default()
+        },
+        now: NOW + 10 * POLL,
+        defaults: ChangeRequestDefaults::default(),
+        followed: false,
+    };
+    let plan = ChangeRequestController.reconcile(&throttled).unwrap();
+    obj.status = plan.status.unwrap();
+    let waiting: ChangeRequestStatus = serde_json::from_value(obj.status.clone()).unwrap();
+    assert_eq!(waiting.ever_followed, Some(false));
+    let declared_at = NOW + 11 * POLL;
+    assert!(
+        ChangeRequestController
+            .due(&obj, true, declared_at)
+            .unwrap(),
+        "a Task declared it: the follower is recorded now"
+    );
+    assert!(
+        probes_at(&obj, Default::default(), declared_at).is_empty(),
+        "the forge still waits out retryAfter"
+    );
+    let (_, st) = run_at(&obj, ChangeRequestObservations::default(), declared_at);
+    assert_eq!(st.ever_followed, Some(true));
+    assert_eq!(st.not_before, waiting.not_before);
+}
+
+#[test]
 fn a_zero_retention_keeps_a_settled_mirror_forever() {
     let mut obj = object(None);
     obj.spec = json!({"url": "https://forge.test/acme/widgets/pull/7", "settledTtlMs": 0});

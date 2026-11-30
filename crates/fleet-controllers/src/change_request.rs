@@ -46,7 +46,7 @@ impl ChangeRequestController {
         let (_, st) = decode(input.object)?;
         if input.object.is_deleting()
             || st.phase == Phase::Settled
-            || !self.due(input.object, input.followed, input.now)?
+            || !self.poll_due(input.object, input.followed, input.now)?
         {
             return Ok(Vec::new());
         }
@@ -63,6 +63,12 @@ impl ChangeRequestController {
     }
 
     pub fn due(&self, object: &Object, followed: bool, now: Millis) -> Result<bool, StoreError> {
+        let unrecorded_follower =
+            followed && object.status.get("everFollowed").and_then(Value::as_bool) != Some(true);
+        Ok(unrecorded_follower || self.poll_due(object, followed, now)?)
+    }
+
+    fn poll_due(&self, object: &Object, followed: bool, now: Millis) -> Result<bool, StoreError> {
         let status = &object.status;
         let millis = |field: &str| status.get(field).and_then(Value::as_u64);
         let invalid =
@@ -72,11 +78,7 @@ impl ChangeRequestController {
             None => Phase::default(),
         };
         if phase == Phase::Settled {
-            return Ok(if followed {
-                status.get("everFollowed").and_then(Value::as_bool) != Some(true)
-            } else {
-                millis("notBefore").is_some_and(|t| t <= now)
-            });
+            return Ok(!followed && millis("notBefore").is_some_and(|t| t <= now));
         }
         if millis("notBefore").is_none_or(|t| t <= now) {
             return Ok(true);
