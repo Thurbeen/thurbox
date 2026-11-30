@@ -500,3 +500,21 @@ fn restart_expect_fails_fast_when_a_manager_outside_the_unit_holds_the_store() {
         .code(5)
         .stderr_has(&format!("pid {}", std::process::id()));
 }
+
+#[test]
+fn restart_expect_never_credits_the_unit_with_a_manager_outside_it() {
+    let s = installed("service-expect-served-elsewhere");
+    let _held = serving_from_this_process(&s, "9.9.9");
+    let record = s.env.data.join("manager.json");
+    let text = fs::read_to_string(&record).unwrap();
+    fs::write(
+        &record,
+        text.replace("\"startedAt\":1", "\"startedAt\":99999999999999"),
+    )
+    .unwrap();
+
+    s.env
+        .fleet(&["service", "restart", "--expect", "9.9.9", "--timeout", "20"])
+        .code(5)
+        .stderr_has(&format!("pid {}", std::process::id()));
+}

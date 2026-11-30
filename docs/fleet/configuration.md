@@ -166,7 +166,9 @@ WantedBy=default.target
 - On Linux, `install` also refuses, with exit code 5, while a manager
   serves the store from another cgroup. The manager record names the
   manager's pid. The manager holds `manager.lock`. Fleet reads the
-  manager's unit from `/proc/<pid>/cgroup`. This check finds a hand-written
+  manager's cgroup from `/proc/<pid>/cgroup`. Only the unit of that name
+  under the user's systemd manager (`user@<uid>.service`) is the same unit:
+  a system unit of the same name is another unit. This check finds a hand-written
   unit that Fleet skips. Stop and disable that unit, and move its drop-ins
   to `NAME.service.d/`. Otherwise the new unit waits behind the old manager.
 - `restart --expect` stops with exit code 5 when the manager that holds

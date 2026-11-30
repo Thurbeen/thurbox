@@ -58,7 +58,7 @@ pub fn invocation(_path: &Path) -> Option<super::Invocation> {
     None
 }
 
-pub fn process_group(_pid: u32) -> Option<String> {
+pub fn outside(_pid: u32, _unit: &str) -> Option<String> {
     None
 }
 

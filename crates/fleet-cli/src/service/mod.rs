@@ -205,8 +205,8 @@ fn held_outside(data_dir: &Path, unit: &str) -> Option<String> {
     if record.state == ManagerState::Stopped || !FileStore::manager_lock_held(data_dir).ok()? {
         return None;
     }
-    let group = host::process_group(record.pid)?;
-    (group != unit).then(|| format!("the manager (pid {}) in {group}", record.pid))
+    let group = host::outside(record.pid, unit)?;
+    Some(format!("the manager (pid {}) in {group}", record.pid))
 }
 
 pub fn install(install: &Install) -> Result<Unit, Refusal> {
@@ -285,6 +285,11 @@ pub fn restart_expecting(
     host::try_restart(unit)?;
     let mut seen = "no manager record".to_string();
     loop {
+        if let Some(holder) = held_outside(data_dir, name) {
+            return Err(Refusal::Held(format!(
+                "{holder} holds the store, so {name} cannot serve {version}"
+            )));
+        }
         if let Ok(Some(record)) = FileStore::peek_manager(data_dir) {
             if record.started_at >= since
                 && record.state == ManagerState::Serving
@@ -296,11 +301,6 @@ pub fn restart_expecting(
                 "the last manager record names {} ({:?})",
                 record.version, record.state
             );
-        }
-        if let Some(holder) = held_outside(data_dir, name) {
-            return Err(Refusal::Held(format!(
-                "{holder} holds the store, so {name} cannot serve {version}"
-            )));
         }
         if let Some(why) = host::state(unit)?.failed {
             return Err(Refusal::Stopped(format!(
