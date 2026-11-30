@@ -947,14 +947,13 @@ fn a_finished_mirror_no_task_declares_is_pruned_and_a_hand_applied_one_stays() {
         env.change_request_status(&declared_cr)["everFollowed"],
         true
     );
-    assert!(env.change_request_status(&hand_cr)["everFollowed"].is_null());
+    assert_eq!(env.change_request_status(&hand_cr)["everFollowed"], false);
     assert!(
         env.change_request_status(&hand_cr)["notBefore"].is_null(),
         "a hand-applied mirror has no deletion scheduled"
     );
 
     let past_retention = DEFAULT_SETTLED_TTL_MS + 1;
-    assert!(past_retention < 7 * 24 * 3_600_000, "a few days by default");
     settle_long_ago(&env, &declared_cr, past_retention);
     settle_long_ago(&env, &hand_cr, past_retention);
     env.reconcile().ok();

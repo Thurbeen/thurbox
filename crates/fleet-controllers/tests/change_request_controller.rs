@@ -1,5 +1,6 @@
 use fleet_api::change_request::{
-    ChangeRequestDefaults, ChangeRequestStatus, DEFAULT_POLL_MS, NOTE_CAP, Phase, Sequenced,
+    ChangeRequestDefaults, ChangeRequestStatus, DEFAULT_POLL_MS, DEFAULT_SETTLED_TTL_MS, NOTE_CAP,
+    Phase, Sequenced,
 };
 use fleet_api::condition::ConditionStatus;
 use fleet_api::forge::{
@@ -666,7 +667,7 @@ fn a_settled_mirror_no_task_ever_followed_is_kept_unless_its_spec_opts_in() {
     let plan = ChangeRequestController.reconcile(&input).unwrap();
     let settled: ChangeRequestStatus = serde_json::from_value(plan.status.unwrap()).unwrap();
     assert_eq!(settled.phase, Phase::Settled);
-    assert!(!settled.ever_followed);
+    assert_eq!(settled.ever_followed, Some(false));
     assert_eq!(settled.not_before, None, "no deletion is scheduled");
     obj.status = serde_json::to_value(&settled).unwrap();
     let ages_later = NOW + 100 * TTL;
@@ -682,7 +683,7 @@ fn a_settled_mirror_no_task_ever_followed_is_kept_unless_its_spec_opts_in() {
         "a Task that declares it is recorded"
     );
     let (_, followed) = run_at(&obj, ChangeRequestObservations::default(), ages_later);
-    assert!(followed.ever_followed);
+    assert_eq!(followed.ever_followed, Some(true));
 
     let opted_in = object(Some(&settled));
     let (plan, _) = run_unfollowed(&opted_in, settled.settled_at.unwrap() + TTL);
@@ -690,11 +691,28 @@ fn a_settled_mirror_no_task_ever_followed_is_kept_unless_its_spec_opts_in() {
 }
 
 #[test]
+fn a_mirror_settled_before_everfollowed_existed_keeps_its_old_retention() {
+    let mut obj = object(None);
+    obj.spec = json!({"url": "https://forge.test/acme/widgets/pull/7"});
+    obj.status = json!({
+        "phase": "Settled",
+        "observedAt": NOW,
+        "settledAt": NOW,
+        "notBefore": NOW + DEFAULT_SETTLED_TTL_MS,
+        "revision": 2,
+    });
+    let late = NOW + DEFAULT_SETTLED_TTL_MS;
+    assert!(ChangeRequestController.due(&obj, false, late).unwrap());
+    let (plan, _) = run_unfollowed(&obj, late);
+    assert!(plan.delete, "Fleet created it under the old rule");
+}
+
+#[test]
 fn a_zero_retention_keeps_a_settled_mirror_forever() {
     let mut obj = object(None);
     obj.spec = json!({"url": "https://forge.test/acme/widgets/pull/7", "settledTtlMs": 0});
     let (_, settled) = run(&obj, seen(snapshot(ChangeState::Merged)));
-    assert!(settled.ever_followed);
+    assert_eq!(settled.ever_followed, Some(true));
     assert_eq!(settled.not_before, None);
     obj.status = serde_json::to_value(&settled).unwrap();
     let (plan, _) = run_unfollowed(&obj, NOW + 100 * TTL);

@@ -72,9 +72,8 @@ impl ChangeRequestController {
             None => Phase::default(),
         };
         if phase == Phase::Settled {
-            let ever_followed = status.get("everFollowed").and_then(Value::as_bool) == Some(true);
             return Ok(if followed {
-                !ever_followed
+                status.get("everFollowed").and_then(Value::as_bool) != Some(true)
             } else {
                 millis("notBefore").is_some_and(|t| t <= now)
             });
@@ -164,9 +163,12 @@ impl Pass<'_, '_> {
     }
 
     fn advance(&mut self) {
-        if self.input.followed {
-            self.st.ever_followed = true;
-        }
+        let observed_before_the_flag = self.st.observed_at.is_some();
+        let ever_followed = self
+            .st
+            .ever_followed
+            .get_or_insert(observed_before_the_flag);
+        *ever_followed |= self.input.followed;
         if self.st.phase == Phase::Settled {
             return self.retain();
         }
@@ -213,7 +215,7 @@ impl Pass<'_, '_> {
         let settled_at = *self.st.settled_at.get_or_insert(now);
         let Some(ttl) = self
             .spec
-            .retention(&self.input.defaults, self.st.ever_followed)
+            .retention(&self.input.defaults, self.st.ever_followed == Some(true))
         else {
             self.st.not_before = None;
             return;

@@ -179,8 +179,8 @@ pub struct ChangeRequestStatus {
     pub state: Option<Sequenced<ChangeState>>,
     #[serde(default)]
     pub ever_ready: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub ever_followed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ever_followed: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub head: Option<Head>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
