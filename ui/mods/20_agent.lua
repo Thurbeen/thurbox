@@ -292,27 +292,6 @@ local COLLAPSE_TOGGLE_MIN_WIDTH = 5
 local COLLAPSE_HINT_MIN_WIDTH = 40
 
 -- MUST KILL: rearchitect — the kernel publishing each binding's compact spelling would retire this mirror of `KeyChord::compact`
-local function compact_chord(chord)
-  local modifiers, key = "", chord
-  while true do
-    local prefix, rest = string.match(key, "^(%a+)%+(.*)$")
-    if not prefix then
-      break
-    end
-    local symbol = ({ ctrl = "^", shift = "⇧", alt = "⌥", cmd = "⌘" })[prefix]
-    if not symbol then
-      break
-    end
-    modifiers = modifiers .. symbol
-    key = rest
-  end
-  if widgets.chars(key) == 1 then
-    key = string.upper(key)
-  elseif widgets.chars(key) > 1 then
-    key = string.upper(string.sub(key, 1, 1)) .. string.sub(key, 2)
-  end
-  return modifiers .. key
-end
 
 local shortcut_cache = { src = nil, by_action = {} }
 
@@ -332,13 +311,13 @@ local function shortcut_for(action)
   for _, binding in ipairs(keys) do
     if binding.action == action and binding.key then
       if string.match(binding.key, "^f%d+$") then
-        found = compact_chord(binding.key)
+        found = ui.short_chord(binding.key)
         break
       end
       first = first or binding.key
     end
   end
-  found = found or (first and compact_chord(first))
+  found = found or (first and ui.short_chord(first))
   shortcut_cache.by_action[action] = found or false
   return found
 end
@@ -486,11 +465,17 @@ local function border_frame(title, level, border, strip, bar)
   }
 end
 
-local HINT_W, HINT_H = 33, 5
+local START_ACTIONS = {
+  { action = "new_session.open", label = "Start a coding agent session" },
+  { action = "palette.open", label = "Run any command" },
+  { action = "help.open", label = "See every key" },
+}
 
-local function hint_box_lines()
+local CARD_W = 44
+
+local function welcome_card_lines()
   local border = { fg = theme.border }
-  local inner = HINT_W - 2
+  local inner = CARD_W - 2
 
   local function row(runs)
     local width = 0
@@ -507,20 +492,31 @@ local function hint_box_lines()
   end
 
   local rule = string.rep(chrome.SQUARE.h, inner)
-  return {
+  local lines = {
     { { text = chrome.SQUARE.tl .. rule .. chrome.SQUARE.tr, style = border } },
-    row({ { text = "No active sessions", style = { fg = theme.secondary } } }),
+    row({ { text = "  Welcome to thurbox", style = { fg = theme.accent, bold = true } } }),
     row({}),
-    row({
-      { text = "  F1    ", style = { fg = theme.hint } },
-      { text = "  Help", style = { fg = theme.muted } },
-    }),
-    { { text = chrome.SQUARE.bl .. rule .. chrome.SQUARE.br, style = border } },
   }
+  for _, entry in ipairs(START_ACTIONS) do
+    local chord = shortcut_for(entry.action)
+    if chord then
+      lines[#lines + 1] = row({
+        {
+          text = "  " .. chord .. string.rep(" ", math.max(1, 6 - widgets.len(chord))),
+          style = { fg = theme.hint, bold = true },
+        },
+        { text = entry.label, style = { fg = theme.text } },
+      })
+    end
+  end
+  lines[#lines + 1] = row({})
+  lines[#lines + 1] = { { text = chrome.SQUARE.bl .. rule .. chrome.SQUARE.br, style = border } }
+  return lines
 end
 
 local function empty_body(inner_w, inner_h)
-  if inner_w < HINT_W or inner_h < HINT_H then
+  local card = welcome_card_lines()
+  if inner_w < CARD_W or inner_h < #card then
     return { type = "text", fill = 1, text = "" }
   end
   return {
@@ -528,14 +524,14 @@ local function empty_body(inner_w, inner_h)
     axis = "vertical",
     fill = 1,
     children = {
-      { type = "text", len = math.floor((inner_h - HINT_H) / 2), text = "" },
+      { type = "text", len = math.floor((inner_h - #card) / 2), text = "" },
       {
         type = "box",
         axis = "horizontal",
-        len = HINT_H,
+        len = #card,
         children = {
-          { type = "text", len = math.floor((inner_w - HINT_W) / 2), text = "" },
-          { type = "text", len = HINT_W, text = hint_box_lines() },
+          { type = "text", len = math.floor((inner_w - CARD_W) / 2), text = "" },
+          { type = "text", len = CARD_W, text = card },
           { type = "text", fill = 1, text = "" },
         },
       },

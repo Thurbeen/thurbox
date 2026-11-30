@@ -31,7 +31,8 @@ fn themes() -> Themes {
 
 fn registry(host: &LuaHost) -> Registry {
     let mut registry = Registry::default();
-    let (bindings, settings) = host.declarations();
+    let (mut bindings, settings) = host.declarations();
+    bindings.extend(thurbox::kernel::modals::bindings());
     registry.declare(bindings, settings);
     registry
 }
@@ -769,18 +770,22 @@ fn a_list_without_the_style_props_paints_no_band() {
 }
 
 #[test]
-fn the_agent_pane_with_nothing_selected() {
+fn the_agent_pane_with_nothing_selected_welcomes_with_the_keys_that_matter() {
     let host = host();
     publish(&host, &snapshot(Vec::new()));
     assert_frame(
-        &text(&paint(&host, "agent", 50, 8, true)),
+        &text(&paint(&host, "agent", 50, 12, true)),
         &[
             "┏ ▸ No Session ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓",
-            "┃       ┌───────────────────────────────┐        ┃",
-            "┃       │No active sessions             │        ┃",
-            "┃       │                               │        ┃",
-            "┃       │  F1      Help                 │        ┃",
-            "┃       └───────────────────────────────┘        ┃",
+            "┃                                                ┃",
+            "┃  ┌──────────────────────────────────────────┐  ┃",
+            "┃  │  Welcome to thurbox                      │  ┃",
+            "┃  │                                          │  ┃",
+            "┃  │  ^N    Start a coding agent session      │  ┃",
+            "┃  │  ^P    Run any command                   │  ┃",
+            "┃  │  F1    See every key                     │  ┃",
+            "┃  │                                          │  ┃",
+            "┃  └──────────────────────────────────────────┘  ┃",
             "┃                                                ┃",
             "┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛",
         ],

@@ -73,7 +73,7 @@ pub fn bindings() -> Vec<Binding> {
 pub fn pills() -> Vec<Pill> {
     [
         (ModalKind::Help, "Help", 90),
-        (ModalKind::Theme, "Theme", 70),
+        (ModalKind::Palette, "Commands", 70),
         (ModalKind::Settings, "Settings", 60),
     ]
     .into_iter()

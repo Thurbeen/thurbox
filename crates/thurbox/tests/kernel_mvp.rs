@@ -555,11 +555,11 @@ fn the_agent_pane_places_a_surface_it_does_not_paint() {
 }
 
 #[test]
-fn the_agent_pane_says_so_when_nothing_is_selected() {
+fn the_agent_pane_welcomes_when_nothing_is_selected() {
     let host = host();
     publish(&host, &snapshot(Vec::new()));
     let screen = paint(&host, index_of(&host, "agent"), 50, 8).join("\n");
-    assert!(screen.contains("No active sessions"), "{screen}");
+    assert!(screen.contains("Welcome to thurbox"), "{screen}");
     assert!(
         !screen.contains("Ctrl+N"),
         "the empty state hard-codes the new-session chord:\n{screen}"

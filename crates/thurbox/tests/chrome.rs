@@ -327,14 +327,19 @@ fn the_action_band_carries_the_focus_the_counts_and_the_entries() {
     registry.declare_all(bindings, settings, pills);
 
     let state = band_state(&registry, &themes, None);
-    let row = band_row(thurbox::kernel::bands::Band::Action, &state, 110);
+    let row = band_row(thurbox::kernel::bands::Band::Action, &state, 130);
 
     assert!(row.contains(" Agent "), "the focus badge: {row}");
     assert!(row.contains("3 session(s)"), "v1's count spelling: {row}");
     assert!(row.contains("^H/^L Focus"), "the focus hint: {row}");
     assert!(row.contains("^O Open"), "the open hint: {row}");
+    assert!(row.contains("New · ^N"), "{row}");
     assert!(row.contains("Help · F1"), "{row}");
-    assert!(row.contains("Theme · F4"), "{row}");
+    assert!(row.contains("Commands · ^P"), "{row}");
+    assert!(
+        !row.contains("Theme"),
+        "the theme picker is a one-time choice, reached by F4 or the palette: {row}"
+    );
     assert!(row.contains("Settings · F6"), "{row}");
     assert!(row.contains("Quit · ^Q"), "{row}");
     assert!(
