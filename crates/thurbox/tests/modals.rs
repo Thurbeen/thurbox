@@ -1339,6 +1339,26 @@ fn the_row_under_the_pointer_takes_a_band() {
 }
 
 #[test]
+fn a_hovered_row_draws_its_text_in_the_selection_colour() {
+    let host = host();
+    let registry = registry(&host);
+    let themes = Themes::load(None);
+    let palette = themes.active().palette.clone();
+    let mut modals = Modals::default();
+    modals.toggle(ModalKind::Theme);
+
+    let resting = modal_buffer(&mut modals, &registry, &themes, 100, 60);
+    let (x, y) = locate(&resting, 100, 60, "Gruvbox Dark");
+    assert!(modals.on_hover(x, y));
+    let hovered = modal_buffer(&mut modals, &registry, &themes, 100, 60);
+    assert_eq!(
+        hovered[(x, y)].fg,
+        palette.selection_fg,
+        "the terminal's own foreground is unreadable on the selection band in a light terminal"
+    );
+}
+
+#[test]
 fn a_pointer_crossing_one_target_costs_a_single_repaint() {
     // A terminal's motion reporting sends one event per cell the pointer crosses.
     let host = host();
@@ -1560,4 +1580,46 @@ fn a_setting_with_choices_steps_through_them_and_is_never_typed_into() {
         screen.contains("parakeet · whisper · other"),
         "the allowed values are listed for the selected row:\n{screen}"
     );
+}
+
+#[test]
+fn the_default_theme_draws_a_modal_in_the_terminals_own_colours() {
+    use ratatui::style::Color;
+
+    let themes = Themes::load(None);
+    let host = host();
+    let registry = registry(&host);
+    let mut modals = Modals::default();
+    modals.toggle(ModalKind::Help);
+
+    let mut terminal = Terminal::new(TestBackend::new(90, 24)).expect("terminal");
+    terminal
+        .draw(|frame| {
+            modals.render(
+                frame,
+                frame.area(),
+                &registry,
+                &themes,
+                &Default::default(),
+                Files {
+                    rows: &[],
+                    dir: "ui",
+                },
+            )
+        })
+        .expect("draw");
+
+    let light_text = [Color::White, Color::Gray];
+    let dark_fills = [Color::Indexed(235), Color::Indexed(236)];
+    let buffer = terminal.backend().buffer().clone();
+    for cell in buffer.content() {
+        let light_text_on_terminal_background =
+            cell.bg == Color::Reset && light_text.contains(&cell.fg);
+        assert!(
+            !light_text_on_terminal_background && !dark_fills.contains(&cell.bg),
+            "{:?} on {:?} is unreadable on a light terminal",
+            cell.fg,
+            cell.bg
+        );
+    }
 }

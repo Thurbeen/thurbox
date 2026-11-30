@@ -22,7 +22,7 @@ function hover.style(role, lit, base)
 end
 
 function hover.row_style()
-  return { bg = theme.role("selection_bg") }
+  return { fg = theme.role("selection_fg"), bg = theme.role("selection_bg") }
 end
 
 function hover.button_style()

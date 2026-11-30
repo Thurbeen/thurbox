@@ -188,7 +188,7 @@ means the lit thing is the thing a press lands on.
 | | lights |
 |---|---|
 | `hover.id(id)` / `hover.role(role)` / `hover.style(role, lit, base)` | the questions: is the pointer on this? |
-| `hover.row_style()` | a list row: a `selection_bg` band, background only, so a status dot or a match highlight keeps its colour. Skip it on the selected row, which wears the stronger bar |
+| `hover.row_style()` | a list row: a `selection_bg` band with `selection_fg` for text that sets no colour of its own, so a status dot or a match highlight keeps its colour. Skip it on the selected row, which wears the stronger bar |
 | `hover.button_style()` | a pill or chip: `inverted_fg` on `accent_bright`, the pair the kernel's own buttons use |
 | `hover.border(focused, id)` | a field's border: `border_focused` when focused, `text_primary` when hovered, else `border_unfocused` |
 

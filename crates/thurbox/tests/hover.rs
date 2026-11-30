@@ -314,14 +314,22 @@ fn a_hovered_row_is_banded_and_keeps_its_own_colours() {
         .filter(|((_, _, a), (_, _, b))| a != b)
         .count();
     assert!(bg_changed > 0, "hovering a row should band it");
-    let fg_changed = resting
+    let selection_fg = Themes::load(None).active().palette.selection_fg;
+    let fg_changes: Vec<(Color, Color)> = resting
         .iter()
         .zip(&lit)
         .filter(|((_, a, _), (_, b, _))| a != b)
-        .count();
-    assert_eq!(
-        fg_changed, 0,
-        "a row band must not repaint any foreground — that is the button rule"
+        .map(|((_, a, _), (_, b, _))| (*a, *b))
+        .collect();
+    assert!(
+        fg_changes
+            .iter()
+            .all(|change| *change == (Color::Reset, selection_fg)),
+        "a row band repaints no colour of its own, only the terminal's foreground: {fg_changes:?}"
+    );
+    assert!(
+        !fg_changes.is_empty(),
+        "text in the terminal's foreground must take the band's colour, or a light terminal draws it dark on the band"
     );
 }
 

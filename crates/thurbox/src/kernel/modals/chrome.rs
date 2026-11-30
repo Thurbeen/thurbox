@@ -1,6 +1,6 @@
 use crossterm::event::{KeyCode, KeyModifiers};
 use ratatui::layout::{Constraint, Direction, Layout, Position, Rect};
-use ratatui::style::{Modifier, Style};
+use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{
     Block, BorderType, Borders, Clear, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState,
@@ -198,11 +198,15 @@ pub fn paint_row_hover(frame: &mut Frame, hits: &Hits, chrome: Chrome<'_>) {
         return;
     };
     let background = chrome.row_hovered_bg();
+    let text = chrome.palette.selection_fg;
     let buffer = frame.buffer_mut();
     for y in rect.y..rect.y.saturating_add(rect.height) {
         for x in rect.x..rect.x.saturating_add(rect.width) {
             if let Some(cell) = buffer.cell_mut(Position::new(x, y)) {
                 cell.set_bg(background);
+                if cell.fg == Color::Reset {
+                    cell.set_fg(text);
+                }
             }
         }
     }
@@ -265,11 +269,18 @@ pub fn centered_fixed_rect(width: u16, height: u16, area: Rect) -> Rect {
         .split(column[1])[1]
 }
 
-pub fn modal_frame(frame: &mut Frame, area: Rect, title: &str, chrome: Chrome<'_>) -> Rect {
+fn dim_beneath(frame: &mut Frame, chrome: Chrome<'_>) {
+    if chrome.palette.modal_dim_bg == Color::Reset {
+        return;
+    }
     frame.render_widget(
         Block::default().style(Style::default().bg(chrome.palette.modal_dim_bg)),
         chrome.dim.unwrap_or_else(|| frame.area()),
     );
+}
+
+pub fn modal_frame(frame: &mut Frame, area: Rect, title: &str, chrome: Chrome<'_>) -> Rect {
+    dim_beneath(frame, chrome);
     frame.render_widget(Clear, area);
     let block = Block::default()
         .title(Line::from(Span::styled(
@@ -291,10 +302,7 @@ pub fn modal_frame_tabs(
     tabs: &[(&str, bool)],
     chrome: Chrome<'_>,
 ) -> (Rect, Vec<Rect>) {
-    frame.render_widget(
-        Block::default().style(Style::default().bg(chrome.palette.modal_dim_bg)),
-        chrome.dim.unwrap_or_else(|| frame.area()),
-    );
+    dim_beneath(frame, chrome);
     frame.render_widget(Clear, area);
 
     let mut spans = Vec::with_capacity(tabs.len() * 2 + 1);

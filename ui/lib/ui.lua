@@ -425,10 +425,6 @@ local function selected_style()
   }
 end
 
-local function hover_style()
-  return { bg = theme.role("selection_bg") }
-end
-
 ---@param opts table
 function ui.list(opts)
   local items = opts.items or {}
@@ -512,7 +508,7 @@ function ui.list(opts)
         if is_selected then
           style = selected_style()
         elseif id and hover.id(id) then
-          style = hover_style()
+          style = hover.row_style()
         elseif opts.style_of then
           style = opts.style_of(item)
         end

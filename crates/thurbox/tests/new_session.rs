@@ -3893,12 +3893,17 @@ fn a_hovered_repository_row_is_banded_and_keeps_its_colours() {
             .any(|(a, b)| a.bg != b.bg),
         "hovering the row bands it"
     );
+    let selection_fg = thurbox::kernel::theme::Themes::load(None)
+        .active()
+        .palette
+        .selection_fg;
     assert!(
         row(&resting)
             .iter()
             .zip(row(&lit))
-            .all(|(a, b)| a.fg == b.fg),
-        "a band repaints no foreground"
+            .all(|(a, b)| a.fg == b.fg
+                || (a.fg == ratatui::style::Color::Reset && b.fg == selection_fg)),
+        "a band repaints no colour of its own, only the terminal's foreground"
     );
     let (_, first) = locate(&resting, "thurbox");
     assert!(

@@ -605,6 +605,14 @@ impl CustomThemeDef {
         for (field, value, slot) in fields {
             apply_color(&mut warnings, &self.name, field, value, slot);
         }
+        if palette.app_bg != Color::Reset {
+            if self.text_primary.is_none() && palette.text_primary == Color::Reset {
+                palette.text_primary = Color::White;
+            }
+            if self.text_secondary.is_none() && palette.text_secondary == Color::Reset {
+                palette.text_secondary = Color::Gray;
+            }
+        }
 
         let entry = ThemeEntry {
             name: self.name.clone(),
@@ -634,12 +642,12 @@ fn default_palette() -> ThemePalette {
         status_unknown: Color::DarkGray,
         status_background: Color::Magenta,
 
-        text_primary: Color::White,
-        text_secondary: Color::Gray,
+        text_primary: Color::Reset,
+        text_secondary: Color::Reset,
         text_muted: Color::DarkGray,
 
         border_focused: Color::Cyan,
-        border_unfocused: Color::Gray,
+        border_unfocused: Color::DarkGray,
 
         role_name: Color::Magenta,
         branch_name: Color::Green,
@@ -654,8 +662,8 @@ fn default_palette() -> ThemePalette {
         selection_bg: Color::Indexed(24),
         selection_fg: Color::White,
 
-        modal_dim_bg: Color::Indexed(235),
-        modal_bg: Color::Indexed(236),
+        modal_dim_bg: Color::Reset,
+        modal_bg: Color::Reset,
         modal_border: Color::Cyan,
 
         inverted_fg: Color::Black,
@@ -878,6 +886,19 @@ mod tests {
     }
 
     #[test]
+    fn a_custom_theme_on_default_with_its_own_background_draws_concrete_text() {
+        let def = CustomThemeDef {
+            name: "x".into(),
+            base: Some("default".into()),
+            app_bg: Some("#1e1e1e".into()),
+            ..Default::default()
+        };
+        let (entry, _) = def.resolve();
+        assert_eq!(entry.palette.text_primary, Color::White);
+        assert_eq!(entry.palette.text_secondary, Color::Gray);
+    }
+
+    #[test]
     fn custom_theme_overrides_diff_colour() {
         let def = CustomThemeDef {
             name: "x".into(),
@@ -943,8 +964,9 @@ mod tests {
                 p.text_primary, p.text_muted,
                 "{preset:?}: primary and muted text must differ"
             );
-            assert_ne!(
-                p.text_primary, p.app_bg,
+            let terminal_pair = p.text_primary == Color::Reset && p.app_bg == Color::Reset;
+            assert!(
+                terminal_pair || p.text_primary != p.app_bg,
                 "{preset:?}: primary text is invisible on the app background"
             );
             assert_ne!(

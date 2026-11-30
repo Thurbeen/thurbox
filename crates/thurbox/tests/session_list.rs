@@ -2000,15 +2000,19 @@ fn assert_readable(
 }
 
 #[test]
-fn a_waiting_row_has_a_background_in_the_default_terminal_palette() {
+fn a_waiting_row_stands_out_on_the_terminals_own_background_in_the_default_palette() {
     let host = host();
     publish_with(&host, &family(), &registry_for(&host));
     let buffer = paint(&host, MOD, 40, 9);
-    assert_ne!(buffer[(30, 5)].bg, ratatui::style::Color::Reset);
+    assert_eq!(buffer[(30, 5)].bg, ratatui::style::Color::Reset);
     assert!(buffer[(10, 5)]
         .modifier
         .contains(ratatui::style::Modifier::BOLD));
-    assert_ne!(buffer[(10, 5)].fg, buffer[(10, 5)].bg);
+    let glyph = (0..40)
+        .map(|x| &buffer[(x, 5)])
+        .find(|cell| cell.symbol() == "◆")
+        .expect("the waiting glyph");
+    assert_eq!(glyph.fg, ratatui::style::Color::Red);
 }
 
 #[test]
@@ -2029,11 +2033,11 @@ fn the_host_band_and_a_waiting_row_are_tinted_readably_in_every_preset() {
         let roles = themes.roles();
         publish_full(&host, &world, &registry, &[], &themes, &Default::default());
         let buffer = paint(&host, MOD, 40, 9);
-        let band = buffer[(20, 1)].bg;
-        assert_ne!(band, ratatui::style::Color::Reset, "{name}: no host band");
         let Some(app_bg) = rgb(&roles["app_bg"]) else {
             continue;
         };
+        let band = buffer[(20, 1)].bg;
+        assert_ne!(band, ratatui::style::Color::Reset, "{name}: no host band");
         let band = cell_rgb(band).unwrap_or_else(|| panic!("{name}: band {band:?}"));
         assert_ne!(band, app_bg, "{name}: the band is the background");
         let name_fg = cell_rgb(buffer[(5, 1)].fg).expect("host name colour");

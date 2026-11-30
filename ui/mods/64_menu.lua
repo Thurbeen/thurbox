@@ -107,7 +107,7 @@ return {
             bold = true,
           }
         elseif hover.id(id) then
-          style = { fg = theme.text, bg = hover.row_style().bg }
+          style = hover.row_style()
         end
         children[#children + 1] = {
           type = "text",
