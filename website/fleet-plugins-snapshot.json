@@ -1,5 +1,42 @@
 [
   {
+    "repo": "https://github.com/Thurbeen/thurstack",
+    "fullName": "Thurbeen/thurstack",
+    "owner": "Thurbeen",
+    "name": "thurstack",
+    "description": "Vendor-neutral software-factory skills for coding agents, with a Fleet plugin that runs them",
+    "stars": 0,
+    "pushedAt": "2026-11-30T14:38:54Z",
+    "createdAt": "2026-11-30T07:43:53Z",
+    "topics": [
+      "agent-skills",
+      "claude-code",
+      "codex",
+      "coding-agents",
+      "fleet",
+      "skills",
+      "software-factory"
+    ],
+    "official": true,
+    "tagged": true,
+    "version": null,
+    "requiresFleet": ">=3.31.12",
+    "kinds": [
+      "ReviewSource",
+      "Review",
+      "WorkSource",
+      "WorkItem",
+      "MonitorSource"
+    ],
+    "install": "npx skills add Thurbeen/thurstack --global --skill '*' \\\n  --agent universal claude-code --yes",
+    "platforms": [
+      "Linux",
+      "macOS"
+    ],
+    "notes": "Installs thurstack's skills. Then tell your agent \"Set up thurstack.\": the setup skill installs Fleet and registers this plugin, which runs on Node 22.20 or later.",
+    "media": null
+  },
+  {
     "repo": "https://github.com/Thurbeen/fleet-reviewer",
     "fullName": "Thurbeen/fleet-reviewer",
     "owner": "Thurbeen",

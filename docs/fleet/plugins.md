@@ -30,6 +30,9 @@ Write a plugin when you want Fleet to keep something outside it in a
 declared state, or to mirror something outside it as a resource, and no
 built-in kind does it. Examples: issues on a tracker, files, tickets that
 start Tasks. A plugin can also create and steer [Tasks](resources/task.md).
+[thurstack](https://github.com/Thurbeen/thurstack)'s plugin is a larger
+example: its five kinds turn tickets, alerts and open pull requests into
+Tasks that run its playbooks.
 
 ## How one pass works
 
