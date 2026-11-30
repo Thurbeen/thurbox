@@ -34,9 +34,11 @@ from here.
    never means closed, merged or empty.
 5. A merged change settles. A closed change is watched more slowly for a
    grace period, then settles; reopened within it, it is watched again.
-6. A settled ChangeRequest is retained for `settledTtlMs`, then the
-   controller deletes it. A person may delete one at any time. There is no
-   finalizer and no owner: no Task's deletion reaches it.
+6. A settled ChangeRequest that no Task declares is retained for
+   `settledTtlMs`, then the controller deletes it. A ChangeRequest that no
+   Task ever declared stays, unless its spec sets `settledTtlMs`. A person
+   may delete one at any time. There is no finalizer and no owner: no
+   Task's deletion reaches it.
 
 Polling cadence is `status.notBefore`, which the manager already honours for
 Tasks. One ChangeRequest costs one bounded observation per interval, a few
@@ -113,8 +115,10 @@ followers from the Task list it takes at the start of each pass.
 | Closed | Known, state merged | Settled | As from Watching. |
 | Closed | Known, still closed, within `closedGraceMs` of `closedAt` | Closed | Write only if something differs; wait `10 × pollMs`. |
 | Closed | Known, still closed, past `closedGraceMs` | Settled | `settledAt = now`; `Settled=True/ClosedGraceExpired`; no further polls. |
-| Settled | none asked; `settledTtlMs` not yet passed since `settledAt` | Settled | Wait until it has. |
-| Settled | none asked; `settledTtlMs` passed | Record removed | Request deletion of this object. A change reopened after the grace is a new ChangeRequest. |
+| any | a Task follows it | unchanged | Set `everFollowed`. |
+| Settled | none asked; not retained (see [Retention](#retention)) | Settled | Clear `notBefore`; keep the object. |
+| Settled | none asked; `settledTtlMs` not yet passed since `settledAt`, or a Task follows it | Settled | `notBefore = settledAt + settledTtlMs`. |
+| Settled | none asked; `settledTtlMs` passed and no Task follows it | Record removed | Request deletion of this object. A change reopened after the grace is a new ChangeRequest. |
 
 Proven absence is the port's `Known(None)`: the forge answered and said the
 change does not exist. A refused login, a missing permission, a partial
@@ -150,7 +154,17 @@ pass that sees nothing new writes nothing to them.
 
 A ChangeRequest is tied to no Task. Settled ones would otherwise accumulate
 one per change ever opened, so the controller deletes its own object once
-`settledTtlMs` has passed since `settledAt`, thirty days by default. This is
+`settledTtlMs` has passed since `settledAt`, three days by default, and no
+Task declares it. Only a ChangeRequest that a Task declared at some time
+(`status.everFollowed`) or whose spec sets `settledTtlMs` is deleted: a
+ChangeRequest a person applied to watch a change stays until that person
+deletes it. `settledTtlMs: 0` keeps every ChangeRequest it applies to.
+
+A settled ChangeRequest is due when `notBefore` has passed and no Task
+follows it, or when a Task follows it and `everFollowed` is not yet set. A
+retained ChangeRequest has no `notBefore`, so the sweep skips it. The
+decision reads only stored status and the Task list, so it gives the same
+answer after a restart. This is
 the pattern of a Kubernetes Job with a TTL after finishing: the object's own
 controller removes it a configured time after it is done, and nothing else
 has to know. The delete is fenced like every controller write: it names the
