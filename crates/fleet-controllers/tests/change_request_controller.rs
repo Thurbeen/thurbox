@@ -110,6 +110,22 @@ fn run_at(obj: &Object, obs: ChangeRequestObservations, now: u64) -> (Plan, Chan
     (plan, st)
 }
 
+fn run_unfollowed(obj: &Object, now: u64) -> (Plan, ChangeRequestStatus) {
+    let input = ChangeRequestInput {
+        object: obj,
+        observations: ChangeRequestObservations::default(),
+        now,
+        defaults: ChangeRequestDefaults::default(),
+        followed: false,
+    };
+    let plan = ChangeRequestController.reconcile(&input).unwrap();
+    let st = match &plan.status {
+        Some(v) => serde_json::from_value(v.clone()).unwrap(),
+        None => serde_json::from_value(obj.status.clone()).unwrap(),
+    };
+    (plan, st)
+}
+
 fn run(obj: &Object, obs: ChangeRequestObservations) -> (Plan, ChangeRequestStatus) {
     run_at(obj, obs, NOW)
 }
@@ -625,13 +641,64 @@ fn a_settled_object_is_deleted_only_once_its_retention_passed() {
     assert!(!plan.delete, "not yet");
     assert_eq!(st.not_before, Some(settled_at + TTL));
     let (plan, _) = run_at(&obj, ChangeRequestObservations::default(), settled_at + TTL);
+    assert!(!plan.delete, "a Task still declares it");
+    let (plan, _) = run_unfollowed(&obj, settled_at + TTL);
     assert!(
         plan.delete,
-        "retention passed: the controller retires its own object"
+        "retention passed and no Task declares it: the controller retires its own object"
     );
     assert!(plan.status.is_none(), "nothing else to write");
     assert!(plan.effects.is_empty());
     assert!(plan.remove_finalizer.is_none());
+}
+
+#[test]
+fn a_settled_mirror_no_task_ever_followed_is_kept_unless_its_spec_opts_in() {
+    let mut obj = object(None);
+    obj.spec = json!({"url": "https://forge.test/acme/widgets/pull/7"});
+    let input = ChangeRequestInput {
+        object: &obj,
+        observations: seen(snapshot(ChangeState::Merged)),
+        now: NOW,
+        defaults: ChangeRequestDefaults::default(),
+        followed: false,
+    };
+    let plan = ChangeRequestController.reconcile(&input).unwrap();
+    let settled: ChangeRequestStatus = serde_json::from_value(plan.status.unwrap()).unwrap();
+    assert_eq!(settled.phase, Phase::Settled);
+    assert!(!settled.ever_followed);
+    assert_eq!(settled.not_before, None, "no deletion is scheduled");
+    obj.status = serde_json::to_value(&settled).unwrap();
+    let ages_later = NOW + 100 * TTL;
+    assert!(
+        !ChangeRequestController
+            .due(&obj, false, ages_later)
+            .unwrap()
+    );
+    let (plan, _) = run_unfollowed(&obj, ages_later);
+    assert!(!plan.delete, "a hand-applied mirror stays");
+    assert!(
+        ChangeRequestController.due(&obj, true, ages_later).unwrap(),
+        "a Task that declares it is recorded"
+    );
+    let (_, followed) = run_at(&obj, ChangeRequestObservations::default(), ages_later);
+    assert!(followed.ever_followed);
+
+    let opted_in = object(Some(&settled));
+    let (plan, _) = run_unfollowed(&opted_in, settled.settled_at.unwrap() + TTL);
+    assert!(plan.delete, "settledTtlMs in the spec opts in");
+}
+
+#[test]
+fn a_zero_retention_keeps_a_settled_mirror_forever() {
+    let mut obj = object(None);
+    obj.spec = json!({"url": "https://forge.test/acme/widgets/pull/7", "settledTtlMs": 0});
+    let (_, settled) = run(&obj, seen(snapshot(ChangeState::Merged)));
+    assert!(settled.ever_followed);
+    assert_eq!(settled.not_before, None);
+    obj.status = serde_json::to_value(&settled).unwrap();
+    let (plan, _) = run_unfollowed(&obj, NOW + 100 * TTL);
+    assert!(!plan.delete);
 }
 
 #[test]

@@ -4187,6 +4187,7 @@ fn status_summary(obj: &Object) -> Value {
             "revision",
             "state",
             "everReady",
+            "everFollowed",
             "head",
             "reviewDecision",
             "mergeable",
