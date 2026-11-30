@@ -634,12 +634,12 @@ fn default_palette() -> ThemePalette {
         status_unknown: Color::DarkGray,
         status_background: Color::Magenta,
 
-        text_primary: Color::White,
-        text_secondary: Color::Gray,
+        text_primary: Color::Reset,
+        text_secondary: Color::Reset,
         text_muted: Color::DarkGray,
 
         border_focused: Color::Cyan,
-        border_unfocused: Color::Gray,
+        border_unfocused: Color::DarkGray,
 
         role_name: Color::Magenta,
         branch_name: Color::Green,
@@ -654,8 +654,8 @@ fn default_palette() -> ThemePalette {
         selection_bg: Color::Indexed(24),
         selection_fg: Color::White,
 
-        modal_dim_bg: Color::Indexed(235),
-        modal_bg: Color::Indexed(236),
+        modal_dim_bg: Color::Reset,
+        modal_bg: Color::Reset,
         modal_border: Color::Cyan,
 
         inverted_fg: Color::Black,
@@ -943,8 +943,9 @@ mod tests {
                 p.text_primary, p.text_muted,
                 "{preset:?}: primary and muted text must differ"
             );
-            assert_ne!(
-                p.text_primary, p.app_bg,
+            let terminal_pair = p.text_primary == Color::Reset && p.app_bg == Color::Reset;
+            assert!(
+                terminal_pair || p.text_primary != p.app_bg,
                 "{preset:?}: primary text is invisible on the app background"
             );
             assert_ne!(

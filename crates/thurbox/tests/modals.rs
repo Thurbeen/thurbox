@@ -1561,3 +1561,45 @@ fn a_setting_with_choices_steps_through_them_and_is_never_typed_into() {
         "the allowed values are listed for the selected row:\n{screen}"
     );
 }
+
+#[test]
+fn the_default_theme_draws_a_modal_in_the_terminals_own_colours() {
+    use ratatui::style::Color;
+
+    let themes = Themes::load(None);
+    let host = host();
+    let registry = registry(&host);
+    let mut modals = Modals::default();
+    modals.toggle(ModalKind::Help);
+
+    let mut terminal = Terminal::new(TestBackend::new(90, 24)).expect("terminal");
+    terminal
+        .draw(|frame| {
+            modals.render(
+                frame,
+                frame.area(),
+                &registry,
+                &themes,
+                &Default::default(),
+                Files {
+                    rows: &[],
+                    dir: "ui",
+                },
+            )
+        })
+        .expect("draw");
+
+    let light_text = [Color::White, Color::Gray];
+    let dark_fills = [Color::Indexed(235), Color::Indexed(236)];
+    let buffer = terminal.backend().buffer().clone();
+    for cell in buffer.content() {
+        let light_text_on_terminal_background =
+            cell.bg == Color::Reset && light_text.contains(&cell.fg);
+        assert!(
+            !light_text_on_terminal_background && !dark_fills.contains(&cell.bg),
+            "{:?} on {:?} is unreadable on a light terminal",
+            cell.fg,
+            cell.bg
+        );
+    }
+}

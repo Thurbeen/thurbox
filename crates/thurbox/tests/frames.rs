@@ -509,7 +509,7 @@ fn the_selection_is_a_style_and_moves_with_j() {
     "⟨Cyan/Reset/BOLD⟩┃⟨Reset/Reset/NONE⟩  ⟨Cyan/Reset/NONE⟩▾ thurbox⟨DarkGray/Reset/NONE⟩ ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌⟨Cyan/Reset/BOLD⟩┃",
     "⟨Cyan/Reset/BOLD⟩┃⟨White/Indexed(24)/BOLD⟩   ▾ ⠇ fix-osc52                      ⟨Cyan/Reset/BOLD⟩┃",
     "⟨Cyan/Reset/BOLD⟩┃⟨Reset/Reset/NONE⟩  ⟨Cyan/Reset/NONE⟩▾ thurbox⟨DarkGray/Reset/NONE⟩ ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌⟨Cyan/Reset/BOLD⟩┃",
-    "⟨Cyan/Reset/BOLD⟩┃⟨Reset/Reset/NONE⟩   ⟨Cyan/Reset/NONE⟩▾ ⟨Yellow/Reset/NONE⟩⠇ ⟨White/Reset/BOLD⟩fix-osc52⟨Reset/Reset/NONE⟩                      ⟨Cyan/Reset/BOLD⟩┃",
+    "⟨Cyan/Reset/BOLD⟩┃⟨Reset/Reset/NONE⟩   ⟨Cyan/Reset/NONE⟩▾ ⟨Yellow/Reset/NONE⟩⠇ ⟨Reset/Reset/BOLD⟩fix-osc52⟨Reset/Reset/NONE⟩                      ⟨Cyan/Reset/BOLD⟩┃",
         ],
     );
 }

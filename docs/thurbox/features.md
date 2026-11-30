@@ -254,7 +254,9 @@ moved fall back to creation order:
   status glyph, in its theme colour, beside the arrow. A local-only list also
   has a foldable host row.
   When the terminal's default background cannot be mixed into a tint, host and
-  blocked-session bands use the theme's `modal_bg` role instead.
+  blocked-session bands use the theme's `modal_bg` role instead. Default sets
+  `modal_bg` to the terminal's own background, so under Default these rows
+  have no band; a waiting row keeps its bold name and its `status_blocked` glyph.
 - With `group_by_repo` on, each repo set has a selectable row within its host.
   Its fold state is independent of the host fold and of the same repo on another
   host. `h` and `l` act on a selected repo row; Enter, a click (a double-click
@@ -1243,7 +1245,14 @@ Dark, Monokai, Ayu Dark, Ayu Mirage, Material, Rosé Pine, Oxocarbon,
 GitHub Dark, Nightfox, Sonokai, Melange, Zenburn, Iceberg, Vesper,
 Synthwave, Nightfly, Tomorrow Night) and eight light (Catppuccin
 Latte, Tokyo Night Day, Gruvbox Light, Solarized Light, Ayu Light,
-One Light, Rosé Pine Dawn, GitHub Light). Press `Ctrl+Y` (or `F4`,
+One Light, Rosé Pine Dawn, GitHub Light).
+
+Default is the theme a new install uses, and it follows the terminal.
+Its text uses the terminal's own foreground. Its modals fill with the
+terminal's own background and paint no backdrop. So it reads on a
+light terminal as well as on a dark one. The other thirty-five presets set their own background.
+
+Press `Ctrl+Y` (or `F4`,
 which avoids terminals that
 intercept `Ctrl+Y` as DSUSP) to pick one. The choice is persisted
 in `interface.json` beside `settings.toml` and survives restarts;

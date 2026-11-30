@@ -1,6 +1,6 @@
 use crossterm::event::{KeyCode, KeyModifiers};
 use ratatui::layout::{Constraint, Direction, Layout, Position, Rect};
-use ratatui::style::{Modifier, Style};
+use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{
     Block, BorderType, Borders, Clear, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState,
@@ -265,11 +265,18 @@ pub fn centered_fixed_rect(width: u16, height: u16, area: Rect) -> Rect {
         .split(column[1])[1]
 }
 
-pub fn modal_frame(frame: &mut Frame, area: Rect, title: &str, chrome: Chrome<'_>) -> Rect {
+fn dim_beneath(frame: &mut Frame, chrome: Chrome<'_>) {
+    if chrome.palette.modal_dim_bg == Color::Reset {
+        return;
+    }
     frame.render_widget(
         Block::default().style(Style::default().bg(chrome.palette.modal_dim_bg)),
         chrome.dim.unwrap_or_else(|| frame.area()),
     );
+}
+
+pub fn modal_frame(frame: &mut Frame, area: Rect, title: &str, chrome: Chrome<'_>) -> Rect {
+    dim_beneath(frame, chrome);
     frame.render_widget(Clear, area);
     let block = Block::default()
         .title(Line::from(Span::styled(
@@ -291,10 +298,7 @@ pub fn modal_frame_tabs(
     tabs: &[(&str, bool)],
     chrome: Chrome<'_>,
 ) -> (Rect, Vec<Rect>) {
-    frame.render_widget(
-        Block::default().style(Style::default().bg(chrome.palette.modal_dim_bg)),
-        chrome.dim.unwrap_or_else(|| frame.area()),
-    );
+    dim_beneath(frame, chrome);
     frame.render_widget(Clear, area);
 
     let mut spans = Vec::with_capacity(tabs.len() * 2 + 1);
