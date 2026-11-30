@@ -396,6 +396,10 @@ fn declarations_reuse_existing_mirrors_without_changing_spec_or_labels() {
     let mirror_name = support::derived_name("fake", "forge.test", "example/project", "1");
     let mirror = json!({"apiVersion":"fleet/v1alpha1","kind":"ChangeRequest","metadata":{"name":mirror_name,"labels":{"keep":"operator"}},"spec":{"url":url,"pollMs":12345}});
     env.apply(mirror.clone()).ok();
+    let applied = env
+        .fleet(&["get", "changerequest", &mirror_name])
+        .ok()
+        .json();
     scenario(
         &env,
         json!({"declares":[{"task":"child","uid":child["metadata"]["uid"],"changeRequest":url}]}),
@@ -414,7 +418,7 @@ fn declarations_reuse_existing_mirrors_without_changing_spec_or_labels() {
         .ok()
         .json();
     assert_eq!(after["spec"], mirror["spec"]);
-    assert_eq!(after["metadata"]["labels"], mirror["metadata"]["labels"]);
+    assert_eq!(after["metadata"]["labels"], applied["metadata"]["labels"]);
 }
 
 #[test]
