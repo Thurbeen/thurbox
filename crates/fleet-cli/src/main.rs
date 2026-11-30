@@ -1290,12 +1290,16 @@ fn run(cli: Cli) -> Result<(), Failure> {
         }
         return Ok(());
     }
-    let file_store = FileStore::open(&data_dir)
-        .map_err(|e| match e {
-            StoreError::Unsupported(why) => refusal_no_retry_fixes(&cli.command, why),
-            e => e.into(),
-        })?
-        .with_plugins(&registrations)?;
+    let file_store = FileStore::open(&data_dir).map_err(|e| match e {
+        StoreError::Unsupported(why) => refusal_no_retry_fixes(&cli.command, why),
+        e => e.into(),
+    })?;
+    let registrations = if names_unserved_kind(&cli.command, &file_store) {
+        fleet_manager::plugins::register(&plugins, &config.plugins)?
+    } else {
+        registrations
+    };
+    let file_store = file_store.with_plugins(&registrations)?;
     if let Command::Integration { command } = &cli.command {
         return cmd_integration(command, &data_dir);
     }
@@ -3580,6 +3584,17 @@ fn served_kind(store: &dyn Store, kind: &str) -> Result<String, Failure> {
         return Ok(served);
     }
     Err(StoreError::Invalid(format!("unknown kind {kind:?}")).into())
+}
+
+fn names_unserved_kind(command: &Command, store: &dyn Store) -> bool {
+    match command {
+        Command::Get { kind, .. }
+        | Command::Status { kind, .. }
+        | Command::Label { kind, .. }
+        | Command::Delete { kind, .. }
+        | Command::List { kind, .. } => served_kind(store, kind).is_err(),
+        _ => false,
+    }
 }
 
 fn get(store: &dyn Store, kind: &str, name: &str) -> Result<Object, Failure> {

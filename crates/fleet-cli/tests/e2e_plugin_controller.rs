@@ -521,3 +521,17 @@ fn a_plugin_amend_of_a_foreign_task_refuses_the_whole_plan() {
         "{host:#}"
     );
 }
+
+#[test]
+fn declared_kind_is_served_before_any_object_of_it_exists() {
+    let env = setup("plugin-kind-empty");
+    assert_eq!(
+        env.fleet(&["list", "issues", "--json"]).ok().json(),
+        json!([])
+    );
+    env.fleet(&["list", "Issue"]).ok();
+    env.fleet(&["get", "issue", "issue-1"]).code(3);
+    env.fleet(&["status", "issue", "issue-1"]).code(3);
+    env.fleet(&["delete", "issue", "issue-1"]).code(3);
+    env.fleet(&["get", "issue-typo", "issue-1"]).code(1);
+}
