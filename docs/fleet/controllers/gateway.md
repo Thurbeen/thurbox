@@ -1006,10 +1006,13 @@ status` shows that the account is missing.
 fleet gateway account NAME --json   # what a listener needs to connect, with the digest
 fleet gateway status                # per account: accepted, resolved, inbound, last delivery
 fleet gateway file TASK FILE_ID [--out DIR] [--json]   # fetch a file shared in the Task's thread
+fleet gateway check -- PROGRAM [ARGS]   # the connector protocol's conformance suite
 ```
 
 `fleet gateway file` prints the path it saved the file at. See
 [Flow: a shared file reaches the Task](#flow-a-shared-file-reaches-the-task).
+`fleet gateway check` is in
+[Check a connector](../connectors.md#check-a-connector).
 
 ### Controllers
 
