@@ -33,7 +33,7 @@
       "Linux",
       "macOS"
     ],
-    "notes": "Installs thurstack's skills. Then tell your agent \"Set up thurstack.\": the setup skill installs Fleet and registers this plugin, which runs on Node 22.20 or later.",
+    "notes": "Installs the skills. Then ask your agent to set up thurstack: its setup skill installs Fleet and registers this plugin, which runs on Node 22.20 or later.",
     "media": null
   },
   {

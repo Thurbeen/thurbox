@@ -66,23 +66,22 @@ fleet status task vega --json       # its state</code></pre>
 </h2>
 <p>
   <a href="https://github.com/Thurbeen/thurstack" target="_blank" rel="noopener">thurstack</a> is a
-  set of skills that any agent CLI loads. Its playbooks take work from a ticket, an alert or a
-  request through refine, a test-first build, review with thurview, and a merge under each
-  repository's merge setting. It asks a person only when a step is hard to undo.
+  set of skills that any agent CLI loads. Each playbook takes work through stages: refine, a
+  test-first build, a review, then a merge under the repository's merge setting. On an opened
+  change, the review runs thurview. A playbook asks a person only when a step is hard to undo.
 </p>
 <ul>
   <li>
-    In Fleet, each stage is one Task. The worker reports with <code>fleet declare</code> and
-    <code>fleet result</code>, and Fleet follows its pull request.
+    In Fleet, every stage runs in a Task. The worker reports with <code>fleet declare</code> and
+    <code>fleet result</code>. Fleet follows the change the worker opens.
   </li>
   <li>
-    Its <a href="../fleet-plugins.html">Fleet plugin</a> adds the kinds WorkSource, WorkItem,
-    MonitorSource, ReviewSource and Review. They turn tickets, alerts and open pull requests into
-    stage Tasks.
+    Its <a href="../fleet-plugins.html">Fleet plugin</a> adds five kinds: WorkSource, WorkItem,
+    MonitorSource, ReviewSource and Review. They start the stage Tasks.
   </li>
   <li>
-    VEGA splits a request and applies the worker Tasks; thurstack's skills tell each worker how to
-    do its piece. thurbox shows every stage Task as a session.
+    VEGA splits a request into worker Tasks. With thurstack's skills installed, a worker's agent
+    can run its piece through a playbook. thurbox shows each Task as a session.
   </li>
 </ul>
 
@@ -90,8 +89,10 @@ fleet status task vega --json       # its state</code></pre>
 <pre><code class="language-bash">npx skills add Thurbeen/thurstack --global --skill '*' \
   --agent universal claude-code --yes</code></pre>
 <p>
-  Then tell your agent <code>Set up thurstack.</code> The setup skill installs Fleet, the plugin and
-  the tools it needs, and can install thurbox and VEGA too. It asks your choices once.
+  The command comes from
+  <a href="https://github.com/Thurbeen/thurstack#start" target="_blank" rel="noopener">thurstack's README</a>.
+  Then tell your agent <code>Set up thurstack.</code> The setup skill installs Fleet and registers
+  the plugin. It can also install thurbox and VEGA.
   <a href="https://github.com/Thurbeen/thurstack/blob/main/docs/README.md" target="_blank" rel="noopener">thurstack's docs</a>
   describe each playbook and kind.
 </p>
