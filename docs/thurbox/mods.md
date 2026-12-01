@@ -469,9 +469,9 @@ The types in `thurbox.d.lua` cannot carry these rules:
 - `command("restart", { fresh = true })` starts the agent on a new
   conversation in the same session. Thurbox refuses it while a turn is in
   progress.
-- `command("send")` types the text and presses Enter, as `thurbox-cli session
-  send` does. Thurbox refuses an empty text and a stopped session. While the
-  agent's composer holds typing, the text goes to the agent's inbox.
+- `command("send")` queues the text for the session, as `fleet send` does.
+  Fleet refuses an empty text. The Task's controller delivers it when the
+  session is ready.
 - `command("program", { keys = … })` sends the bytes to the program's stdin as
   typed (`"\r"` is Enter, `"\27"` is Escape). Alone, it starts nothing. With
   `repo`, an empty pane starts from `repo` and the keys are not sent.
