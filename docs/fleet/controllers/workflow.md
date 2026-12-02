@@ -37,7 +37,7 @@ Board append.
 | --- | --- | --- |
 | Pure decisions: node phases, creates, retires, events, recovery | [WorkflowController](../../../crates/fleet-controllers/src/workflow.rs) | [Controller passes](../../../crates/fleet-controllers/tests/workflow_controller.rs), [Workflow E2E](../../../crates/fleet-cli/tests/e2e_workflow.rs) |
 | Resource, status, graph check, the brief section and the events | [Workflow types](../../../crates/fleet-api/src/workflow.rs), [validation](../../../crates/fleet-api/src/validate.rs) | Unit tests in `workflow.rs`; [Workflow E2E](../../../crates/fleet-cli/tests/e2e_workflow.rs) |
-| Sweep, intent before effect, fenced create and retire, receipts, Board appends, the finalizer | [Manager](../../../crates/fleet-manager/src/workflows.rs) | [Workflow E2E](../../../crates/fleet-cli/tests/e2e_workflow.rs) |
+| Sweep, intent before effect, fenced create and retire, receipts, Board appends, the finalizer | [Manager](../../../crates/fleet-manager/src/workflows.rs), [owned Tasks](../../../crates/fleet-manager/src/owned_tasks.rs) | [Workflow E2E](../../../crates/fleet-cli/tests/e2e_workflow.rs) |
 | The `workflow.fleet.dev/` labels, `retire_workflow_task`, the finalizer | [Store](../../../crates/fleet-store/src/lib.rs) | [Store contract](../../../crates/fleet-store/tests/store_contract.rs) |
 | `fleet status workflow` | [CLI](../../../crates/fleet-cli/src/main.rs) | [Workflow E2E](../../../crates/fleet-cli/tests/e2e_workflow.rs) |
 | Crate edges and the field manager | [architecture.toml](../../../crates/architecture.toml) | [Architecture suite](../../../crates/arch-rules/tests/architecture.rs) |

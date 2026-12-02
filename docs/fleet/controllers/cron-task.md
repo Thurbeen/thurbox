@@ -39,7 +39,7 @@ Kubernetes CronJob does.
 | --- | --- | --- |
 | Pure decisions: the time, the policies, recovery, history | [CronTaskController](../../../crates/fleet-controllers/src/cron_task.rs) | [Controller passes](../../../crates/fleet-controllers/tests/cron_task_controller.rs), [CronTask E2E](../../../crates/fleet-cli/tests/e2e_cron_task.rs) |
 | Resource, status and schedule math | [CronTask types](../../../crates/fleet-api/src/cron_task.rs), [validation](../../../crates/fleet-api/src/validate.rs) | Unit tests in `cron_task.rs`; [CronTask E2E](../../../crates/fleet-cli/tests/e2e_cron_task.rs) |
-| Sweep, intent before effect, fenced create and retire, receipts | [Manager](../../../crates/fleet-manager/src/cron_tasks.rs) | [CronTask E2E](../../../crates/fleet-cli/tests/e2e_cron_task.rs) |
+| Sweep, intent before effect, fenced create and retire, receipts | [Manager](../../../crates/fleet-manager/src/cron_tasks.rs), [owned Tasks](../../../crates/fleet-manager/src/owned_tasks.rs) | [CronTask E2E](../../../crates/fleet-cli/tests/e2e_cron_task.rs) |
 | The `crontask.fleet.dev/` labels, `retire_scheduled_task` | [Store](../../../crates/fleet-store/src/lib.rs) | [CronTask E2E](../../../crates/fleet-cli/tests/e2e_cron_task.rs) |
 | Crate edges and the field manager | [architecture.toml](../../../crates/architecture.toml) | [Architecture suite](../../../crates/arch-rules/tests/architecture.rs) |
 

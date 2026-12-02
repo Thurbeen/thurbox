@@ -7,9 +7,14 @@ use fleet_api::{LeaseToken, Millis, Object, Observation, StoreError};
 use fleet_controllers::{WorkflowController, WorkflowInput};
 
 use crate::outbox::refused;
+use crate::owned_tasks::{Owner, retire_outcome};
 use crate::{Manager, RunReport, Step, telemetry};
 
-const STATUS_WRITE_TRIES: u32 = 16;
+const OWNER: Owner<'static> = Owner {
+    kind: workflow::KIND,
+    uid_label: workflow::UID_LABEL,
+    manager: WorkflowController::MANAGER,
+};
 
 impl Manager<'_> {
     pub(crate) fn sweep_workflows(
@@ -98,7 +103,7 @@ impl Manager<'_> {
         for create in &plan.creates {
             *lease = self.store.renew_lease(lease, ttl)?;
             let outcome = telemetry::effect_named(obj, CREATE_ACTION, || {
-                self.create_node_task(&create.object, &obj.metadata.uid, lease)
+                self.create_owned_task(&create.object, &OWNER, &obj.metadata.uid, lease)
             });
             if let Observation::Unknown { why } = &outcome {
                 report
@@ -116,7 +121,16 @@ impl Manager<'_> {
                 continue;
             };
             let outcome = telemetry::effect(obj, effect, || {
-                self.retire_node_task(name, uid, &obj.metadata.uid, lease)
+                retire_outcome(
+                    name,
+                    self.store.retire_workflow_task(
+                        name,
+                        uid,
+                        &obj.metadata.uid,
+                        WorkflowController::MANAGER,
+                        lease,
+                    ),
+                )
             });
             if let Observation::Unknown { why } = &outcome {
                 report
@@ -149,82 +163,6 @@ impl Manager<'_> {
             step.wrote += 1;
         }
         Ok(step)
-    }
-
-    fn create_node_task(
-        &self,
-        obj: &Object,
-        workflow_uid: &str,
-        lease: &LeaseToken,
-    ) -> Observation<EffectOutcome> {
-        match self
-            .store
-            .create_fenced(obj.clone(), WorkflowController::MANAGER, lease)
-        {
-            Ok(o) => Observation::Known(EffectOutcome::Created {
-                uid: o.metadata.uid,
-                adopted: false,
-            }),
-            Err(StoreError::AlreadyExists(_)) => {
-                match self.store.get(&obj.kind, &obj.metadata.name) {
-                    Observation::Known(Some(existing))
-                        if existing
-                            .metadata
-                            .labels
-                            .get(workflow::UID_LABEL)
-                            .map(String::as_str)
-                            == Some(workflow_uid) =>
-                    {
-                        Observation::Known(EffectOutcome::Created {
-                            uid: existing.metadata.uid,
-                            adopted: true,
-                        })
-                    }
-                    Observation::Known(Some(existing)) => {
-                        Observation::Known(EffectOutcome::Failed {
-                            why: format!(
-                                "{} exists and was not created for this Workflow",
-                                existing.key()
-                            ),
-                        })
-                    }
-                    Observation::Known(None) => Observation::unknown(format!(
-                        "{} was there and is gone; look again",
-                        obj.key()
-                    )),
-                    Observation::Unknown { why } => Observation::unknown(why),
-                }
-            }
-            Err(StoreError::LeaseLost(why)) => Observation::unknown(format!("lease lost: {why}")),
-            Err(StoreError::Unknown(why)) => Observation::unknown(why),
-            Err(e @ StoreError::Full(_)) => Observation::unknown(e.to_string()),
-            Err(e) => Observation::Known(EffectOutcome::Failed { why: e.to_string() }),
-        }
-    }
-
-    fn retire_node_task(
-        &self,
-        name: &str,
-        uid: &str,
-        workflow_uid: &str,
-        lease: &LeaseToken,
-    ) -> Observation<EffectOutcome> {
-        match self.store.retire_workflow_task(
-            name,
-            uid,
-            workflow_uid,
-            WorkflowController::MANAGER,
-            lease,
-        ) {
-            Ok(_) | Err(StoreError::NotFound(_)) => Observation::Known(EffectOutcome::Deleted),
-            Err(StoreError::Conflict { .. }) => Observation::Known(EffectOutcome::Failed {
-                why: format!("Task/{name} under that name is another Task now"),
-            }),
-            Err(StoreError::LeaseLost(why)) => Observation::unknown(format!("lease lost: {why}")),
-            Err(StoreError::Unknown(why)) => Observation::unknown(why),
-            Err(e @ StoreError::Full(_)) => Observation::unknown(e.to_string()),
-            Err(e) => Observation::Known(EffectOutcome::Failed { why: e.to_string() }),
-        }
     }
 
     fn publish_workflow_events(
@@ -263,7 +201,7 @@ impl Manager<'_> {
         if sent.is_empty() {
             return Ok(None);
         }
-        self.update_workflow_status(current, lease, |st| {
+        self.update_owner_status(current, &OWNER, lease, |st: &mut WorkflowStatus| {
             st.pending_events.retain(|p| !sent.contains(p));
             Ok(())
         })
@@ -283,50 +221,13 @@ impl Manager<'_> {
             at: self.clock.now(),
             outcome,
         };
-        self.update_workflow_status(current, lease, |st| {
+        self.update_owner_status(current, &OWNER, lease, |st: &mut WorkflowStatus| {
             let record = st.effects.get_mut(key).ok_or_else(|| {
                 StoreError::Invalid(format!("no effect record holds the intent {key}"))
             })?;
             record.receipt = Some(receipt.clone());
             Ok(())
         })
-    }
-
-    fn update_workflow_status(
-        &self,
-        current: &Object,
-        lease: &LeaseToken,
-        change: impl Fn(&mut WorkflowStatus) -> Result<(), StoreError>,
-    ) -> Result<Object, StoreError> {
-        let mut obj = current.clone();
-        for _ in 0..STATUS_WRITE_TRIES {
-            let mut st = workflow_status(&obj)?;
-            change(&mut st).map_err(|e| StoreError::Invalid(format!("{}: {e}", obj.key())))?;
-            let value =
-                serde_json::to_value(&st).map_err(|e| StoreError::Invalid(e.to_string()))?;
-            match self.store.update_status(
-                workflow::KIND,
-                &obj.metadata.name,
-                value,
-                obj.metadata.resource_version,
-                WorkflowController::MANAGER,
-                Some(lease),
-            ) {
-                Ok(o) => return Ok(o),
-                Err(StoreError::Conflict { .. }) => {
-                    obj = match self.store.get(workflow::KIND, &obj.metadata.name) {
-                        Observation::Known(Some(o)) if o.metadata.uid == current.metadata.uid => o,
-                        Observation::Known(_) => return Err(StoreError::NotFound(obj.key())),
-                        Observation::Unknown { why } => return Err(StoreError::Unknown(why)),
-                    };
-                }
-                Err(e) => return Err(e),
-            }
-        }
-        Err(StoreError::Busy(format!(
-            "{}: status write kept conflicting",
-            obj.key()
-        )))
     }
 }
 

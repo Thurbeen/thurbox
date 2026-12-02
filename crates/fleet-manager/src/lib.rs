@@ -2,6 +2,7 @@ mod cron_tasks;
 mod execution;
 mod fleet_events;
 mod outbox;
+mod owned_tasks;
 pub mod plugins;
 mod subscriptions;
 mod telemetry;
