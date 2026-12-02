@@ -86,10 +86,15 @@ In each reconcile, the controller applies these steps in order:
 7. Events: for each phase change, of the Workflow or of a node, the
    controller adds an event to `pendingEvents`.
 
-A settled node never changes again. The store refuses an amendment to a
-Task that carries a Workflow's uid label and has a result
-(`fleet amend` and a plugin's `amends[]` alike). So the result that settles a node is always its
-Task's first result.
+A settled node never changes again. A Task that carries a Workflow's uid
+label and has a result is locked in the store:
+
+- The store refuses an amendment to it, from `fleet amend` or a plugin's
+  `amends[]`.
+- The store refuses a status write that changes its `result`. This also
+  covers an amendment that was queued before the result and retried later.
+
+So the result that settles a node is always its Task's first result.
 
 The Task of a started node has:
 

@@ -229,7 +229,8 @@ TaskController delivers an amendment as an inbox entry:
 `fleet send` is a conversational message. It changes no contract, leaves no
 trace in the spec and does not re-open a Concluded Task. The exception is
 `fleet send --answers` to a Concluded Task: the answer starts work, so
-`fleet send` appends it as an amendment, as `fleet amend` does. The
+`fleet send` appends it as an amendment, as `fleet amend` does. A
+[Workflow](workflow.md) node's Task that has a result refuses it. The
 amendment's reason is `answers ID`. Its inbox entry carries the `answers`.
 The worker's next result names the new generation, and the parent receives
 it. A different

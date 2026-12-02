@@ -283,6 +283,24 @@ fn a_node_task_with_a_result_refuses_an_amendment_so_its_first_result_settles_th
         matches!(&refused, Err(fleet_api::StoreError::Forbidden(why)) if why.contains("Workflow")),
         "{refused:?}"
     );
+    let a = w.task("ship-a");
+    let mut later = a["status"].clone();
+    later["result"]["generation"] = json!(2);
+    later["result"]["outcome"] = json!("shipped");
+    let replaced = w.store.update_status(
+        "Task",
+        "ship-a",
+        later,
+        a["metadata"]["resourceVersion"]
+            .as_u64()
+            .expect("a version"),
+        fleet_api::FieldManager::Worker,
+        None,
+    );
+    assert!(
+        matches!(&replaced, Err(fleet_api::StoreError::Forbidden(why)) if why.contains("Workflow")),
+        "no path replaces a node Task's first result: {replaced:?}"
+    );
     w.reconcile();
     let st = w.status("ship");
     assert_eq!(node_phase(&st, "a"), "Failed", "{st:#}");

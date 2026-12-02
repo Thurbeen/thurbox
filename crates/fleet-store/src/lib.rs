@@ -992,6 +992,15 @@ impl Store for FileStore {
         } else {
             check_owned(kind, &obj.status, &status, by)?;
         }
+        if kind == task::KIND
+            && workflow::is_settled_node_task(&obj)
+            && obj.status.get("result") != status.get("result")
+        {
+            return Err(StoreError::Forbidden(format!(
+                "{} is a Workflow node with a result: its first result settled the node and never changes",
+                obj.key()
+            )));
+        }
         if obj.status == status {
             return Ok(obj);
         }

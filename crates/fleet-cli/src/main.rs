@@ -155,7 +155,7 @@ enum Command {
         #[arg(long, value_name = "KEY", conflicts_with_all = ["text", "answers", "json"])]
         drop: Option<String>,
         #[arg(
-            help = "A declared Question this message answers, by id; repeatable. Recorded in the Task's status.answered, first answer wins. On a Concluded Task the message is an amendment that re-opens it"
+            help = "A declared Question this message answers, by id; repeatable. Recorded in the Task's status.answered, first answer wins. On a Concluded Task the message is an amendment that re-opens it, except a Workflow node's Task, which refuses it"
         )]
         #[arg(long = "answers", value_name = "ID")]
         answers: Vec<String>,
