@@ -538,6 +538,17 @@ fn a_create_is_given_up_only_after_three_refusals_whatever_doubt_came_before() {
 }
 
 #[test]
+fn a_node_whose_created_task_is_gone_fails_without_a_second_create() {
+    let obj = started(&diamond("succeeded"));
+    let p = plan(&obj, &[]);
+    let obj = after(&obj, &p);
+    assert_eq!(phase(&obj, "a"), "Failed");
+    assert_eq!(obj.status["nodes"]["a"]["reason"], "TaskGone");
+    assert_eq!(obj.status["nodes"]["a"]["uid"], "u-ship-a");
+    assert!(p.creates.is_empty(), "{:?}", created(&p));
+}
+
+#[test]
 fn three_creates_in_doubt_need_attention_until_one_is_known() {
     let mut obj = single();
     for _ in 0..3 {
