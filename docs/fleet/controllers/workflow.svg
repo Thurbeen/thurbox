@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 430" role="img" aria-labelledby="title desc">
+<title id="title">Workflow controller: the life of one node</title>
+<desc id="desc">A node waits until each node it needs is settled. When the node runs only after success and a need did not succeed, the node is Skipped. Otherwise, when parallelism leaves a place, the controller writes the create's intent, the manager creates the node's Task, and the manager writes the receipt. The node is then Running. When its Task records the outcome shipped, the node is Succeeded. Another outcome, a Task that is gone before its result, or a create refused three times makes it Failed. The Workflow is Succeeded when every node is Succeeded, and Failed when every node is settled and one is not Succeeded.</desc>
+<style>
+  svg { color-scheme:light dark }
+  @media (prefers-color-scheme: light) { svg &gt; rect{fill:#fff} svg &gt; g{fill:#182b3d} }
+  @media (prefers-color-scheme: dark) { svg &gt; rect{fill:#101820} svg &gt; g{fill:#e6edf3} [stroke="#7890a6"]{stroke:#71869a} [stroke="#405367"]{stroke:#a9bdd0} [stroke="#c9d3dd"]{stroke:#405367} [fill="#405367"]{fill:#a9bdd0} [fill="#edf3f8"]{fill:#1d2a36} [fill="#e9f5ef"]{fill:#173b2d} [fill="#fff2de"]{fill:#493517} }
+</style>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="#405367"/></marker></defs>
+<rect width="1040" height="430" rx="12" fill="#ffffff"/>
+<g font-family="system-ui,-apple-system,Segoe UI,sans-serif" fill="#182b3d">
+<text x="24" y="35" font-size="21" font-weight="700">Workflow: the life of one node</text>
+<text x="24" y="60" font-size="14">Each reconcile moves every node that can move. A settled node never changes again.</text>
+<g stroke="#7890a6" stroke-width="1.5" fill="#edf3f8">
+<rect id="waiting" x="30" y="150" width="150" height="68" rx="8"/>
+<rect id="checks" x="250" y="150" width="190" height="68" rx="8"/>
+<rect id="running" x="510" y="150" width="190" height="68" rx="8"/>
+<rect id="succeeded" x="790" y="100" width="210" height="60" rx="8" fill="#e9f5ef"/>
+<rect id="failed" x="790" y="210" width="210" height="60" rx="8" fill="#fff2de"/>
+<rect id="skipped" x="250" y="290" width="190" height="68" rx="8" fill="#fff2de"/>
+</g>
+<g text-anchor="middle" font-size="17" font-weight="650">
+<text x="105" y="177">Waiting</text><text x="345" y="177">Needs settled</text><text x="605" y="177">Running</text><text x="895" y="126">Succeeded</text><text x="895" y="236">Failed</text><text x="345" y="317">Skipped</text>
+</g>
+<g text-anchor="middle" font-size="12">
+<text x="105" y="199">a need is not settled</text>
+<text x="345" y="199">when, parallelism</text>
+<text x="605" y="199">intent, create, receipt</text>
+<text x="895" y="146">outcome shipped</text>
+<text x="895" y="256">other outcome, Task gone</text>
+<text x="345" y="339">no Task is created</text>
+</g>
+<g fill="none" stroke="#405367" stroke-width="1.8" marker-end="url(#arrow)">
+<path id="to-checks" d="M180 184 H248"/>
+<path id="to-running" d="M440 184 H508"/>
+<path id="to-succeeded" d="M700 172 L788 136"/>
+<path id="to-failed" d="M700 196 L788 234"/>
+<path id="to-skipped" d="M345 218 V288"/>
+</g>
+<g font-size="12" fill="#405367" text-anchor="middle">
+<text x="474" y="170">a place</text>
+<text x="474" y="210">is free</text>
+<text x="358" y="250" text-anchor="start">when: succeeded,</text>
+<text x="358" y="266" text-anchor="start">a need did not succeed</text>
+</g>
+<path d="M25 380 H1015" stroke="#c9d3dd"/>
+<g font-size="14">
+<text x="25" y="404">The Task is named &lt;workflow&gt;-&lt;node&gt;: a repeated decision finds it and adopts it, never a second Task.</text>
+</g>
+</g>
+</svg>

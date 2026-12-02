@@ -45,6 +45,14 @@ under a key and a name that the scheduled time fixes. It adopts a Task that
 carries its uid and never creates a second one. `e2e_cron_task` holds it
 to that, on the file store with a test clock.
 
+The [Workflow controller](controllers/workflow.md) creates a Task for each
+node of a Workflow when the nodes it needs are settled, intent before the
+create and receipt after, under a key and a name that the node fixes. It
+adopts a Task that carries its uid and never creates a second one. A
+deleted Workflow keeps its finalizer until its Tasks are gone.
+`e2e_workflow` holds it to that, on the file store with a test clock and
+the fake runtime.
+
 The [Gateway controller](controllers/gateway.md) is three controllers over
 the `Gateway` port in `fleet_api::gateway`. The `fleet-gateway` adapter
 crate depends on no Fleet crate but `fleet-api` and `fleet-exec`, and has a
@@ -96,7 +104,8 @@ fleet-dev          tooling        `cargo xtask`: gate and release
   one. Only fleet-controllers names `FieldManager::TaskController`,
   `FieldManager::ChangeRequestController`, `FieldManager::ForgeController`,
   `FieldManager::GatewayController`, `FieldManager::ConversationController`,
-  `FieldManager::ListenerController` and `FieldManager::CronTaskController`,
+  `FieldManager::ListenerController`, `FieldManager::CronTaskController` and
+  `FieldManager::WorkflowController`,
   only fleet-api and fleet-controllers
   name `FieldManager::Plugin`; only fleet-manager's `result` and `declare`
   verbs name `FieldManager::Worker`, only fleet-manager's `send` and
@@ -958,7 +967,12 @@ refused.
   `crontask.fleet.dev/` labels, which no other create or spec update sets or
   changes. `retire_scheduled_task`, under the lease, deletes such a Task
   only with its `uid` and its CronTask's uid label, and only once it is
-  Concluded unless the CronTask's policy is `Replace`.
+  Concluded unless the CronTask's policy is `Replace`. `create_fenced` also
+  takes the Workflow's controller for a node's Task, the one create that
+  may carry the `workflow.fleet.dev/` labels, which no other create or spec
+  update sets or changes. `retire_workflow_task`, under the lease, deletes
+  such a Task only with its `uid` and its Workflow's uid label, running or
+  not.
 - A Board's log is `boards/<name>/<seq>.jsonl` segments, one event per line,
   each segment named by its first `seq`, and a `<seq>.keys` file beside each
   with the `(source, key, seq)` of its keyed events. `append_events` is the
@@ -967,7 +981,9 @@ refused.
   (`Source::Task`), under the lease, as the next bullet says, and as itself
   (`Source::Controller`, `controller/task-controller`), under the lease,
   for its `fleet.task.*` events on Board `fleet`
-  (`kinds::may_append_events`). Under the lock it checks each event
+  (`kinds::may_append_events`). WorkflowController calls it as itself
+  (`controller/workflow-controller`), under the lease, for its
+  `fleet.workflow.*` events on Board `fleet`. Under the lock it checks each event
   (`event::validate_publish_from`: the type grammar, the `fleet.` prefix,
   refused for every source but a controller,
   256 characters for `subject`, `key` and `correlation`, the Board's

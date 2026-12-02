@@ -15,7 +15,7 @@ and only the store's typed append writes the log.
 
 `fleet init` makes the Board `shared`, and `fleet event` uses it when you
 give no `--board`. `fleet init` also makes the Board `fleet`, where
-TaskController publishes Fleet's own events. See
+TaskController and WorkflowController publish Fleet's own events. See
 [Board `fleet`](#board-fleet). Write a Board of your own when a group of events needs
 other limits, or when its readers must not see other events.
 
@@ -377,6 +377,20 @@ These rules apply:
   TaskController writes `status.fleetEvents` from what the status holds,
   with `started` set, also when the Task has no declaration and no result.
   Then it publishes only what comes after.
+
+### Workflow events
+
+WorkflowController publishes `fleet.workflow.phase` when a Workflow's
+phase changes, and `fleet.workflow.node` when a node's phase changes. The
+source is `controller/workflow-controller`, and the subject is the
+Workflow's name. The [Workflow page](workflow.md#events) lists their
+`data` and keys. The Workflow's `status.pendingEvents` holds an event
+until the manager appends it. When the Board refuses an event, the manager
+drops it.
+
+```sh
+fleet event subscribe lead --board fleet --type fleet.workflow.phase
+```
 
 ## Lifecycle
 

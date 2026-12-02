@@ -137,6 +137,11 @@ transition rules.
 - A [Conversation](conversation.md) can create a Task, and ties it to its
   thread.
 - A [plugin](plugin-kinds.md) can create and act on Tasks.
+- A [CronTask](cron-task.md) creates a Task at each scheduled time. It
+  labels the Task `crontask.fleet.dev/name` and `crontask.fleet.dev/uid`.
+- A [Workflow](workflow.md) creates a Task for each node. It labels the
+  Task `workflow.fleet.dev/name` and `workflow.fleet.dev/uid`. Only the
+  creating controller sets these labels, and nobody changes them.
 
 ## Worker result
 
