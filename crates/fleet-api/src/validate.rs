@@ -281,8 +281,15 @@ fn validate_workflow_spec(spec: &Value) -> Result<(), StoreError> {
             )));
         }
         refuse_amendments(&at, &node.spec)?;
-        validate_spec(task::KIND, &s.node_task_spec(node))
+        let merged = s.node_task_spec(node);
+        validate_spec(task::KIND, &merged)
             .map_err(|e| StoreError::Invalid(format!("{at} over spec.template.spec: {e}")))?;
+        if !node.needs.is_empty() && merged["brief"].as_str().is_none_or(str::is_empty) {
+            return Err(StoreError::Invalid(format!(
+                "node {:?} has needs but no brief: give it a brief, in its spec or in spec.template.spec",
+                node.id
+            )));
+        }
     }
     Ok(())
 }

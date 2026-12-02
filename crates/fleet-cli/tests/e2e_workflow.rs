@@ -441,6 +441,16 @@ fn apply_refuses_a_graph_that_cannot_run_and_names_the_node() {
     amended["spec"]["nodes"][0]["spec"]["amendments"] =
         json!([{"text": "and the docs", "from": "cli/me", "at": 1, "generation": 2}]);
     refused(amended, &["amendments"]);
+    let mut silent = diamond();
+    silent["spec"]["template"]["spec"]
+        .as_object_mut()
+        .expect("a template spec")
+        .remove("brief");
+    silent["spec"]["nodes"][2]["spec"] = json!({});
+    refused(silent, &["\"c\"", "brief"]);
+    let mut blank = diamond();
+    blank["spec"]["nodes"][2]["spec"]["brief"] = json!("");
+    refused(blank, &["\"c\"", "brief"]);
     let mut forged = support::task("forged", false);
     forged["metadata"]["labels"]["workflow.fleet.dev/name"] = json!("ship");
     env.apply(forged)

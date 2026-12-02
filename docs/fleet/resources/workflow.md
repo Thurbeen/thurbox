@@ -88,6 +88,9 @@ at fault, the refusal names it.
 - `template.spec` or a node's `spec` has `amendments` (`fleet amend` adds
   them to one Task);
 - `template.spec` merged with a node's `spec` is not a valid Task spec;
+- a node has needs, and `template.spec` merged with its `spec` has no
+  `brief` or an empty one. A Task without a brief is interactive, and the
+  section that quotes the needs would become its whole brief;
 - `parallelism` is 0.
 
 The name of a Workflow is at most 190 characters, so that the name of each
