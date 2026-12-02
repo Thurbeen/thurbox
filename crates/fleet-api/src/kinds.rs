@@ -1,5 +1,5 @@
 use crate::store::FieldManager;
-use crate::{board, change_request, conversation, cron_task, listener, task};
+use crate::{board, change_request, conversation, cron_task, listener, task, workflow};
 
 pub const BUILT_IN: &[&str] = &[
     task::KIND,
@@ -10,6 +10,7 @@ pub const BUILT_IN: &[&str] = &[
     listener::KIND,
     cron_task::KIND,
     board::KIND,
+    workflow::KIND,
 ];
 
 pub fn is_served(kind: &str) -> bool {
@@ -23,6 +24,7 @@ pub fn controller_of(kind: &str) -> Option<FieldManager> {
         conversation::KIND => Some(FieldManager::ConversationController),
         listener::KIND => Some(FieldManager::ListenerController),
         cron_task::KIND => Some(FieldManager::CronTaskController),
+        workflow::KIND => Some(FieldManager::WorkflowController),
         _ => None,
     }
 }
@@ -42,6 +44,7 @@ pub fn status_owner(kind: &str, field: &str) -> Option<FieldManager> {
         listener::KIND if listener::UNOWNED_FIELDS.contains(&field) => None,
         listener::KIND => Some(FieldManager::ListenerController),
         cron_task::KIND => Some(FieldManager::CronTaskController),
+        workflow::KIND => Some(FieldManager::WorkflowController),
         _ => None,
     }
 }
@@ -50,9 +53,9 @@ pub fn may_create(kind: &str, by: &FieldManager) -> bool {
     match by {
         FieldManager::Apply => true,
         FieldManager::Listener(_) => matches!(kind, conversation::KIND | listener::KIND),
-        FieldManager::ConversationController | FieldManager::CronTaskController => {
-            kind == task::KIND
-        }
+        FieldManager::ConversationController
+        | FieldManager::CronTaskController
+        | FieldManager::WorkflowController => kind == task::KIND,
         FieldManager::GatewayController => kind == conversation::KIND,
         _ => false,
     }
@@ -68,6 +71,14 @@ pub fn may_set_cron_task_labels(by: &FieldManager) -> bool {
 
 pub fn may_retire_scheduled_task(by: &FieldManager) -> bool {
     *by == FieldManager::CronTaskController
+}
+
+pub fn may_set_workflow_labels(by: &FieldManager) -> bool {
+    *by == FieldManager::WorkflowController
+}
+
+pub fn may_retire_workflow_task(by: &FieldManager) -> bool {
+    *by == FieldManager::WorkflowController
 }
 
 pub fn is_listener_of(by: &FieldManager, account: &str) -> bool {
@@ -134,7 +145,10 @@ pub fn may_append_events(by: &FieldManager, source: &crate::event::Source) -> bo
     match (by, source) {
         (FieldManager::Cli, Source::Cli(_)) => true,
         (FieldManager::TaskController, Source::Task(_)) => true,
-        (FieldManager::TaskController, Source::Controller(c)) => *c == ControllerSource::of(by),
+        (
+            FieldManager::TaskController | FieldManager::WorkflowController,
+            Source::Controller(c),
+        ) => *c == ControllerSource::of(by),
         _ => false,
     }
 }
@@ -146,6 +160,7 @@ pub fn may_record_delivery(by: FieldManager) -> bool {
 pub fn finalizers_on_create(kind: &str) -> Vec<String> {
     match kind {
         task::KIND => vec![task::RELEASE_FINALIZER.to_string()],
+        workflow::KIND => vec![workflow::FINALIZER.to_string()],
         _ => Vec::new(),
     }
 }

@@ -45,6 +45,14 @@ under a key and a name that the scheduled time fixes. It adopts a Task that
 carries its uid and never creates a second one. `e2e_cron_task` holds it
 to that, on the file store with a test clock.
 
+The [Workflow controller](controllers/workflow.md) creates a Task for each
+node of a Workflow when the nodes it needs are settled, intent before the
+create and receipt after, under a key and a name that the node fixes. It
+adopts a Task that carries its uid and never creates a second one. A
+deleted Workflow keeps its finalizer until its Tasks are gone.
+`e2e_workflow` holds it to that, on the file store with a test clock and
+the fake runtime.
+
 The [Gateway controller](controllers/gateway.md) is three controllers over
 the `Gateway` port in `fleet_api::gateway`. The `fleet-gateway` adapter
 crate depends on no Fleet crate but `fleet-api` and `fleet-exec`, and has a
@@ -96,7 +104,8 @@ fleet-dev          tooling        `cargo xtask`: gate and release
   one. Only fleet-controllers names `FieldManager::TaskController`,
   `FieldManager::ChangeRequestController`, `FieldManager::ForgeController`,
   `FieldManager::GatewayController`, `FieldManager::ConversationController`,
-  `FieldManager::ListenerController` and `FieldManager::CronTaskController`,
+  `FieldManager::ListenerController`, `FieldManager::CronTaskController` and
+  `FieldManager::WorkflowController`,
   only fleet-api and fleet-controllers
   name `FieldManager::Plugin`; only fleet-manager's `result` and `declare`
   verbs name `FieldManager::Worker`, only fleet-manager's `send` and
@@ -281,7 +290,10 @@ Guarantees, each with its test:
   without a send. Its receipt sets `status.brief` to its key and
   generation. A delivered amendment re-opens a Concluded Task to Briefed,
   with `Concluded=False/Amended`, and keeps the old result. `fleet send
-  --answers` to a Concluded Task appends an amendment, not a message. A plugin's
+  --answers` to a Concluded Task appends an amendment, not a message. The
+  store refuses every amendment to a Workflow node's Task that has a result.
+  It also refuses the retry of an amendment to that Task. It also refuses
+  every status write that changes that result. A plugin's
   `amends[]` verb applies the same mutation and checks as
   `plugin/<name>`, with a required `ifGeneration`: on any other generation
   the store refuses it, and `host.verbs` records the refusal.
@@ -619,6 +631,7 @@ Guarantees, each with its test in
   unreadable is counted by reason on the account's Listener, created by the
   verb if the manager has not yet, with `lastFaultAt` for the listener's
   own faults.
+
 - **Numbered on first sight.** The first pass reads the thread's history
   (the newest 200) where the account has it, and numbers it with the
   spooled events in one revision, oldest first by the platform's time:
@@ -630,14 +643,17 @@ Guarantees, each with its test in
   500 delivery ids numbered are kept so a redelivery after the drain is
   still a no-op. The spool is numbered even while the history is Unknown;
   the read is retried after the platform's `retryAfter` or one `pollMs`.
+
 - **Backstop.** While Tied and active (a message within `activeMs`), the
   history is read again every `pollMs` after the newest message; a changed
   text is an edit. Capabilities are asked once per account per sweep, and
   a platform without history is never read.
+
 - **Tied until readably gone.** A Conversation whose `status.task` names a
   created Task asks for that Task every pass; readable absence, or another
   Task under the name, makes it Orphaned with `Tied/TaskGone`, the messages
   kept. An Unknown Task changes nothing.
+
 - **End of life.** A thread retires once it had no message for
   `gateway.retainMs` (seven days by default) since the later of its last
   message, its orphaning and its creation, and is Untied, Orphaned, or
@@ -664,9 +680,11 @@ Guarantees, each with its test in
   nor does one whose Task runs; it is looked at again every `pollMs`.
   While the tied Task is being deleted, new messages wait to be judged
   until the thread is Orphaned, so none is lost in a Tied thread.
+
 - **One write.** The status lands through `record_received`, which checks
   the controller's fields as `update_status` does and lets `received`,
   which nobody owns, only lose entries, never gain or alter one.
+
 - **Admission.** Every message numbered above `judged` is judged once, by
   `admit` over the route and the people table, and only a message the
   listener delivered (`via` `connection` or `signature`) can start a Task
@@ -676,6 +694,7 @@ Guarantees, each with its test in
   for the thread's starter where the account has history, for the Task a
   Fleet-opened thread's marker names, and for the route while it left the
   config; `judged` then moves to the revision judged.
+
 - **Start.** In an Untied thread, an admitted message that meets
   `route.mention` (`required`: it mentions Fleet; `top-level`: it is the
   thread's starter), or with `spec.direct` is the thread's starter or
@@ -689,6 +708,7 @@ Guarantees, each with its test in
   to it (`n` 0) and starts nothing; one whose Task is readably gone, or
   whose starter was removed, may; one whose Task is Unknown, or whose
   starter is Fleet's without a readable marker, ignores mentions.
+
 - **Workspace.** On a route whose workspace is `{base}`, that directory is
   a base: every Task of one thread gets `["file://<base>/<conversation
   name>"]` (`conversation::thread_dir`, computed purely), and the create's
@@ -714,6 +734,7 @@ Guarantees, each with its test in
   every `pollMs`, not counted as an attempt, until it lands. A busy tie
   whose trigger message left the mirror is withdrawn, and the next Task
   takes the next number.
+
 - **Adopt.** A create with no receipt, or an Unknown one, asks for the Task
   under the name: one carrying this Conversation's uid label is adopted
   (`Created { adopted }`), one with another label is a refusal, readable
@@ -722,6 +743,7 @@ Guarantees, each with its test in
   refusal waits `RETRY_DELAY_MS` first. Only the controller's fenced create
   may set the `gateway.fleet.dev/conversation` labels, and nothing changes
   them afterwards.
+
 - **Refuse.** A person not on the allowlist who mentions Fleet, or with
   `spec.direct` starts the thread, gets one refusal post per author and
   thread, the route's `refusal` or the default, under
@@ -732,6 +754,7 @@ Guarantees, each with its test in
   in the mirror, or by one `since` read where the platform reads markers
   back, a complete read without it being one more attempt; where it cannot
   be found, `NeedsAttention/PostUnconfirmed` and no repeat.
+
 - **Reactions at admission.** Where `gateway.reactions` is on and the
   account's capabilities say `reactions`, a create that answers `Created`
   marks its trigger `working`; one that answers `WorkspaceBusy` marks its
@@ -958,7 +981,12 @@ refused.
   `crontask.fleet.dev/` labels, which no other create or spec update sets or
   changes. `retire_scheduled_task`, under the lease, deletes such a Task
   only with its `uid` and its CronTask's uid label, and only once it is
-  Concluded unless the CronTask's policy is `Replace`.
+  Concluded unless the CronTask's policy is `Replace`. `create_fenced` also
+  takes the Workflow's controller for a node's Task, the one create that
+  may carry the `workflow.fleet.dev/` labels, which no other create or spec
+  update sets or changes. `retire_workflow_task`, under the lease, deletes
+  such a Task only with its `uid` and its Workflow's uid label, running or
+  not.
 - A Board's log is `boards/<name>/<seq>.jsonl` segments, one event per line,
   each segment named by its first `seq`, and a `<seq>.keys` file beside each
   with the `(source, key, seq)` of its keyed events. `append_events` is the
@@ -967,7 +995,9 @@ refused.
   (`Source::Task`), under the lease, as the next bullet says, and as itself
   (`Source::Controller`, `controller/task-controller`), under the lease,
   for its `fleet.task.*` events on Board `fleet`
-  (`kinds::may_append_events`). Under the lock it checks each event
+  (`kinds::may_append_events`). WorkflowController calls it as itself
+  (`controller/workflow-controller`), under the lease, for its
+  `fleet.workflow.*` events on Board `fleet`. Under the lock it checks each event
   (`event::validate_publish_from`: the type grammar, the `fleet.` prefix,
   refused for every source but a controller,
   256 characters for `subject`, `key` and `correlation`, the Board's

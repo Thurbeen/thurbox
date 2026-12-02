@@ -231,6 +231,7 @@ Before you enable a service:
    hand, one from a 2.x install or an old build, one on another config
    directory. Stop it with Ctrl-C or SIGTERM: it then releases the lease
    and keeps the sessions.
+
 4. Start the service. Check that `fleet version --json` shows the service's
    process as the holder.
 
@@ -357,23 +358,29 @@ Remove each item only after you have checked that it holds no work you keep.
 
   Do the same on each 2.x remote machine, with the socket its `hosts.toml`
   entry named.
+
 - **The automation heartbeat and timer.** `thurbox-cli doctor` names a
   heartbeat window and an enabled `thurbox-automations.timer` that still run
   `thurbox-cli automation tick`, and prints the command that removes each.
+
 - **2.x worktrees.** 2.x made them under
   `~/.local/share/thurbox/worktrees` by default, on each machine. In each
   repository, `git worktree list` shows them. Push or save their work, then
   run `git worktree remove PATH` and `git worktree prune`.
+
 - **Files 3.x does not read.** `hosts.toml`, `agents.toml`, `hooks.toml`
   and `settings.toml.v2` in `~/.config/thurbox`, and `thurbox.db`,
   `thurbox.db.migrated` and `automation-tick.*` in `~/.local/share/thurbox`.
   Delete `thurbox.db` only after `thurbox-cli migrate` has read it.
+
 - **Hooks in agents' own configs.** 2.x installed status hooks into the
   config directory of some agents. A hook that runs a `thurbox-cli` command
   that 3.x does not have only fails. Remove it. Fleet 3 sets each harness's
   hooks at launch, except Kimi Code's: `fleet integration install kimi`.
+
 - **Old binaries and old builds.** A second copy of `fleet` or `thurbox` in
   another directory, and a manager that runs it ([step 4](#4-run-one-manager-per-store)).
+
 - **The Fleet 2 config and store.** Keep `config.toml.v2`, `store-v1.v2`
   and your saved records while you need the history. Delete them after
   that.

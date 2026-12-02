@@ -54,6 +54,7 @@ pub mod talk;
 pub mod task;
 pub mod task_event;
 pub mod validate;
+pub mod workflow;
 pub mod workspace;
 
 pub use meta::{API_VERSION, Millis, Object, ObjectMeta, OwnerReference};

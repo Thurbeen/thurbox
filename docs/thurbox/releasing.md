@@ -117,12 +117,14 @@ The header badge only offers the line. 3.x carries the same rule with
    CI's `install-e2e` job read it. The installers fall back to
    `thurbox-v<V>-checksums.txt` only for a pinned 2.x release.
    `scripts/install.bats` fails when `cd.yml` names the old file.
+
 2. **"Latest"**: 3.0.0 is GitHub's "Latest". Fresh one-liner installs get 3.x,
    and v2.2.3–v2.83.6 installs stop auto-updating (they see 3.x, skip it, and
    never look for a 2.x) until their user runs a 2.x installer once. That is safe
    but stale. A 2.x maintenance release cut after 3.0.0 is behind the highest
    tag, so `cd.yml`'s `newest` step publishes it with `make_latest: false`, and
    only the line-rule updaters find it.
+
 3. **Package channels**: the existing names — Homebrew `thurbox`, AUR `thurbox`
    and `thurbox-bin`, Chocolatey `thurbox`, winget `Thurbeen.thurbox` — carry 2.x
    for good, so `brew upgrade`, an AUR helper, `choco upgrade` or `winget upgrade`
@@ -133,11 +135,13 @@ The header badge only offers the line. 3.x carries the same rule with
    (`channels=false`), and only the newest 2.x tag is pushed to those names
    (`scripts/ci/release-line.sh`), including a 2.x maintenance release cut after
    3.x exists.
+
 4. **Installers**: `scripts/install.{sh,ps1}` install `releases/latest` unless
    given a version, so a 2.x user re-running the one-liner gets 3.x.
    `VERSION=v2.x.y` (`THURBOX_VERSION` on Windows) pins 2.x. A Nix flake input
    that follows `main` builds 3.x on its next `nix flake update`; point it at
    `v2.x` or a 2.x tag to stay on 2.x.
+
 5. **State**: 3.x keeps 2.x's names: the config directory `~/.config/thurbox`,
    the data directory `~/.local/share/thurbox`, the interface's `thurbox` tmux
    socket, and Fleet's `~/.config/fleet` and `~/.local/share/fleet`. Fleet 3's

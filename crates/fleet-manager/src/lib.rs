@@ -2,10 +2,12 @@ mod cron_tasks;
 mod execution;
 mod fleet_events;
 mod outbox;
+mod owned_tasks;
 pub mod plugins;
 mod subscriptions;
 mod telemetry;
 pub mod verbs;
+mod workflows;
 
 pub use telemetry::{Engine, identify, manager_lease};
 
@@ -564,6 +566,7 @@ impl Manager<'_> {
             report.waiting = waiting.into_iter().map(|w| (w.session, w.mark)).collect();
             busy |= self.sweep_change_requests(&tasks, lease, opts.lease_ttl, report)?;
             busy |= self.sweep_cron_tasks(lease, opts.lease_ttl, report)?;
+            busy |= self.sweep_workflows(lease, opts.lease_ttl, report)?;
             let mut cache = GatewayCache::default();
             busy |= self.sweep_conversations(lease, opts.lease_ttl, report, &mut cache)?;
             busy |= self.sweep_listeners(lease, opts.lease_ttl, report, &mut cache)?;
@@ -2386,7 +2389,8 @@ impl Manager<'_> {
             | Action::React { .. }
             | Action::DeleteTask { .. }
             | Action::RemoveDir { .. }
-            | Action::RetireScheduled { .. } => Observation::Known(EffectOutcome::Failed {
+            | Action::RetireScheduled { .. }
+            | Action::RetireWorkflowTask { .. } => Observation::Known(EffectOutcome::Failed {
                 why: format!("{} is not a Task controller effect", effect.action.name()),
             }),
         }

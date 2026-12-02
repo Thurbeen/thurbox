@@ -49,6 +49,7 @@ forbidden_methods = [
   "change", "mark_ready", "whoami", "call", "admit", "plugin_mutate",
   "history", "capabilities", "post", "react",
   "receive_event", "record_received", "record_beat", "record_refusal", "retire_conversation_task",
+  "retire_workflow_task",
   "append_events",
 ]
 
@@ -344,6 +345,7 @@ clippy_guards = [
 "fleet_api::store::FieldManager::ConversationController" = ["fleet-api", "fleet-controllers"]
 "fleet_api::store::FieldManager::ListenerController" = ["fleet-api", "fleet-controllers"]
 "fleet_api::store::FieldManager::CronTaskController" = ["fleet-api", "fleet-controllers"]
+"fleet_api::store::FieldManager::WorkflowController" = ["fleet-api", "fleet-controllers"]
 "fleet_api::store::FieldManager::Worker" = ["fleet-api", "fleet-manager"]
 "fleet_api::store::FieldManager::Apply" = ["fleet-api", "fleet-manager", "fleet-store"]
 "fleet_api::store::FieldManager::Cli" = ["fleet-api", "fleet-manager", "fleet-store"]

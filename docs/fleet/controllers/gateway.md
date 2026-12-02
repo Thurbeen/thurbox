@@ -769,7 +769,9 @@ the child's `status.declared` already holds it. A child logs its
 Drafts, result and change news as every Task does. The parent
 answers with `fleet send CHILD --answers ID TEXT`, which records the child's
 `status.answered`. An answer to a Concluded child re-opens it as an
-amendment, so the child's next result reaches the parent. A summary or
+amendment, so the child's next result reaches the parent. The exception is
+the Task of a [Workflow](../resources/workflow.md) node that has a result:
+the store refuses the amendment. A summary or
 declaration text over 4 000 bytes is not quoted. The entry gives its size
 and `fleet get task CHILD` to read it, so
 that the entry stays short enough to type. Only the parent speaks in the

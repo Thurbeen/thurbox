@@ -53,6 +53,7 @@ these:
 
 - **An own file.** Fleet owns the whole file. The agent must merge it with
   the user's files, for example one file in a hooks directory.
+
 - **A block.** Fleet appends the block to a file that the user also edits.
   A first and a last comment line name Fleet:
 

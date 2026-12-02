@@ -16,6 +16,7 @@ use fleet_api::forge::Forge;
 use fleet_api::gateway::Gateway;
 use fleet_api::result::{Outcome, TaskResult};
 use fleet_api::runtime::Runtime;
+use fleet_api::workflow::{WorkflowSpec, WorkflowStatus};
 use fleet_api::{API_VERSION, Object, Observation, Store, StoreError};
 use fleet_forge::{ForgeHosts, HostConfig, HostKind};
 use fleet_gateway::{GatewayAccounts, Platform, account_digest, listener_account};
@@ -155,7 +156,7 @@ enum Command {
         #[arg(long, value_name = "KEY", conflicts_with_all = ["text", "answers", "json"])]
         drop: Option<String>,
         #[arg(
-            help = "A declared Question this message answers, by id; repeatable. Recorded in the Task's status.answered, first answer wins. On a Concluded Task the message is an amendment that re-opens it"
+            help = "A declared Question this message answers, by id; repeatable. Recorded in the Task's status.answered, first answer wins. On a Concluded Task the message is an amendment that re-opens it, except a Workflow node's Task, which refuses it"
         )]
         #[arg(long = "answers", value_name = "ID")]
         answers: Vec<String>,
@@ -3576,6 +3577,7 @@ fn canonical_kind(kind: &str) -> String {
         "conversation" => fleet_api::conversation::KIND.to_string(),
         "listener" => fleet_api::listener::KIND.to_string(),
         "crontask" => fleet_api::cron_task::KIND.to_string(),
+        "workflow" => fleet_api::workflow::KIND.to_string(),
         "board" => fleet_api::board::KIND.to_string(),
         _ => kind.to_string(),
     }
@@ -4244,6 +4246,11 @@ fn status_summary(obj: &Object) -> Value {
                 .as_object()
                 .map_or_else(|| json!({}), |o| json!(o)),
         );
+    } else if obj.kind == fleet_api::workflow::KIND {
+        for k in ["observedGeneration", "pendingEvents"] {
+            own.insert(k.to_string(), field(k));
+        }
+        own.insert("nodes".to_string(), workflow_nodes(obj));
     } else if !fleet_api::kinds::is_served(&obj.kind) {
         own.insert("status".into(), obj.status.clone());
     } else {
@@ -4283,6 +4290,63 @@ fn status_summary(obj: &Object) -> Value {
         );
     }
     summary
+}
+
+fn workflow_nodes(obj: &Object) -> Value {
+    let nodes = serde_json::from_value::<WorkflowSpec>(obj.spec.clone())
+        .map(|spec| spec.nodes)
+        .unwrap_or_default();
+    let status: WorkflowStatus = serde_json::from_value(obj.status.clone()).unwrap_or_default();
+    Value::Array(
+        nodes
+            .iter()
+            .map(|node| {
+                let st = status.nodes.get(&node.id).cloned().unwrap_or_default();
+                json!({
+                    "id": node.id,
+                    "needs": node.needs,
+                    "when": node.when,
+                    "phase": st.phase,
+                    "task": st.task,
+                    "outcome": st.outcome,
+                    "reason": st.reason,
+                })
+            })
+            .collect(),
+    )
+}
+
+fn print_workflow_nodes(nodes: &[Value]) {
+    println!(
+        "{:<24} {:<24} {:<10} {:<32} OUTCOME",
+        "NODE", "NEEDS", "PHASE", "TASK"
+    );
+    for n in nodes {
+        let text = |k: &str| n[k].as_str().unwrap_or("-").to_string();
+        let needs: Vec<&str> = n["needs"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        let needs = if needs.is_empty() {
+            "-".to_string()
+        } else {
+            needs.join(",")
+        };
+        let reason = n["reason"]
+            .as_str()
+            .map(|r| format!(" ({r})"))
+            .unwrap_or_default();
+        println!(
+            "{:<24} {:<24} {:<10} {:<32} {}{reason}",
+            text("id"),
+            needs,
+            text("phase"),
+            text("task"),
+            text("outcome")
+        );
+    }
 }
 
 fn print_status(s: &Value) {
@@ -4331,6 +4395,9 @@ fn print_status(s: &Value) {
     }
     if !s["result"].is_null() {
         println!("result {}", s["result"]);
+    }
+    if let Some(nodes) = s["nodes"].as_array() {
+        print_workflow_nodes(nodes);
     }
     if s["kind"] == fleet_api::change_request::KIND && !s["revision"].is_null() {
         println!(

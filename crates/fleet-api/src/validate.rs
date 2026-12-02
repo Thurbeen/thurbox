@@ -12,6 +12,7 @@ use crate::listener::{self, ListenerSpec};
 use crate::meta::{API_VERSION, Object};
 use crate::store::StoreError;
 use crate::task::{self, TaskSpec};
+use crate::workflow::{self, WorkflowSpec};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub fn validate_name(name: &str) -> Result<(), StoreError> {
@@ -57,7 +58,24 @@ pub fn validate_object(obj: &Object) -> Result<(), StoreError> {
     for o in &obj.metadata.owner_references {
         validate_name(&o.name)?;
     }
-    validate_spec(&obj.kind, &obj.spec)
+    validate_spec(&obj.kind, &obj.spec)?;
+    if obj.kind == workflow::KIND {
+        validate_workflow_task_names(&obj.metadata.name, &obj.spec)?;
+    }
+    Ok(())
+}
+
+fn validate_workflow_task_names(name: &str, spec: &Value) -> Result<(), StoreError> {
+    let s: WorkflowSpec = typed(workflow::KIND, spec)?;
+    for node in &s.nodes {
+        validate_name(&workflow::task_name(name, &node.id)).map_err(|e| {
+            StoreError::Invalid(format!(
+                "node {:?}: its Task's name does not fit: {e}",
+                node.id
+            ))
+        })?;
+    }
+    Ok(())
 }
 
 pub fn validate_spec(kind: &str, spec: &Value) -> Result<(), StoreError> {
@@ -109,6 +127,7 @@ pub fn validate_spec(kind: &str, spec: &Value) -> Result<(), StoreError> {
             return validate_name(&s.account);
         }
         cron_task::KIND => return validate_cron_task_spec(spec),
+        workflow::KIND => return validate_workflow_spec(spec),
         board::KIND => {
             let s: BoardSpec = typed(kind, spec)?;
             return s.validate().map_err(StoreError::Invalid);
@@ -203,7 +222,7 @@ fn validate_cron_task_spec(spec: &Value) -> Result<(), StoreError> {
         ));
     }
     for label in s.template.metadata.labels.keys() {
-        if cron_task::is_controller_label(label) || conversation::is_controller_label(label) {
+        if is_controller_label(label) {
             return Err(StoreError::Invalid(format!(
                 "spec.template.metadata.labels: {label} is set only by a controller"
             )));
@@ -221,6 +240,63 @@ fn validate_cron_task_spec(spec: &Value) -> Result<(), StoreError> {
         .map_err(|e| StoreError::Invalid(format!("spec.template.spec: {e}")))
 }
 
+fn is_controller_label(label: &str) -> bool {
+    cron_task::is_controller_label(label)
+        || conversation::is_controller_label(label)
+        || workflow::is_controller_label(label)
+}
+
+fn validate_workflow_spec(spec: &Value) -> Result<(), StoreError> {
+    let s: WorkflowSpec = typed(workflow::KIND, spec)?;
+    if s.parallelism == Some(0) {
+        return Err(StoreError::Invalid(
+            "spec.parallelism: leave it out, or give at least 1".into(),
+        ));
+    }
+    s.check_graph().map_err(StoreError::Invalid)?;
+    for label in s.template.metadata.labels.keys() {
+        if is_controller_label(label) {
+            return Err(StoreError::Invalid(format!(
+                "spec.template.metadata.labels: {label} is set only by a controller"
+            )));
+        }
+    }
+    if !s.template.spec.is_object() {
+        return Err(StoreError::Invalid(
+            "spec.template.spec: a map of Task spec fields".into(),
+        ));
+    }
+    refuse_amendments("spec.template.spec", &s.template.spec)?;
+    for node in &s.nodes {
+        let at = format!("spec.nodes[{:?}].spec", node.id);
+        if !node.spec.is_object() {
+            return Err(StoreError::Invalid(format!(
+                "{at}: a map of Task spec fields"
+            )));
+        }
+        refuse_amendments(&at, &node.spec)?;
+        let merged = s.node_task_spec(node);
+        validate_spec(task::KIND, &merged)
+            .map_err(|e| StoreError::Invalid(format!("{at} over spec.template.spec: {e}")))?;
+        if !node.needs.is_empty() && merged["brief"].as_str().is_none_or(str::is_empty) {
+            return Err(StoreError::Invalid(format!(
+                "node {:?} has needs but no brief: give it a brief, in its spec or in spec.template.spec",
+                node.id
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn refuse_amendments(at: &str, spec: &Value) -> Result<(), StoreError> {
+    if spec["amendments"].as_array().is_some_and(|a| !a.is_empty()) {
+        return Err(StoreError::Invalid(format!(
+            "{at}.amendments: a Workflow names no amendments; `fleet amend` adds them to one Task"
+        )));
+    }
+    Ok(())
+}
+
 pub fn validate_spec_update(kind: &str, old: &Value, new: &Value) -> Result<(), StoreError> {
     validate_spec(kind, new)?;
     if kind == change_request::KIND {
@@ -230,6 +306,16 @@ pub fn validate_spec_update(kind: &str, old: &Value, new: &Value) -> Result<(), 
             return Err(StoreError::Invalid(
                 "ChangeRequest spec is immutable; a different change is a different ChangeRequest"
                     .into(),
+            ));
+        }
+        return Ok(());
+    }
+    if kind == workflow::KIND {
+        let a: WorkflowSpec = typed(kind, old)?;
+        let b: WorkflowSpec = typed(kind, new)?;
+        if a != b {
+            return Err(StoreError::Invalid(
+                "Workflow spec is immutable; a different graph is a different Workflow".into(),
             ));
         }
         return Ok(());
@@ -332,6 +418,9 @@ pub fn validate_status(kind: &str, status: &Value) -> Result<(), StoreError> {
             .map(|_| ())
             .map_err(StoreError::Invalid),
         board::KIND => parse::<board::BoardStatus>("Board status", status)
+            .map(|_| ())
+            .map_err(StoreError::Invalid),
+        workflow::KIND => parse::<workflow::WorkflowStatus>("Workflow status", status)
             .map(|_| ())
             .map_err(StoreError::Invalid),
         _ => Err(StoreError::Invalid(

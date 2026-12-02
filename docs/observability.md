@@ -289,7 +289,8 @@ The identity attributes are the object's `fleet.kind`, `fleet.name`,
 `fleet.uid` and `fleet.generation`. `KIND` in `effect KIND` is one of
 `spawn`, `brief`, `deliver`, `release`, `revive`, `pause`, `resume`,
 `markReady`, `materialize` and `cleanWorkspace` for a Task, and `create`
-and `retireScheduled` for a CronTask. `VERB` is a runtime
+and `retireScheduled` for a CronTask, and `create` and
+`retireWorkflowTask` for a Workflow. `VERB` is a runtime
 protocol verb ([runtimes](runtime/README.md#the-runtime-protocol)) or a
 `workspace-git` verb (`make`, `release`, `discard`, `inspect`).
 
@@ -302,7 +303,7 @@ protocol verb ([runtimes](runtime/README.md#the-runtime-protocol)) or a
 
 The `fleet.controller` values are `TaskController`, `ForgeController`,
 `ChangeRequestController`, `ConversationController`, `ListenerController`,
-`CronTaskController` and `GatewayController`.
+`CronTaskController`, `WorkflowController` and `GatewayController`.
 
 These spans have the error status: a command with a non-zero exit, a
 `startup check` that finds no host, a reconcile that fails, a
@@ -310,8 +311,8 @@ runtime call that answers Unknown, and a `runtime-mux` or `workspace-git`
 call that answers Unknown.
 
 The Conversation and Gateway controllers' effects, gateway calls and Task
-creation by `fleet apply` have no span. A CronTask's Task creation is the
-`effect create` span.
+creation by `fleet apply` have no span. A CronTask's or a Workflow's Task
+creation is the `effect create` span.
 
 ## Metrics
 

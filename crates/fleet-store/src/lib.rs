@@ -23,6 +23,7 @@ use fleet_api::task::{self, TaskStatus};
 use fleet_api::validate::{
     validate_kind, validate_name, validate_object, validate_spec_update, validate_status,
 };
+use fleet_api::workflow;
 use fleet_api::{
     Clock, DeleteOutcome, FieldManager, LeaseToken, Millis, Object, Observation, Store, StoreError,
 };
@@ -554,6 +555,12 @@ fn apply_amendment(
             obj.key()
         )));
     }
+    if workflow::is_settled_node_task(obj) {
+        return Err(StoreError::Forbidden(format!(
+            "{} is a Workflow node with a result: its first result settled the node, so it takes no amendment; apply a new Workflow to run it again",
+            obj.key()
+        )));
+    }
     let mut st = task_status(obj)?;
     if st.phase == task::Phase::Stalled {
         return Err(StoreError::Forbidden(format!(
@@ -901,6 +908,13 @@ impl Store for FileStore {
                     )));
                 }
             }
+            for label in [workflow::NAME_LABEL, workflow::UID_LABEL] {
+                if labels.get(label) != obj.metadata.labels.get(label) {
+                    return Err(StoreError::Forbidden(format!(
+                        "the label {label} is set only by the Workflow's controller when it creates the Task, and never changes"
+                    )));
+                }
+            }
             if kind == task::KIND {
                 talk::check_parent_unchanged(&obj.metadata.labels, &labels)
                     .map_err(|why| StoreError::Forbidden(format!("{}: {why}", obj.key())))?;
@@ -977,6 +991,15 @@ impl Store for FileStore {
             }
         } else {
             check_owned(kind, &obj.status, &status, by)?;
+        }
+        if kind == task::KIND
+            && workflow::is_settled_node_task(&obj)
+            && obj.status.get("result") != status.get("result")
+        {
+            return Err(StoreError::Forbidden(format!(
+                "{} is a Workflow node with a result: its first result settled the node and never changes",
+                obj.key()
+            )));
         }
         if obj.status == status {
             return Ok(obj);
@@ -1058,6 +1081,12 @@ impl Store for FileStore {
             fleet_api::inbox::given_up(&st.inbox, &st.delivery_attempts, &st.deliveries, key)
                 .map_err(|why| StoreError::Forbidden(format!("{}: {why}", obj.key())))?
                 .clone();
+        if retry.is_some() && entry.amends.is_some() && workflow::is_settled_node_task(&obj) {
+            return Err(StoreError::Forbidden(format!(
+                "{} is a Workflow node with a result: its first result settled the node, so it takes no amendment; drop the entry instead",
+                obj.key()
+            )));
+        }
         st.inbox.retain(|e| e.key != key);
         if let Some(retry) = retry {
             let copy = retry.copy(entry);
@@ -1453,6 +1482,48 @@ impl Store for FileStore {
                 "{} is not Concluded; history keeps a running Task",
                 obj.key()
             )));
+        }
+        self.mark_deleted(obj)
+    }
+
+    fn retire_workflow_task(
+        &self,
+        name: &str,
+        uid: &str,
+        workflow_uid: &str,
+        by: FieldManager,
+        lease: &LeaseToken,
+    ) -> Result<DeleteOutcome, StoreError> {
+        if !kinds::may_retire_workflow_task(&by) {
+            return Err(StoreError::Forbidden(format!(
+                "{} does not retire a Workflow's Tasks",
+                by.name()
+            )));
+        }
+        let _guard = self.lock()?;
+        self.check_lease(lease)?;
+        let obj = self.read_existing(task::KIND, name)?;
+        if obj.metadata.uid != uid {
+            return Err(StoreError::Conflict {
+                key: obj.key(),
+                expected: 0,
+                actual: obj.metadata.resource_version,
+            });
+        }
+        if obj
+            .metadata
+            .labels
+            .get(workflow::UID_LABEL)
+            .map(String::as_str)
+            != Some(workflow_uid)
+        {
+            return Err(StoreError::Forbidden(format!(
+                "{} was not created for this Workflow",
+                obj.key()
+            )));
+        }
+        if obj.is_deleting() {
+            return Ok(DeleteOutcome::Marked);
         }
         self.mark_deleted(obj)
     }
@@ -1864,6 +1935,12 @@ fn check_conversation_labels(obj: &Object, by: &FieldManager) -> Result<(), Stor
         if cron_task::is_controller_label(label) && !kinds::may_set_cron_task_labels(by) {
             return Err(StoreError::Forbidden(format!(
                 "{}: the label {label} is set only by the CronTask's controller when it creates the Task",
+                obj.key()
+            )));
+        }
+        if workflow::is_controller_label(label) && !kinds::may_set_workflow_labels(by) {
+            return Err(StoreError::Forbidden(format!(
+                "{}: the label {label} is set only by the Workflow's controller when it creates the Task",
                 obj.key()
             )));
         }

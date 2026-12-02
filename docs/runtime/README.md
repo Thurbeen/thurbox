@@ -346,6 +346,7 @@ Changes from version 1:
   runtime that gets a place or a config it cannot use answers Unknown with
   why, and so does a version 2 request without a place. The runtime keeps no
   place config of its own.
+
 - **`manifest` reports places.** The request carries `places`, every
   configured place with its config. The answer adds
   `places: [{name, platform, dynamic, ready, why}]`:

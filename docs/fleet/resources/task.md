@@ -137,6 +137,11 @@ transition rules.
 - A [Conversation](conversation.md) can create a Task, and ties it to its
   thread.
 - A [plugin](plugin-kinds.md) can create and act on Tasks.
+- A [CronTask](cron-task.md) creates a Task at each scheduled time. It
+  labels the Task `crontask.fleet.dev/name` and `crontask.fleet.dev/uid`.
+- A [Workflow](workflow.md) creates a Task for each node. It labels the
+  Task `workflow.fleet.dev/name` and `workflow.fleet.dev/uid`. Only the
+  creating controller sets these labels, and nobody changes them.
 
 ## Worker result
 
@@ -202,7 +207,8 @@ full inbox. Nothing would deliver it. A plugin amends a Task through its plan's
 [Plugin operations](#plugin-operations). An amend is accepted while `WorkerGone`
 is True; it waits for the session, as `fleet send` does. Only the store's amend
 mutation can queue an entry with `amends`, or append to `spec.amendments`. A
-manifest that creates a Task with `amendments` is refused.
+manifest that creates a Task with `amendments` is refused. A Task of a
+[Workflow](workflow.md) node that has a result takes no amendment.
 
 The worker's assignment is the brief plus every amendment, in order.
 TaskController delivers an amendment as an inbox entry:
@@ -223,7 +229,8 @@ TaskController delivers an amendment as an inbox entry:
 `fleet send` is a conversational message. It changes no contract, leaves no
 trace in the spec and does not re-open a Concluded Task. The exception is
 `fleet send --answers` to a Concluded Task: the answer starts work, so
-`fleet send` appends it as an amendment, as `fleet amend` does. The
+`fleet send` appends it as an amendment, as `fleet amend` does. A
+[Workflow](workflow.md) node's Task that has a result refuses it. The
 amendment's reason is `answers ID`. Its inbox entry carries the `answers`.
 The worker's next result names the new generation, and the parent receives
 it. A different
