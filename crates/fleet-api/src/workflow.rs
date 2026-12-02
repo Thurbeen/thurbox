@@ -252,6 +252,8 @@ pub struct EffectRecord {
     pub task: String,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub unknowns: u32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub refusals: u32,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -266,6 +268,16 @@ impl EffectRecord {
                 None | Some(crate::Observation::Unknown { .. })
             );
         self.unknowns + u32::from(latest)
+    }
+
+    pub fn refused(&self) -> u32 {
+        let latest = matches!(
+            self.receipt.as_ref().map(|r| &r.outcome),
+            Some(crate::Observation::Known(
+                crate::plan::EffectOutcome::Failed { .. }
+            ))
+        );
+        self.refusals + u32::from(latest)
     }
 }
 

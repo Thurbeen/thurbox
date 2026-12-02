@@ -352,7 +352,7 @@ fn a_create_refused_three_times_fails_its_node() {
             "create/a": {"intent": {"action": "create", "at": T, "generation": 1},
                          "receipt": {"action": "create", "at": T, "outcome":
                             {"known": {"type": "failed", "why": "Task/ship-a exists"}}},
-                         "attempts": 3, "task": "ship-a"}
+                         "attempts": 3, "refusals": 2, "task": "ship-a"}
         }
     });
     let p = plan(&obj, &[task("ship-b", None)]);
@@ -473,4 +473,96 @@ fn a_need_whose_task_is_gone_is_quoted_as_it_settled() {
     let brief = brief_of_c(&p);
     assert!(brief.contains("ship-a says shipped"), "{brief}");
     assert!(brief.contains("https://example.test/ship-a"), "{brief}");
+}
+
+fn answered(obj: &Object, plan: &Plan, outcome: Value) -> Object {
+    let mut next = obj.clone();
+    if let Some(status) = &plan.status {
+        next.status = status.clone();
+    }
+    for create in &plan.creates {
+        next.status["effects"][&create.key]["receipt"] =
+            json!({"action": "create", "at": T, "outcome": outcome.clone()});
+    }
+    next.status["pendingEvents"] = json!([]);
+    next
+}
+
+fn unknown() -> Value {
+    json!({"unknown": {"why": "the store did not answer"}})
+}
+
+fn refused() -> Value {
+    json!({"known": {"type": "failed", "why": "Task/ship-a exists"}})
+}
+
+fn single() -> Object {
+    workflow(json!([{"id": "a"}]), json!({}))
+}
+
+fn attention(obj: &Object) -> Option<(Value, Value)> {
+    obj.status["conditions"]
+        .as_array()?
+        .iter()
+        .find(|c| c["type"] == "NeedsAttention")
+        .map(|c| (c["status"].clone(), c["reason"].clone()))
+}
+
+#[test]
+fn a_create_is_given_up_only_after_three_refusals_whatever_doubt_came_before() {
+    let mut obj = single();
+    for outcome in [unknown(), unknown(), refused(), refused()] {
+        let p = plan(&obj, &[]);
+        assert_eq!(created(&p), ["ship-a"], "{:#}", obj.status);
+        obj = answered(&obj, &p, outcome);
+    }
+    let p = plan(&obj, &[]);
+    assert_eq!(
+        created(&p),
+        ["ship-a"],
+        "two refusals so far: {:#}",
+        obj.status
+    );
+    let obj = answered(&obj, &p, refused());
+    let p = plan(&obj, &[]);
+    assert!(p.creates.is_empty(), "{:?}", created(&p));
+    let obj = after(&obj, &p);
+    assert_eq!(phase(&obj, "a"), "Failed");
+    assert!(
+        obj.status["nodes"]["a"]["reason"]
+            .as_str()
+            .unwrap()
+            .starts_with("CreateFailed"),
+        "{:#}",
+        obj.status
+    );
+}
+
+#[test]
+fn three_creates_in_doubt_need_attention_until_one_is_known() {
+    let mut obj = single();
+    for _ in 0..3 {
+        let p = plan(&obj, &[]);
+        assert_eq!(created(&p), ["ship-a"]);
+        obj = answered(&obj, &p, unknown());
+    }
+    let p = plan(&obj, &[]);
+    assert_eq!(created(&p), ["ship-a"], "it is tried again");
+    let next = answered(&obj, &p, unknown());
+    assert_eq!(
+        attention(&next),
+        Some((json!("True"), json!("CreateUnknown"))),
+        "{:#}",
+        next.status
+    );
+    let obj = after(&next, &plan(&next, &[]));
+    let p = plan(&obj, &[task("ship-a", None)]);
+    let obj = after(&obj, &p);
+    assert_eq!(
+        attention(&obj),
+        Some((json!("False"), json!("Resolved"))),
+        "{:#}",
+        obj.status
+    );
+    assert_eq!(phase(&obj, "a"), "Running");
 }

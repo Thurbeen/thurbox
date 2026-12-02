@@ -152,6 +152,7 @@ impl Pass<'_, '_> {
                     attempts: 0,
                     task: name.clone(),
                     unknowns: 0,
+                    refusals: 0,
                 });
             record.intent = intent;
             record.receipt = None;
@@ -311,6 +312,7 @@ impl Pass<'_, '_> {
             attempts: 0,
             task: name.clone(),
             unknowns: 0,
+            refusals: 0,
         });
         let ns = self.st.nodes.entry(node.id.clone()).or_default();
         ns.phase = NodePhase::Running;
@@ -338,6 +340,7 @@ impl Pass<'_, '_> {
                     Some(Observation::Known(_))
                 );
                 record.unknowns = if refused { 0 } else { record.doubt() };
+                record.refusals = record.refused();
                 record.intent = intent;
                 record.receipt = None;
                 record.attempts += 1;
@@ -504,7 +507,7 @@ fn created_uid(record: &EffectRecord) -> Option<String> {
 fn given_up(record: &EffectRecord) -> Option<String> {
     match record.receipt.as_ref().map(|r| &r.outcome) {
         Some(Observation::Known(EffectOutcome::Failed { why }))
-            if record.attempts >= MAX_CREATE_ATTEMPTS =>
+            if record.refused() >= MAX_CREATE_ATTEMPTS =>
         {
             Some(why.clone())
         }

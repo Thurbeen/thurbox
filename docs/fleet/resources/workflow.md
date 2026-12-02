@@ -102,7 +102,7 @@ The Workflow controller writes all of the status.
 | `phase` | `Pending`, `Running`, `Succeeded` or `Failed`. See [Lifecycle](#lifecycle). |
 | `observedGeneration` | The spec generation of the last reconcile. |
 | `nodes` | By node id: `phase`, and `task`, `uid`, `outcome` and `reason` when they are known. A node that its Task's result settled also keeps that result's `summary` and `outputs`. |
-| `effects` | Each create and each delete by key: its `intent`, written before the effect, and its `receipt`, written after. `task` names the Task, `attempts` counts the tries, and `unknowns` counts the tries whose outcome was never known. A create has the key `create/<node>`, a delete `retire/<task uid>`. |
+| `effects` | Each create and each delete by key: its `intent`, written before the effect, and its `receipt`, written after. `task` names the Task, `attempts` counts the tries, `unknowns` counts the tries whose outcome was never known, and `refusals` counts the tries that the store refused. A create has the key `create/<node>`, a delete `retire/<task uid>`. |
 | `pendingEvents` | The Board events that the manager did not publish yet. |
 | `conditions` | `NeedsAttention`. See [conditions](../controllers/workflow.md#conditions). |
 
