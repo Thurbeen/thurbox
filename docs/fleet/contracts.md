@@ -291,8 +291,9 @@ Guarantees, each with its test:
   generation. A delivered amendment re-opens a Concluded Task to Briefed,
   with `Concluded=False/Amended`, and keeps the old result. `fleet send
   --answers` to a Concluded Task appends an amendment, not a message. The
-  store refuses every amendment to a Workflow node's Task that has a result,
-  and every status write that changes that result. A plugin's
+  store refuses every amendment to a Workflow node's Task that has a result.
+  It also refuses the retry of an amendment to that Task. It also refuses
+  every status write that changes that result. A plugin's
   `amends[]` verb applies the same mutation and checks as
   `plugin/<name>`, with a required `ifGeneration`: on any other generation
   the store refuses it, and `host.verbs` records the refusal.

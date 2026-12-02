@@ -4239,3 +4239,90 @@ fn a_workflow_is_held_by_its_finalizer_until_its_controller_lets_go() {
         .unwrap();
     assert!(known(store.get("Workflow", "w")).is_none());
 }
+
+#[test]
+fn a_settled_workflow_node_task_refuses_the_retry_of_an_amendment_it_never_received() {
+    let dir = Dir::new("workflow-node-retry");
+    let store = FileStore::open(&dir.0).unwrap();
+    let lease = store.acquire_lease("m", 10_000).unwrap();
+    let t = store
+        .create_fenced(
+            workflow_task("t", "wu"),
+            FieldManager::WorkflowController,
+            &lease,
+        )
+        .unwrap();
+    let key = amends(&t, 2).key;
+    let t = store
+        .amend_task(
+            "t",
+            amendment(2),
+            amends(&t, 2),
+            t.metadata.resource_version,
+            FieldManager::Cli,
+        )
+        .unwrap();
+    let mut st = inbox_status(&t);
+    st.delivery_attempts.insert(
+        key.clone(),
+        fleet_api::inbox::DeliveryAttempt {
+            sends: 1,
+            failed: true,
+            ..Default::default()
+        },
+    );
+    let t = store
+        .update_status(
+            fleet_api::task::KIND,
+            "t",
+            serde_json::to_value(&st).unwrap(),
+            t.metadata.resource_version,
+            FieldManager::TaskController,
+            Some(&lease),
+        )
+        .unwrap();
+    let mut st = inbox_status(&t);
+    st.result = Some(fleet_api::result::TaskResult {
+        outcome: fleet_api::result::Outcome::Failed,
+        generation: 1,
+        summary: "first".into(),
+        artifacts: Vec::new(),
+        outputs: Default::default(),
+    });
+    let t = store
+        .update_status(
+            fleet_api::task::KIND,
+            "t",
+            serde_json::to_value(&st).unwrap(),
+            t.metadata.resource_version,
+            FieldManager::Worker,
+            None,
+        )
+        .unwrap();
+    let retry = fleet_api::inbox::Retry {
+        key: "copy".into(),
+        queued_at: 2,
+    };
+    let err = store
+        .resolve_inbox(
+            "t",
+            &key,
+            Some(retry),
+            t.metadata.resource_version,
+            FieldManager::Cli,
+        )
+        .unwrap_err();
+    assert!(
+        matches!(err, StoreError::Forbidden(ref m) if m.contains("Workflow")),
+        "{err}"
+    );
+    store
+        .resolve_inbox(
+            "t",
+            &key,
+            None,
+            t.metadata.resource_version,
+            FieldManager::Cli,
+        )
+        .expect("dropping the given-up amendment stays allowed");
+}

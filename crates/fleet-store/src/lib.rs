@@ -1081,6 +1081,12 @@ impl Store for FileStore {
             fleet_api::inbox::given_up(&st.inbox, &st.delivery_attempts, &st.deliveries, key)
                 .map_err(|why| StoreError::Forbidden(format!("{}: {why}", obj.key())))?
                 .clone();
+        if retry.is_some() && entry.amends.is_some() && workflow::is_settled_node_task(&obj) {
+            return Err(StoreError::Forbidden(format!(
+                "{} is a Workflow node with a result: its first result settled the node, so it takes no amendment; drop the entry instead",
+                obj.key()
+            )));
+        }
         st.inbox.retain(|e| e.key != key);
         if let Some(retry) = retry {
             let copy = retry.copy(entry);
