@@ -2386,7 +2386,8 @@ impl Manager<'_> {
             | Action::React { .. }
             | Action::DeleteTask { .. }
             | Action::RemoveDir { .. }
-            | Action::RetireScheduled { .. } => Observation::Known(EffectOutcome::Failed {
+            | Action::RetireScheduled { .. }
+            | Action::RetireWorkflowTask { .. } => Observation::Known(EffectOutcome::Failed {
                 why: format!("{} is not a Task controller effect", effect.action.name()),
             }),
         }

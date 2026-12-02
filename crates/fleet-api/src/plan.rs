@@ -119,6 +119,10 @@ pub enum Action {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         running: bool,
     },
+    RetireWorkflowTask {
+        name: String,
+        uid: String,
+    },
     RemoveDir {
         host: String,
         path: String,
@@ -161,6 +165,7 @@ impl Action {
             Action::DeleteTask { .. } => "deleteTask",
             Action::RemoveDir { .. } => "removeDir",
             Action::RetireScheduled { .. } => "retireScheduled",
+            Action::RetireWorkflowTask { .. } => "retireWorkflowTask",
         }
     }
 }
