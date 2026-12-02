@@ -411,6 +411,19 @@ fn deleting_a_workflow_retires_its_tasks_before_it_goes() {
 }
 
 #[test]
+fn a_workflow_deleted_before_its_first_reconcile_goes() {
+    let w = World::new("workflow-delete-unreconciled");
+    w.apply(diamond());
+    assert!(w.status("ship").is_null(), "not reconciled yet");
+    fleet_manager::delete(&w.store, "Workflow", "ship").expect("deleted");
+    for _ in 0..3 {
+        w.reconcile();
+    }
+    assert!(w.all_tasks_of("ship").is_empty());
+    assert!(w.workflow("ship").is_none(), "gone with no Task to retire");
+}
+
+#[test]
 fn applying_the_same_workflow_again_changes_nothing() {
     let w = World::new("workflow-again");
     w.apply(diamond());

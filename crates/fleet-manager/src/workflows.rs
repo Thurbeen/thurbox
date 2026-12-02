@@ -240,6 +240,9 @@ impl Manager<'_> {
 }
 
 fn workflow_status(obj: &Object) -> Result<WorkflowStatus, StoreError> {
+    if obj.status.is_null() {
+        return Ok(WorkflowStatus::default());
+    }
     serde_json::from_value(obj.status.clone())
         .map_err(|e| StoreError::Invalid(format!("{}: Workflow status: {e}", obj.key())))
 }
