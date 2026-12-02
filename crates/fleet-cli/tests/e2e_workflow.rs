@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use fleet_api::result::{Outcome, TaskResult};
 use fleet_api::{Clock, Object, Observation, Store};
 use fleet_manager::{Manager, RunOptions};
-use fleet_runtime::{FakeHost, FakeRuntime};
+use fleet_runtime::{FakeHost, FakeRuntime, FileSignals};
 use fleet_store::FileStore;
 use serde_json::{Value, json};
 use support::Env;
@@ -46,6 +46,7 @@ impl World {
 
     fn reconcile(&self) {
         self.clock.0.fetch_add(MINUTE, Ordering::SeqCst);
+        let signals = FileSignals::open(self.env.data.join("signals")).expect("signals");
         let manager = Manager {
             plugins: None,
             store: &self.store,
@@ -53,7 +54,7 @@ impl World {
             clock: self.clock.as_ref(),
             holder: "workflow-test".into(),
             forge: None,
-            signals: None,
+            signals: Some(&signals),
             agent_telemetry: None,
             change_request_defaults: Default::default(),
             forge_defaults: Default::default(),
