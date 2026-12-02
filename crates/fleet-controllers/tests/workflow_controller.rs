@@ -538,6 +538,25 @@ fn a_create_is_given_up_only_after_three_refusals_whatever_doubt_came_before() {
 }
 
 #[test]
+fn two_creates_in_doubt_do_not_need_attention_yet() {
+    let mut obj = single();
+    for _ in 0..2 {
+        let p = plan(&obj, &[]);
+        assert_eq!(created(&p), ["ship-a"]);
+        obj = answered(&obj, &p, unknown());
+    }
+    let p = plan(&obj, &[]);
+    assert_eq!(created(&p), ["ship-a"], "it is tried again");
+    let next = answered(&obj, &p, unknown());
+    assert_ne!(
+        attention(&next).map(|(status, _)| status),
+        Some(json!("True")),
+        "{:#}",
+        next.status
+    );
+}
+
+#[test]
 fn a_node_whose_created_task_is_gone_fails_without_a_second_create() {
     let obj = started(&diamond("succeeded"));
     let p = plan(&obj, &[]);

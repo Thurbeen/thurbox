@@ -174,8 +174,8 @@ impl Pass<'_, '_> {
         self.settle_creates();
         self.observe_nodes();
         self.skip_and_start();
-        self.flush_creates();
         self.attention();
+        self.flush_creates();
         self.st.phase = self.phase();
         self.queue_events(before);
     }
