@@ -174,6 +174,16 @@ pub trait Store {
     ) -> Result<DeleteOutcome, StoreError> {
         Err(StoreError::Unsupported("retire_scheduled_task".into()))
     }
+    fn retire_workflow_task(
+        &self,
+        _name: &str,
+        _uid: &str,
+        _workflow_uid: &str,
+        _by: FieldManager,
+        _lease: &LeaseToken,
+    ) -> Result<DeleteOutcome, StoreError> {
+        Err(StoreError::Unsupported("retire_workflow_task".into()))
+    }
     fn update_spec(
         &self,
         kind: &str,

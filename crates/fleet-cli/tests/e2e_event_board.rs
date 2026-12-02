@@ -962,6 +962,17 @@ impl Store for ObservedStore {
         self.inner
             .retire_scheduled_task(name, uid, cron_uid, running, by, lease)
     }
+    fn retire_workflow_task(
+        &self,
+        name: &str,
+        uid: &str,
+        workflow_uid: &str,
+        by: FieldManager,
+        lease: &LeaseToken,
+    ) -> Result<DeleteOutcome, StoreError> {
+        self.inner
+            .retire_workflow_task(name, uid, workflow_uid, by, lease)
+    }
     fn update_spec(
         &self,
         kind: &str,

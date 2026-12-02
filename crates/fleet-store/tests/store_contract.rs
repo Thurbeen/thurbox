@@ -4094,3 +4094,148 @@ fn a_lease_far_from_expiry_is_renewed_without_a_write() {
         "an expired lease is still not renewed back"
     );
 }
+
+fn workflow_task(name: &str, workflow_uid: &str) -> Object {
+    let mut t = task(name);
+    t.metadata
+        .labels
+        .insert(fleet_api::workflow::NAME_LABEL.into(), "w".into());
+    t.metadata
+        .labels
+        .insert(fleet_api::workflow::UID_LABEL.into(), workflow_uid.into());
+    t
+}
+
+#[test]
+fn only_the_workflow_controller_labels_a_task_for_a_workflow() {
+    let dir = Dir::new("workflow-labels");
+    let store = FileStore::open(&dir.0).unwrap();
+    let lease = store.acquire_lease("m", 10_000).unwrap();
+    for err in [
+        store
+            .create(workflow_task("t", "wu"), FieldManager::Apply)
+            .unwrap_err(),
+        store
+            .create_fenced(
+                workflow_task("t", "wu"),
+                FieldManager::CronTaskController,
+                &lease,
+            )
+            .unwrap_err(),
+    ] {
+        assert!(
+            matches!(err, StoreError::Forbidden(ref m) if m.contains("workflow.fleet.dev/")),
+            "{err}"
+        );
+    }
+    store
+        .create_fenced(
+            workflow_task("t", "wu"),
+            FieldManager::WorkflowController,
+            &lease,
+        )
+        .unwrap();
+    let t = known(store.get("Task", "t")).unwrap();
+    let mut labels = t.metadata.labels.clone();
+    labels.insert(fleet_api::workflow::UID_LABEL.into(), "other".into());
+    let err = store
+        .update_spec(
+            "Task",
+            "t",
+            t.spec.clone(),
+            Some(labels),
+            t.metadata.resource_version,
+            FieldManager::Apply,
+        )
+        .unwrap_err();
+    assert!(
+        matches!(err, StoreError::Forbidden(ref m) if m.contains("workflow.fleet.dev/uid")),
+        "{err}"
+    );
+}
+
+#[test]
+fn a_workflow_retires_only_a_running_task_it_created_under_that_uid() {
+    let dir = Dir::new("workflow-retire");
+    let store = FileStore::open(&dir.0).unwrap();
+    let lease = store.acquire_lease("m", 10_000).unwrap();
+    let by = FieldManager::WorkflowController;
+    let t = store
+        .create_fenced(workflow_task("t", "wu"), by.clone(), &lease)
+        .unwrap();
+    store.create(task("plain"), FieldManager::Apply).unwrap();
+    let plain = known(store.get("Task", "plain")).unwrap();
+
+    let err = store
+        .retire_workflow_task(
+            "t",
+            &t.metadata.uid,
+            "wu",
+            FieldManager::CronTaskController,
+            &lease,
+        )
+        .unwrap_err();
+    assert!(matches!(err, StoreError::Forbidden(_)), "{err}");
+    let err = store
+        .retire_workflow_task("t", "not-its-uid", "wu", by.clone(), &lease)
+        .unwrap_err();
+    assert!(matches!(err, StoreError::Conflict { .. }), "{err}");
+    let err = store
+        .retire_workflow_task("plain", &plain.metadata.uid, "wu", by.clone(), &lease)
+        .unwrap_err();
+    assert!(matches!(err, StoreError::Forbidden(_)), "{err}");
+    let err = store
+        .retire_workflow_task("t", &t.metadata.uid, "other", by.clone(), &lease)
+        .unwrap_err();
+    assert!(matches!(err, StoreError::Forbidden(_)), "{err}");
+
+    store
+        .retire_workflow_task("t", &t.metadata.uid, "wu", by.clone(), &lease)
+        .unwrap();
+    assert!(known(store.get("Task", "t")).unwrap().is_deleting());
+    store
+        .retire_workflow_task("t", &t.metadata.uid, "wu", by, &lease)
+        .unwrap();
+}
+
+#[test]
+fn a_workflow_is_held_by_its_finalizer_until_its_controller_lets_go() {
+    let dir = Dir::new("workflow-finalizer");
+    let store = FileStore::open(&dir.0).unwrap();
+    let lease = store.acquire_lease("m", 10_000).unwrap();
+    let w: Object = serde_json::from_value(json!({
+        "apiVersion": "fleet/v1alpha1",
+        "kind": "Workflow",
+        "metadata": {"name": "w"},
+        "spec": {
+            "template": {"spec": {"harness": "h", "brief": "b", "workspace": []}},
+            "nodes": [{"id": "a"}]
+        }
+    }))
+    .unwrap();
+    let w = store.create(w, FieldManager::Apply).unwrap();
+    assert_eq!(w.metadata.finalizers, [fleet_api::workflow::FINALIZER]);
+    store.delete("Workflow", "w", FieldManager::Apply).unwrap();
+    let w = known(store.get("Workflow", "w")).unwrap();
+    let w = store
+        .update_status(
+            "Workflow",
+            "w",
+            json!({"phase": "Running"}),
+            w.metadata.resource_version,
+            FieldManager::WorkflowController,
+            Some(&lease),
+        )
+        .unwrap();
+    store
+        .remove_finalizer(
+            "Workflow",
+            "w",
+            fleet_api::workflow::FINALIZER,
+            w.metadata.resource_version,
+            FieldManager::WorkflowController,
+            &lease,
+        )
+        .unwrap();
+    assert!(known(store.get("Workflow", "w")).is_none());
+}
