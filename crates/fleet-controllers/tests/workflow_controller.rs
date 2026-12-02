@@ -162,10 +162,11 @@ fn a_node_whose_needs_shipped_starts_with_what_they_left_quoted() {
         .to_string();
     assert!(brief.starts_with("Do c.\n"), "{brief}");
     for line in [
-        "> node a: Task ship-a, outcome shipped",
-        "> summary: ship-a says shipped",
-        "> outputs: {\"prUrl\":\"https://example.test/ship-a\"}",
-        "> node b: Task ship-b, outcome shipped",
+        "> [a] task: \"ship-a\"",
+        "> [a] outcome: \"shipped\"",
+        "> [a] summary: \"ship-a says shipped\"",
+        "> [a] outputs: {\"prUrl\":\"https://example.test/ship-a\"}",
+        "> [b] outcome: \"shipped\"",
     ] {
         assert!(brief.lines().any(|l| l == line), "{line} in:\n{brief}");
     }
@@ -246,9 +247,7 @@ fn an_always_node_runs_once_its_needs_settle_whatever_they_did() {
     assert_eq!(created(&p), ["ship-c"]);
     let brief = p.creates[0].object.spec["brief"].as_str().unwrap();
     assert!(
-        brief
-            .lines()
-            .any(|l| l == "> node a: Task ship-a, outcome failed"),
+        brief.lines().any(|l| l == "> [a] outcome: \"failed\""),
         "{brief}"
     );
 }

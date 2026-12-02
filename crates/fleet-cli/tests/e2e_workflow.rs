@@ -231,7 +231,7 @@ fn a_node_starts_once_its_needs_ship_and_reads_what_they_left() {
             assert!(
                 brief
                     .lines()
-                    .any(|l| l.starts_with("> ") && l.contains(&fact)),
+                    .any(|l| l.starts_with(&format!("> [{needed}] ")) && l.contains(&fact)),
                 "{fact} is quoted as data in:\n{brief}"
             );
         }
@@ -283,9 +283,7 @@ fn an_always_node_runs_once_its_needs_settle_whatever_they_did() {
         .unwrap()
         .to_string();
     assert!(
-        brief
-            .lines()
-            .any(|l| l.starts_with("> ") && l.contains("failed")),
+        brief.lines().any(|l| l == "> [a] outcome: \"failed\""),
         "{brief}"
     );
     w.finish("ship-c", Outcome::Shipped, "cleaned up");
