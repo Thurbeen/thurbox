@@ -3576,6 +3576,7 @@ fn canonical_kind(kind: &str) -> String {
         "conversation" => fleet_api::conversation::KIND.to_string(),
         "listener" => fleet_api::listener::KIND.to_string(),
         "crontask" => fleet_api::cron_task::KIND.to_string(),
+        "workflow" => fleet_api::workflow::KIND.to_string(),
         "board" => fleet_api::board::KIND.to_string(),
         _ => kind.to_string(),
     }
@@ -4244,6 +4245,11 @@ fn status_summary(obj: &Object) -> Value {
                 .as_object()
                 .map_or_else(|| json!({}), |o| json!(o)),
         );
+    } else if obj.kind == fleet_api::workflow::KIND {
+        for k in ["observedGeneration", "pendingEvents"] {
+            own.insert(k.to_string(), field(k));
+        }
+        own.insert("nodes".to_string(), workflow_nodes(obj));
     } else if !fleet_api::kinds::is_served(&obj.kind) {
         own.insert("status".into(), obj.status.clone());
     } else {
@@ -4283,6 +4289,61 @@ fn status_summary(obj: &Object) -> Value {
         );
     }
     summary
+}
+
+fn workflow_nodes(obj: &Object) -> Value {
+    let nodes = obj.spec["nodes"].as_array().cloned().unwrap_or_default();
+    Value::Array(
+        nodes
+            .iter()
+            .map(|node| {
+                let id = node["id"].as_str().unwrap_or_default();
+                let st = &obj.status["nodes"][id];
+                json!({
+                    "id": id,
+                    "needs": node.get("needs").cloned().unwrap_or_else(|| json!([])),
+                    "when": node.get("when").cloned().unwrap_or_else(|| json!("succeeded")),
+                    "phase": st.get("phase").cloned().unwrap_or_else(|| json!("Waiting")),
+                    "task": st.get("task").cloned().unwrap_or(Value::Null),
+                    "outcome": st.get("outcome").cloned().unwrap_or(Value::Null),
+                    "reason": st.get("reason").cloned().unwrap_or(Value::Null),
+                })
+            })
+            .collect(),
+    )
+}
+
+fn print_workflow_nodes(nodes: &[Value]) {
+    println!(
+        "{:<24} {:<24} {:<10} {:<32} OUTCOME",
+        "NODE", "NEEDS", "PHASE", "TASK"
+    );
+    for n in nodes {
+        let text = |k: &str| n[k].as_str().unwrap_or("-").to_string();
+        let needs: Vec<&str> = n["needs"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        let needs = if needs.is_empty() {
+            "-".to_string()
+        } else {
+            needs.join(",")
+        };
+        let reason = n["reason"]
+            .as_str()
+            .map(|r| format!(" ({r})"))
+            .unwrap_or_default();
+        println!(
+            "{:<24} {:<24} {:<10} {:<32} {}{reason}",
+            text("id"),
+            needs,
+            text("phase"),
+            text("task"),
+            text("outcome")
+        );
+    }
 }
 
 fn print_status(s: &Value) {
@@ -4331,6 +4392,9 @@ fn print_status(s: &Value) {
     }
     if !s["result"].is_null() {
         println!("result {}", s["result"]);
+    }
+    if let Some(nodes) = s["nodes"].as_array() {
+        print_workflow_nodes(nodes);
     }
     if s["kind"] == fleet_api::change_request::KIND && !s["revision"].is_null() {
         println!(
