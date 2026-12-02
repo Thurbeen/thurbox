@@ -69,7 +69,7 @@ different Workflow. Applying the same spec again changes nothing.
 | Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
 | `template.spec` | object | yes | The fields that every node's Task shares. |
-| `template.metadata.labels` | object of strings | no | Labels for each node's Task. The `workflow.fleet.dev/`, `crontask.fleet.dev/` and `gateway.fleet.dev/conversation` labels are refused: only a controller sets them. |
+| `template.metadata.labels` | object of strings | no | Labels for each node's Task. The `workflow.fleet.dev/name`, `workflow.fleet.dev/uid`, `crontask.fleet.dev/name`, `crontask.fleet.dev/uid`, `gateway.fleet.dev/conversation` and `gateway.fleet.dev/conversation-uid` labels are refused: only a controller sets them. |
 | `nodes` | array, 1 to 100 | yes | The nodes of the graph. |
 | `nodes[].id` | string | yes | A DNS label: 1 to 63 lowercase letters, digits or `-`, that starts and ends with a letter or a digit. Unique in the Workflow. |
 | `nodes[].needs` | array of node ids | no | The nodes that must be settled before this node starts. Each id is a node of this Workflow, and is named once. |
