@@ -202,6 +202,15 @@ it ends.
 - Each node's [Task](task.md) is named `<workflow>-<node>`. Each reconcile
   computes the same name for the same node, so a repeated decision cannot
   make a second Task.
+- That name can belong to another Task: a Task that a person made, or a
+  node Task of another Workflow. For example, the Workflow `ship` with the
+  node `a-b` and the Workflow `ship-a` with the node `b` both name the Task
+  `ship-a-b`. The controller never takes a Task that does not carry this
+  Workflow's `uid`. The store refuses each create of the node. After three
+  refusals the node is `Failed`, with a `reason` that starts with
+  `CreateFailed` and names the Task. If the other Task is gone before the
+  third refusal, the next create succeeds. Choose Workflow names and node
+  ids so that the Task names do not meet.
 - Each node's Task has two labels that only the Workflow controller sets:
   `workflow.fleet.dev/name` (the Workflow's name) and
   `workflow.fleet.dev/uid` (its `uid`, which tells this Workflow's Tasks
