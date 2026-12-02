@@ -201,10 +201,16 @@ impl Manager<'_> {
         if sent.is_empty() {
             return Ok(None);
         }
-        self.update_owner_status(current, &OWNER, lease, |st: &mut WorkflowStatus| {
-            st.pending_events.retain(|p| !sent.contains(p));
-            Ok(())
-        })
+        self.update_owner_status(
+            current,
+            &OWNER,
+            lease,
+            "pending events",
+            |st: &mut WorkflowStatus| {
+                st.pending_events.retain(|p| !sent.contains(p));
+                Ok(())
+            },
+        )
         .map(Some)
     }
 
@@ -221,10 +227,12 @@ impl Manager<'_> {
             at: self.clock.now(),
             outcome,
         };
-        self.update_owner_status(current, &OWNER, lease, |st: &mut WorkflowStatus| {
-            let record = st.effects.get_mut(key).ok_or_else(|| {
-                StoreError::Invalid(format!("no effect record holds the intent {key}"))
-            })?;
+        let write = format!("receipt for {key}");
+        self.update_owner_status(current, &OWNER, lease, &write, |st: &mut WorkflowStatus| {
+            let record = st
+                .effects
+                .get_mut(key)
+                .ok_or_else(|| format!("no effect record holds the intent {key}"))?;
             record.receipt = Some(receipt.clone());
             Ok(())
         })

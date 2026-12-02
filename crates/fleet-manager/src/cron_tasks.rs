@@ -157,10 +157,12 @@ impl Manager<'_> {
             at: self.clock.now(),
             outcome,
         };
-        self.update_owner_status(current, &OWNER, lease, |st: &mut CronTaskStatus| {
-            let record = st.effects.get_mut(key).ok_or_else(|| {
-                StoreError::Invalid(format!("no effect record holds the intent {key}"))
-            })?;
+        let write = format!("receipt for {key}");
+        self.update_owner_status(current, &OWNER, lease, &write, |st: &mut CronTaskStatus| {
+            let record = st
+                .effects
+                .get_mut(key)
+                .ok_or_else(|| format!("no effect record holds the intent {key}"))?;
             record.receipt = Some(receipt.clone());
             Ok(())
         })

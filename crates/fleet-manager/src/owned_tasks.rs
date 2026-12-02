@@ -70,7 +70,8 @@ impl Manager<'_> {
         current: &Object,
         owner: &Owner<'_>,
         lease: &LeaseToken,
-        change: impl Fn(&mut S) -> Result<(), StoreError>,
+        write: &str,
+        change: impl Fn(&mut S) -> Result<(), String>,
     ) -> Result<Object, StoreError> {
         let mut obj = current.clone();
         for _ in 0..STATUS_WRITE_TRIES {
@@ -100,7 +101,7 @@ impl Manager<'_> {
             }
         }
         Err(StoreError::Busy(format!(
-            "{}: status write kept conflicting",
+            "{}: {write} kept conflicting",
             obj.key()
         )))
     }
