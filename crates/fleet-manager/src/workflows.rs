@@ -205,7 +205,7 @@ impl Manager<'_> {
             current,
             &OWNER,
             lease,
-            "pending events",
+            "pending events write",
             |st: &mut WorkflowStatus| {
                 st.pending_events.retain(|p| !sent.contains(p));
                 Ok(())
