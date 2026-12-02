@@ -424,3 +424,53 @@ fn a_settled_workflow_is_not_due_and_a_running_one_is() {
     assert!(WorkflowController::due(&deleting));
     assert!(plan(&done, &tasks).status.is_none(), "nothing changes");
 }
+
+fn brief_of_c(p: &Plan) -> String {
+    let c = p
+        .creates
+        .iter()
+        .find(|c| c.object.metadata.name == "ship-c")
+        .expect("ship-c is created");
+    c.object.spec["brief"]
+        .as_str()
+        .expect("a brief")
+        .to_string()
+}
+
+#[test]
+fn a_need_amended_after_it_settled_is_quoted_as_it_settled() {
+    let obj = started(&diamond("succeeded"));
+    let obj = after(
+        &obj,
+        &plan(
+            &obj,
+            &[task("ship-a", Some("shipped")), task("ship-b", None)],
+        ),
+    );
+    let mut amended = task("ship-a", Some("failed"));
+    amended.status["result"]["generation"] = json!(2);
+    amended.status["result"]["summary"] = json!("amended later");
+    amended.status["result"]["outputs"] = json!({"prUrl": "https://example.test/other"});
+    let p = plan(&obj, &[amended, task("ship-b", Some("shipped"))]);
+    let brief = brief_of_c(&p);
+    assert!(brief.contains("ship-a says shipped"), "{brief}");
+    assert!(brief.contains("https://example.test/ship-a"), "{brief}");
+    assert!(!brief.contains("amended later"), "{brief}");
+    assert!(!brief.contains("https://example.test/other"), "{brief}");
+}
+
+#[test]
+fn a_need_whose_task_is_gone_is_quoted_as_it_settled() {
+    let obj = started(&diamond("succeeded"));
+    let obj = after(
+        &obj,
+        &plan(
+            &obj,
+            &[task("ship-a", Some("shipped")), task("ship-b", None)],
+        ),
+    );
+    let p = plan(&obj, &[task("ship-b", Some("shipped"))]);
+    let brief = brief_of_c(&p);
+    assert!(brief.contains("ship-a says shipped"), "{brief}");
+    assert!(brief.contains("https://example.test/ship-a"), "{brief}");
+}

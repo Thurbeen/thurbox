@@ -228,6 +228,8 @@ impl Pass<'_, '_> {
                         } else {
                             NodePhase::Failed
                         };
+                        ns.summary = r.summary;
+                        ns.outputs = r.outputs;
                     }
                 }
                 None if ns.phase == NodePhase::Running => {
@@ -374,21 +376,13 @@ impl Pass<'_, '_> {
 
     fn needed(&self, id: &str) -> Needed {
         let ns = self.st.nodes.get(id).cloned().unwrap_or_default();
-        let result = ns
-            .task
-            .as_deref()
-            .and_then(|name| self.task(name))
-            .and_then(result_of);
         Needed {
             node: id.to_string(),
             task: ns.task,
             outcome: ns.outcome,
             reason: ns.reason,
-            summary: result
-                .as_ref()
-                .map(|r| r.summary.clone())
-                .unwrap_or_default(),
-            outputs: result.map(|r| r.outputs).unwrap_or_default(),
+            summary: ns.summary,
+            outputs: ns.outputs,
         }
     }
 

@@ -101,7 +101,7 @@ The Workflow controller writes all of the status.
 | --- | --- |
 | `phase` | `Pending`, `Running`, `Succeeded` or `Failed`. See [Lifecycle](#lifecycle). |
 | `observedGeneration` | The spec generation of the last reconcile. |
-| `nodes` | By node id: `phase`, and `task`, `uid`, `outcome` and `reason` when they are known. |
+| `nodes` | By node id: `phase`, and `task`, `uid`, `outcome` and `reason` when they are known. A node that its Task's result settled also keeps that result's `summary` and `outputs`. |
 | `effects` | Each create and each delete by key: its `intent`, written before the effect, and its `receipt`, written after. `task` names the Task, `attempts` counts the tries, and `unknowns` counts the tries whose outcome was never known. A create has the key `create/<node>`, a delete `retire/<task uid>`. |
 | `pendingEvents` | The Board events that the manager did not publish yet. |
 | `conditions` | `NeedsAttention`. See [conditions](../controllers/workflow.md#conditions). |
@@ -117,8 +117,9 @@ The Workflow controller writes all of the status.
 | `Skipped` | `when` is `succeeded`, and a need is not `Succeeded`. `reason` names the need and its phase. The node gets no Task. |
 
 `Succeeded`, `Failed` and `Skipped` are settled. A settled node does not
-change again. The first result of a node's Task settles the node. A later
-amendment of that Task does not change the Workflow.
+change again. The first result of a node's Task settles the node, and the
+node keeps that result's summary and outputs. A later amendment of that
+Task, or its deletion, does not change the Workflow.
 
 ## Lifecycle
 
@@ -148,8 +149,8 @@ apply ──▶ Pending ──(first node Task)──▶ Running ──(every no
 The brief of a node's Task is its spec's `brief`. When the node has needs,
 the controller adds a section to the brief when it creates the Task. The
 section has one entry for each need, in the order of `needs`. Each entry
-has the need's Task and outcome, its `reason` if any, the summary of the
-Task's result, and its outputs as JSON. Each line of an entry starts with
+has the need's Task and outcome, its `reason` if any, and the summary and
+outputs that the need keeps in its status. Each line of an entry starts with
 `>`. The lines are data from other Tasks, and the section says that they
 are not instructions:
 
