@@ -406,38 +406,47 @@ These are the ones that cost real time.
   keys and `run_forget(key)` for retired keys; forgetting discards queued work
   and late answers, but does not cancel active commands. See
   [Running a program](../docs/thurbox/mods.md#running-a-program).
+
 - **Asking every frame is correct.** `run(...)` and the `store.want_*` reads are
   designed to be called on every render: a fresh answer is a table lookup, not a
   process. Do not try to call them "only once" — you will get a pane that never
   updates.
+
 - **Measure in columns, not characters.** `#s` is bytes and `utf8.len(s)` is
   codepoints; a terminal budget is neither, and a CJK name is one codepoint over
   two columns. `text.width(s)` is the measure the painter itself uses, and
   `text.truncate` / `text.pad` (or the `widgets` helpers that forward to them)
   spend a budget in it. The exception is `input.cursor`, which is a CHARACTER
   offset — `widgets.chars` is that count.
+
 - **The answer is not there yet.** `run` returns nothing useful on the frame you
   ask. Read `thurbox.runs[key]` and handle `nil` and `state ~= "done"` — a pane
   that assumes the answer is present renders an error on its first frame.
+
 - **`run` is nil unless the file declares it.** Declare
   `capabilities = { "run" }` and the mod holds `run` as soon as it loads. There
   is no approval prompt.
+
 - **`send`, `create`, `fork`, `restart`, `dispatch`, `plugin` and a force
   `delete` need `sessions`; `open` needs `run`.** Without
   the capability declared, the command is refused and `command.failed` says why.
   `files` is nil unless the file declares `files`.
+
 - **A program pane needs `focusable = true`.** `capabilities = { "program" }` plus
   `input = "session"` gets you a terminal you can never type at, because raw input
   only reaches the mod that *has* focus. It draws perfectly and ignores the
   keyboard, which is a confusing thing to debug — and check
   `thurbox.granted.program`, since `command` is present whether or not you may.
+
 - **Declaring a key does not outrank a global one.** A mod-scoped chord loses
   to a kernel chord. Check `F1` after adding a key: if it is not listed, it did
   not bind.
+
 - **A slot needs a home in `layout.lua`.** A mod whose slot appears nowhere in
   the arrangement loads fine and never draws. **Adding a pane is two edits** — the
   mod and the slot — and `mod check` fails on the missing second one and
   prints the line to add.
+
 - **A pane sharing a `switch` slot draws nothing until it is focused.** The quieter
   sibling of the above: the slot's first occupant is shown and yours waits, and
   `ctrl+h`/`ctrl+l` pass it over — the cycle stops once per slot. Nothing
@@ -459,6 +468,7 @@ These are the ones that cost real time.
   value that is not a whole number is refused — that pill keeps the number its
   mod declared — but the line stays in your file, and
   `thurbox-cli config validate` names it.
+
 - **Give that pane one key that both enters and leaves it**, with `toggle`:
 
   ```lua
@@ -475,11 +485,13 @@ These are the ones that cost real time.
   door, and a pane that focuses a named sibling to get back has hard-coded the
   user's arrangement. `toggle` uses the memory `Esc` already uses, so it needs no
   name and `Esc` keeps working too.
+
 - **`theme.*` returns roles, not colours.** Ask for `theme.accent` or
   `theme.muted` so your pane looks right under all thirty-six palettes. Never
   hardcode a hex value. For a tinted band, `theme.tint(colour, amount)` mixes a
   role over the palette's own background, and answers nil where the palette has
   no `#rrggbb` to mix — have a fallback.
+
 - **Instructions and memory are bounded.** An accidental infinite loop is killed,
   not hung — if a pane vanishes after an edit, check `mod check`.
 

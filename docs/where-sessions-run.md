@@ -117,7 +117,9 @@ This is the most common setup. The agents run on box, so they keep working
 when the laptop sleeps.
 
 1. On box, install `fleet`, `runtime-mux`, `tmux` and a coding agent.
+
 2. On box, run `fleet init`.
+
 3. On box, run `fleet service install --now` from a login shell. It writes
    the user systemd unit that runs `fleet up`, and starts it
    ([the service unit](fleet/configuration.md#the-service-unit-fleet-service)).

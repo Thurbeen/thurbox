@@ -628,6 +628,7 @@ Guarantees, each with its test in
   unreadable is counted by reason on the account's Listener, created by the
   verb if the manager has not yet, with `lastFaultAt` for the listener's
   own faults.
+
 - **Numbered on first sight.** The first pass reads the thread's history
   (the newest 200) where the account has it, and numbers it with the
   spooled events in one revision, oldest first by the platform's time:
@@ -639,14 +640,17 @@ Guarantees, each with its test in
   500 delivery ids numbered are kept so a redelivery after the drain is
   still a no-op. The spool is numbered even while the history is Unknown;
   the read is retried after the platform's `retryAfter` or one `pollMs`.
+
 - **Backstop.** While Tied and active (a message within `activeMs`), the
   history is read again every `pollMs` after the newest message; a changed
   text is an edit. Capabilities are asked once per account per sweep, and
   a platform without history is never read.
+
 - **Tied until readably gone.** A Conversation whose `status.task` names a
   created Task asks for that Task every pass; readable absence, or another
   Task under the name, makes it Orphaned with `Tied/TaskGone`, the messages
   kept. An Unknown Task changes nothing.
+
 - **End of life.** A thread retires once it had no message for
   `gateway.retainMs` (seven days by default) since the later of its last
   message, its orphaning and its creation, and is Untied, Orphaned, or
@@ -673,9 +677,11 @@ Guarantees, each with its test in
   nor does one whose Task runs; it is looked at again every `pollMs`.
   While the tied Task is being deleted, new messages wait to be judged
   until the thread is Orphaned, so none is lost in a Tied thread.
+
 - **One write.** The status lands through `record_received`, which checks
   the controller's fields as `update_status` does and lets `received`,
   which nobody owns, only lose entries, never gain or alter one.
+
 - **Admission.** Every message numbered above `judged` is judged once, by
   `admit` over the route and the people table, and only a message the
   listener delivered (`via` `connection` or `signature`) can start a Task
@@ -685,6 +691,7 @@ Guarantees, each with its test in
   for the thread's starter where the account has history, for the Task a
   Fleet-opened thread's marker names, and for the route while it left the
   config; `judged` then moves to the revision judged.
+
 - **Start.** In an Untied thread, an admitted message that meets
   `route.mention` (`required`: it mentions Fleet; `top-level`: it is the
   thread's starter), or with `spec.direct` is the thread's starter or
@@ -698,6 +705,7 @@ Guarantees, each with its test in
   to it (`n` 0) and starts nothing; one whose Task is readably gone, or
   whose starter was removed, may; one whose Task is Unknown, or whose
   starter is Fleet's without a readable marker, ignores mentions.
+
 - **Workspace.** On a route whose workspace is `{base}`, that directory is
   a base: every Task of one thread gets `["file://<base>/<conversation
   name>"]` (`conversation::thread_dir`, computed purely), and the create's
@@ -723,6 +731,7 @@ Guarantees, each with its test in
   every `pollMs`, not counted as an attempt, until it lands. A busy tie
   whose trigger message left the mirror is withdrawn, and the next Task
   takes the next number.
+
 - **Adopt.** A create with no receipt, or an Unknown one, asks for the Task
   under the name: one carrying this Conversation's uid label is adopted
   (`Created { adopted }`), one with another label is a refusal, readable
@@ -731,6 +740,7 @@ Guarantees, each with its test in
   refusal waits `RETRY_DELAY_MS` first. Only the controller's fenced create
   may set the `gateway.fleet.dev/conversation` labels, and nothing changes
   them afterwards.
+
 - **Refuse.** A person not on the allowlist who mentions Fleet, or with
   `spec.direct` starts the thread, gets one refusal post per author and
   thread, the route's `refusal` or the default, under
@@ -741,6 +751,7 @@ Guarantees, each with its test in
   in the mirror, or by one `since` read where the platform reads markers
   back, a complete read without it being one more attempt; where it cannot
   be found, `NeedsAttention/PostUnconfirmed` and no repeat.
+
 - **Reactions at admission.** Where `gateway.reactions` is on and the
   account's capabilities say `reactions`, a create that answers `Created`
   marks its trigger `working`; one that answers `WorkspaceBusy` marks its

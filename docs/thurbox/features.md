@@ -420,6 +420,7 @@ not applicable.
    folders from its home (`fleet runtime browse`), and the base branch step
    lists its branches (`fleet runtime branches`). A path there must be
    absolute, and a clone URL is cloned there too.
+
 2. **Repo picker** — fuzzy-searchable list of bookmarked repo
    paths. `Space` ticks a repository (`[x]`), and every ticked one goes
    into the session. `Alt+W` gives the repository under the cursor a
@@ -453,18 +454,22 @@ not applicable.
    a mount point goes empty while its drive is unmounted (an unmounted
    mount point is a readable empty directory) and refills when it
    comes back.
+
 3. **Base branch** — only when a ticked repository has a worktree: the
    branch the first worktree repository's new branch starts from, with
    the default branch under the cursor. The list is read with local git
    on a worker, or, on a place on another machine, through `fleet runtime
    branches` as that machine last fetched it. A refusal from the place is
    shown in the step.
+
 4. **Session name** — free text identifier shown in the sidebar. The
    Task's name is derived from it (lowercase letters, digits, `-` and
    `.`), and the name as typed is the Task's `thurbox.dev/name` label.
+
 5. **Branch name** — only with a worktree: prefilled from the session
    name (`Fix tooltips` → `fix-tooltips`). A branch that already exists
    is checked out rather than made.
+
 6. **Agent picker** — choose which coding agent runs in this
    session, from the harnesses Fleet offers (`fleet version --json`).
    Skipped when Fleet offers one. Until Fleet answers, the list is
@@ -1533,12 +1538,15 @@ not checked on a Mac:
 
 - **Cmd chords need the kitty keyboard protocol.** thurbox pushes it
   at startup; Terminal.app has none and delivers no Cmd chord.
+
 - **Ghostty** binds `performable:super+c=copy_to_clipboard`: with no
   selection of its own (the usual case, since thurbox holds the mouse)
   it acts as if the key were unbound and forwards it, so thurbox's
   `Cmd+C` works.
+
 - **kitty** binds `cmd+c` to `copy_or_noop`, which passes the key
   through when kitty has no selection, so thurbox's `Cmd+C` works.
+
 - **WezTerm** binds `SUPER+c` to `CopyTo(Clipboard)` and consumes the
   key whether or not it has a selection, and leaves the kitty keyboard
   protocol off by default. thurbox never sees the chord, and pressing
@@ -1554,6 +1562,7 @@ not checked on a Mac:
   ```
 
 - **iTerm2 and Terminal.app** keep `Cmd+C` as a menu shortcut.
+
 - **`Cmd+V` usually never arrives as a key.** The emulator pastes on
   its own and thurbox receives the text as a bracketed paste
   (`Event::Paste`), routed exactly as `Ctrl+V` is. Because no key
