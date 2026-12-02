@@ -11,7 +11,7 @@ use fleet_store::FileStore;
 use serde_json::{Value, json};
 use support::Env;
 
-const T: u64 = 1_794_798_000_000;
+const TEST_CLOCK_BEHIND_HOST: u64 = 86_400_000;
 const MINUTE: u64 = 60_000;
 
 #[derive(Debug)]
@@ -33,7 +33,9 @@ struct World {
 impl World {
     fn new(name: &str) -> World {
         let env = Env::new(name);
-        let clock = Arc::new(TestClock(AtomicU64::new(T)));
+        let clock = Arc::new(TestClock(AtomicU64::new(
+            support::now_ms() - TEST_CLOCK_BEHIND_HOST,
+        )));
         let store = FileStore::open_with_clock(&env.data, clock.clone()).expect("store");
         let runtime = FakeRuntime::new(FakeHost::open(&env.fake).expect("fake host"));
         World {
