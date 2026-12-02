@@ -493,6 +493,9 @@ fn apply_refuses_a_graph_that_cannot_run_and_names_the_node() {
         named(workflow(vec![node(&long_node, &[])]), &"w".repeat(190)),
         &[&format!("{long_node:?}"), "Task's name"],
     );
+    let mut idle = diamond();
+    idle["spec"]["parallelism"] = json!(0);
+    refused(idle, &["spec.parallelism"]);
     let mut labelled = diamond();
     labelled["spec"]["template"]["metadata"]["labels"]["workflow.fleet.dev/uid"] = json!("x");
     refused(labelled, &["set only by a controller"]);
