@@ -125,7 +125,8 @@ change again. The first result of a node's Task settles the node, and the
 node keeps that result's summary and outputs. A node's Task that has a
 result takes no amendment. The store refuses `fleet amend` to it. The store
 also refuses `fleet send --answers` to it when it is Concluded. The store
-also refuses any write that changes the result. The Workflow controller
+also refuses `fleet inbox retry` of an amendment to it. Dropping that entry
+stays allowed. The store also refuses any write that changes the result. The Workflow controller
 therefore always reads the first result. To run a node again, apply a new
 Workflow. The deletion of a node's Task does not change a settled node.
 

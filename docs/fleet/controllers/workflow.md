@@ -92,7 +92,7 @@ label and has a result is locked in the store:
 - The store refuses an amendment to it, from `fleet amend` or a plugin's
   `amends[]`.
 - The store refuses a `fleet inbox retry` of an amendment that was queued
-  before the result and never delivered. Dropping that entry stays allowed.
+  before the result and given up on. Dropping that entry stays allowed.
 - The store refuses a status write that changes its `result`.
 
 So the result that settles a node is always its Task's first result.
