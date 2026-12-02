@@ -565,3 +565,48 @@ fn three_creates_in_doubt_need_attention_until_one_is_known() {
     );
     assert_eq!(phase(&obj, "a"), "Running");
 }
+
+#[test]
+fn parallelism_one_holds_an_always_node_until_a_place_is_free() {
+    let obj = workflow(
+        json!([{"id": "a"}, {"id": "b"}, {"id": "c", "needs": ["a"], "when": "always",
+                "spec": {"brief": "Clean up."}}]),
+        json!({"parallelism": 1}),
+    );
+    let p = plan(&obj, &[]);
+    assert_eq!(created(&p), ["ship-a"]);
+    let obj = after(&obj, &p);
+    let p = plan(&obj, &[task("ship-a", Some("failed"))]);
+    assert_eq!(created(&p), ["ship-b"], "one place, taken in spec order");
+    let obj = after(&obj, &p);
+    assert_eq!(phase(&obj, "c"), "Waiting");
+    let p = plan(
+        &obj,
+        &[task("ship-a", Some("failed")), task("ship-b", None)],
+    );
+    assert!(p.creates.is_empty(), "{:?}", created(&p));
+    let obj = after(&obj, &p);
+    let p = plan(
+        &obj,
+        &[
+            task("ship-a", Some("failed")),
+            task("ship-b", Some("shipped")),
+        ],
+    );
+    assert_eq!(
+        created(&p),
+        ["ship-c"],
+        "the always node runs after a failed"
+    );
+    let obj = after(&obj, &p);
+    let p = plan(
+        &obj,
+        &[
+            task("ship-a", Some("failed")),
+            task("ship-b", Some("shipped")),
+            task("ship-c", Some("shipped")),
+        ],
+    );
+    let obj = after(&obj, &p);
+    assert_eq!(obj.status["phase"], "Failed");
+}

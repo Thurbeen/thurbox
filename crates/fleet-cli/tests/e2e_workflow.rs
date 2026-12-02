@@ -509,3 +509,58 @@ fn fleet_status_prints_each_node_with_its_needs_phase_task_and_outcome() {
         assert!(c.contains(want), "{want} in {c:?}");
     }
 }
+
+#[test]
+fn a_task_of_the_same_name_that_the_workflow_did_not_make_fails_the_node() {
+    let w = World::new("workflow-taken-name");
+    w.apply(support::task("ship-a", false));
+    w.apply(diamond());
+    for _ in 0..4 {
+        w.reconcile();
+    }
+    w.finish("ship-b", Outcome::Shipped, "b is done");
+    w.reconcile();
+    let st = w.status("ship");
+    assert_eq!(node_phase(&st, "a"), "Failed", "{st:#}");
+    let reason = st["nodes"]["a"]["reason"].as_str().unwrap_or_default();
+    assert!(
+        reason.starts_with("CreateFailed") && reason.contains("Task/ship-a"),
+        "{st:#}"
+    );
+    assert_eq!(st["effects"]["create/a"]["refusals"], 2, "{st:#}");
+    assert_eq!(node_phase(&st, "c"), "Skipped", "{st:#}");
+    let person = w.task("ship-a");
+    assert!(
+        person["metadata"]["labels"]
+            .get("workflow.fleet.dev/uid")
+            .is_none(),
+        "the person's Task is not taken: {person:#}"
+    );
+}
+
+#[test]
+fn a_node_task_a_person_deletes_fails_the_node_and_skips_its_dependents() {
+    let w = World::new("workflow-task-deleted");
+    w.apply(diamond());
+    w.reconcile();
+    w.finish("ship-b", Outcome::Shipped, "b is done");
+    fleet_manager::delete(&w.store, "Task", "ship-a").expect("deleted");
+    w.agents_rest();
+    for _ in 0..30 {
+        if w.all_tasks_of("ship").len() == 1 {
+            break;
+        }
+        w.reconcile();
+    }
+    w.reconcile();
+    let st = w.status("ship");
+    assert_eq!(node_phase(&st, "a"), "Failed", "{st:#}");
+    assert_eq!(st["nodes"]["a"]["reason"], "TaskGone", "{st:#}");
+    assert_eq!(node_phase(&st, "c"), "Skipped", "{st:#}");
+    assert_eq!(st["phase"], "Failed", "{st:#}");
+    assert_eq!(
+        w.task_names("ship"),
+        ["ship-b"],
+        "no Task for a again, none for c"
+    );
+}
