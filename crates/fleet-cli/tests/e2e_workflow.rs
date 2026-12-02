@@ -433,7 +433,11 @@ fn apply_refuses_a_graph_that_cannot_run_and_names_the_node() {
         workflow(vec![node("Not_A_Label", &[])]),
         &["\"Not_A_Label\""],
     );
-    refused(named(diamond(), &"w".repeat(191)), &["Workflow's name"]);
+    let long_node = "n".repeat(63);
+    refused(
+        named(workflow(vec![node(&long_node, &[])]), &"w".repeat(190)),
+        &[&format!("{long_node:?}"), "Task's name"],
+    );
     let mut labelled = diamond();
     labelled["spec"]["template"]["metadata"]["labels"]["workflow.fleet.dev/uid"] = json!("x");
     refused(labelled, &["set only by a controller"]);
@@ -457,6 +461,7 @@ fn apply_refuses_a_graph_that_cannot_run_and_names_the_node() {
         .code(1)
         .stderr_has("workflow.fleet.dev/name");
 
+    env.apply(named(diamond(), &"w".repeat(200))).ok();
     env.apply(diamond()).ok();
     let mut changed = diamond();
     changed["spec"]["nodes"][0]["spec"]["brief"] = json!("Do something else.");

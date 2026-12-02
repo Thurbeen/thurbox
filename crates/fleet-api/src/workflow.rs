@@ -20,7 +20,6 @@ pub const NODE_EVENT: &str = "fleet.workflow.node";
 
 pub const MAX_NODES: usize = 100;
 pub const MAX_NODE_ID_CHARS: usize = 63;
-pub const MAX_NAME_CHARS: usize = 190;
 pub const MAX_CREATE_ATTEMPTS: u32 = 3;
 
 pub fn is_controller_label(label: &str) -> bool {

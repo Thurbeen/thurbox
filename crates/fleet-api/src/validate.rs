@@ -66,12 +66,6 @@ pub fn validate_object(obj: &Object) -> Result<(), StoreError> {
 }
 
 fn validate_workflow_task_names(name: &str, spec: &Value) -> Result<(), StoreError> {
-    if name.len() > workflow::MAX_NAME_CHARS {
-        return Err(StoreError::Invalid(format!(
-            "name {name:?}: a Workflow's name is at most {} characters, so its Tasks' names fit",
-            workflow::MAX_NAME_CHARS
-        )));
-    }
     let s: WorkflowSpec = typed(workflow::KIND, spec)?;
     for node in &s.nodes {
         validate_name(&workflow::task_name(name, &node.id)).map_err(|e| {

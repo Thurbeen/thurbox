@@ -93,8 +93,9 @@ at fault, the refusal names it.
   section that quotes the needs would become its whole brief;
 - `parallelism` is 0.
 
-The name of a Workflow is at most 190 characters, so that the name of each
-node's Task fits.
+`fleet apply` also refuses a Workflow when the name of a node's Task,
+`<workflow>-<node>`, is not a valid Task name: for example, when it is
+longer than 253 characters. The refusal names the node.
 
 ## Status
 
