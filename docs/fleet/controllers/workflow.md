@@ -158,7 +158,7 @@ writes. The controller answers it from the Task listing:
 - A create that finds a Task with the same name but without this uid gets
   the receipt `Failed`. The controller never takes another Workflow's Task.
 - A create that the store refused is tried again in the next reconcile.
-  The record counts the earlier refusals in `refusals`; the latest one is
+  The record counts the earlier refusals in `refusals`. The latest one is
   in `receipt`. Attempts whose outcome was Unknown do not count. After
   three refusals the create is given up, and the node is `Failed`.
 - A create whose outcome is Unknown is tried again in each reconcile, with
