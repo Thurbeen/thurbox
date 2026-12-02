@@ -16,6 +16,7 @@ use fleet_api::forge::Forge;
 use fleet_api::gateway::Gateway;
 use fleet_api::result::{Outcome, TaskResult};
 use fleet_api::runtime::Runtime;
+use fleet_api::workflow::{WorkflowSpec, WorkflowStatus};
 use fleet_api::{API_VERSION, Object, Observation, Store, StoreError};
 use fleet_forge::{ForgeHosts, HostConfig, HostKind};
 use fleet_gateway::{GatewayAccounts, Platform, account_digest, listener_account};
@@ -4292,21 +4293,23 @@ fn status_summary(obj: &Object) -> Value {
 }
 
 fn workflow_nodes(obj: &Object) -> Value {
-    let nodes = obj.spec["nodes"].as_array().cloned().unwrap_or_default();
+    let nodes = serde_json::from_value::<WorkflowSpec>(obj.spec.clone())
+        .map(|spec| spec.nodes)
+        .unwrap_or_default();
+    let status: WorkflowStatus = serde_json::from_value(obj.status.clone()).unwrap_or_default();
     Value::Array(
         nodes
             .iter()
             .map(|node| {
-                let id = node["id"].as_str().unwrap_or_default();
-                let st = &obj.status["nodes"][id];
+                let st = status.nodes.get(&node.id).cloned().unwrap_or_default();
                 json!({
-                    "id": id,
-                    "needs": node.get("needs").cloned().unwrap_or_else(|| json!([])),
-                    "when": node.get("when").cloned().unwrap_or_else(|| json!("succeeded")),
-                    "phase": st.get("phase").cloned().unwrap_or_else(|| json!("Waiting")),
-                    "task": st.get("task").cloned().unwrap_or(Value::Null),
-                    "outcome": st.get("outcome").cloned().unwrap_or(Value::Null),
-                    "reason": st.get("reason").cloned().unwrap_or(Value::Null),
+                    "id": node.id,
+                    "needs": node.needs,
+                    "when": node.when,
+                    "phase": st.phase,
+                    "task": st.task,
+                    "outcome": st.outcome,
+                    "reason": st.reason,
                 })
             })
             .collect(),
