@@ -83,7 +83,7 @@ Each event has these fields. Their names follow CloudEvents.
 | `board` | Fleet | The Board's name. |
 | `seq` | Fleet | The event's place in the Board's order, from 1. Each event gets the next number. |
 | `time` | Fleet | When the store appended the event, in Unix milliseconds. |
-| `source` | Fleet | Who published the event: `cli/<user>` for `fleet event publish` outside a session, the session's Task, `{task, uid, lineage}`, or `controller/task-controller` for Fleet's own events. See [Publishing from a session](#publishing-from-a-session) and [Board `fleet`](#board-fleet). |
+| `source` | Fleet | Who published the event: `cli/<user>` for `fleet event publish` outside a session, the session's Task, `{task, uid, lineage}`, or, for Fleet's own events, `controller/task-controller` or `controller/workflow-controller`. See [Publishing from a session](#publishing-from-a-session) and [Board `fleet`](#board-fleet). |
 | `type` | The publisher | Segments of `a-z`, `0-9`, `_` and `-`, joined by dots, at most 128 characters. `fleet.` is reserved for Fleet's controllers. |
 | `subject` | The publisher | Optional. What the event is about, at most 256 characters. |
 | `key` | The publisher | Optional. At most 256 characters. See [Lifecycle](#lifecycle). |
@@ -431,6 +431,9 @@ publish ──▶ check ──▶ drop aged segments ──▶ key held? ──y
   outside a session publish as `cli/<user>`. TaskController publishes
   each Task's phase changes, declarations and results to the Board `fleet`
   as `controller/task-controller`.
+- A [Workflow](workflow.md)'s phase and node changes go to the Board
+  `fleet` as `controller/workflow-controller`. See
+  [Workflow events](#workflow-events).
 - The [Task inbox](task.md) is different: it delivers each entry to one
   session. A Board reaches the inbox only through a subscription, as one
   notice.
