@@ -555,6 +555,12 @@ fn apply_amendment(
             obj.key()
         )));
     }
+    if workflow::is_settled_node_task(obj) {
+        return Err(StoreError::Forbidden(format!(
+            "{} is a Workflow node with a result: its first result settled the node, so it takes no amendment; apply a new Workflow to run it again",
+            obj.key()
+        )));
+    }
     let mut st = task_status(obj)?;
     if st.phase == task::Phase::Stalled {
         return Err(StoreError::Forbidden(format!(

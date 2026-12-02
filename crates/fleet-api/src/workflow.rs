@@ -181,6 +181,11 @@ pub fn validate_node_id(id: &str) -> Result<(), String> {
     }
 }
 
+pub fn is_settled_node_task(task: &crate::meta::Object) -> bool {
+    task.metadata.labels.contains_key(UID_LABEL)
+        && task.status.get("result").is_some_and(|r| !r.is_null())
+}
+
 pub fn task_name(workflow: &str, node: &str) -> String {
     format!("{workflow}-{node}")
 }

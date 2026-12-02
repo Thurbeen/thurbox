@@ -207,7 +207,8 @@ full inbox. Nothing would deliver it. A plugin amends a Task through its plan's
 [Plugin operations](#plugin-operations). An amend is accepted while `WorkerGone`
 is True; it waits for the session, as `fleet send` does. Only the store's amend
 mutation can queue an entry with `amends`, or append to `spec.amendments`. A
-manifest that creates a Task with `amendments` is refused.
+manifest that creates a Task with `amendments` is refused. A Task of a
+[Workflow](workflow.md) node that has a result takes no amendment.
 
 The worker's assignment is the brief plus every amendment, in order.
 TaskController delivers an amendment as an inbox entry:

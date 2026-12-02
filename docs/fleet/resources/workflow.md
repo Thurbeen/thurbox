@@ -122,8 +122,11 @@ The Workflow controller writes all of the status.
 
 `Succeeded`, `Failed` and `Skipped` are settled. A settled node does not
 change again. The first result of a node's Task settles the node, and the
-node keeps that result's summary and outputs. A later amendment of that
-Task, or its deletion, does not change the Workflow.
+node keeps that result's summary and outputs. A node's Task that has a
+result takes no amendment: `fleet amend`, and `fleet send --answers` to the
+Concluded Task, are refused. A sweep can therefore never miss the first
+result. To run a node again, apply a new Workflow. The deletion of a
+node's Task does not change a settled node.
 
 ## Lifecycle
 

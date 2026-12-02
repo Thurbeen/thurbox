@@ -266,6 +266,30 @@ fn a_failed_need_skips_its_node_and_fails_the_workflow() {
 }
 
 #[test]
+fn a_node_task_with_a_result_refuses_an_amendment_so_its_first_result_settles_the_node() {
+    let w = World::new("workflow-first-result");
+    w.apply(diamond());
+    w.reconcile();
+    let retry = fleet_manager::AmendRequest {
+        text: "Try again.".into(),
+        ..Default::default()
+    };
+    fleet_manager::amend(&w.store, w.clock.as_ref(), "ship-b", "person", &retry)
+        .expect("a node Task with no result yet takes an amendment");
+
+    w.finish("ship-a", Outcome::Failed, "a broke");
+    let refused = fleet_manager::amend(&w.store, w.clock.as_ref(), "ship-a", "person", &retry);
+    assert!(
+        matches!(&refused, Err(fleet_api::StoreError::Forbidden(why)) if why.contains("Workflow")),
+        "{refused:?}"
+    );
+    w.reconcile();
+    let st = w.status("ship");
+    assert_eq!(node_phase(&st, "a"), "Failed", "{st:#}");
+    assert_eq!(st["nodes"]["a"]["summary"], "a broke", "{st:#}");
+}
+
+#[test]
 fn an_always_node_runs_once_its_needs_settle_whatever_they_did() {
     let w = World::new("workflow-always");
     let mut always = node("c", &["a", "b"]);
