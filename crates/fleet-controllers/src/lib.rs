@@ -31,6 +31,7 @@ pub mod gateway;
 pub mod listener;
 pub mod plugin;
 pub mod task;
+pub mod workflow;
 
 pub use change_request::{ChangeRequestController, ChangeRequestInput, ChangeRequestObservations};
 pub use conversation::{ConversationController, ConversationInput, ConversationObservations};
@@ -42,3 +43,4 @@ pub use task::{
     MAX_ATTEMPTS, RELEASE_GRACE_MS, RETRY_BACKOFF_MAX_MS, RETRY_DELAY_MS, SESSION_RECHECK_MS,
     TaskController, TaskInput,
 };
+pub use workflow::{WorkflowController, WorkflowInput};
