@@ -379,6 +379,7 @@ pub struct Observations {
     pub screen: Option<Observation<Option<crate::screen::Screen>>>,
     pub workspace: Option<Observation<Option<crate::workspace::WorkspaceRef>>>,
     pub outbox_drained: Option<Observation<bool>>,
+    pub login: Option<Observation<crate::login::LoginView>>,
 }
 
 pub fn effect_key(kind: &str, name: &str, uid: &str, action: &str, attempt: Option<u32>) -> String {

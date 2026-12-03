@@ -1674,13 +1674,18 @@ fn cmd_signal(
     let fields = profile
         .as_ref()
         .map_or_else(Payload::default, |p| p.payload.clone());
+    let login = profile
+        .as_ref()
+        .map(|p| p.login.clone())
+        .unwrap_or_default();
     let signal = Signal {
         inbox: profile
             .and_then(|p| p.inbox?.address)
             .and_then(|var| std::env::var(var).ok())
             .filter(|a| !a.is_empty()),
         ..Signal::from_hook_with(now, state, payload.as_ref(), &fields)
-    };
+    }
+    .with_login_failure(&login, payload.as_ref());
     let on_place = file.to_string_lossy().starts_with("~/");
     let file = fleet_runtime::signals::expand_home(Path::new(&file));
     if on_place && let Some(dir) = file.parent() {
@@ -3576,6 +3581,7 @@ fn canonical_kind(kind: &str) -> String {
         "changerequest" => fleet_api::change_request::KIND.to_string(),
         "conversation" => fleet_api::conversation::KIND.to_string(),
         "listener" => fleet_api::listener::KIND.to_string(),
+        "login" => fleet_api::login::KIND.to_string(),
         "crontask" => fleet_api::cron_task::KIND.to_string(),
         "workflow" => fleet_api::workflow::KIND.to_string(),
         "board" => fleet_api::board::KIND.to_string(),
@@ -4243,6 +4249,26 @@ fn status_summary(obj: &Object) -> Value {
         own.insert(
             "beats".to_string(),
             field("beats")
+                .as_object()
+                .map_or_else(|| json!({}), |o| json!(o)),
+        );
+    } else if obj.kind == fleet_api::login::KIND {
+        for k in [
+            "checked",
+            "blind",
+            "probedAt",
+            "provenAt",
+            "incident",
+            "closed",
+            "incidents",
+            "warnedFor",
+            "notBefore",
+        ] {
+            own.insert(k.to_string(), field(k));
+        }
+        own.insert(
+            "posts".to_string(),
+            field("posts")
                 .as_object()
                 .map_or_else(|| json!({}), |o| json!(o)),
         );

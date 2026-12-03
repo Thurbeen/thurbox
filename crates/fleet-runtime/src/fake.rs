@@ -125,6 +125,7 @@ pub struct FakeState {
     pub pause_unsupported: bool,
     pub next_id: u64,
     pub log: Vec<String>,
+    pub runs: BTreeMap<String, fleet_api::runtime::Ran>,
 }
 
 #[derive(Debug, Clone)]
@@ -369,6 +370,22 @@ fn session_ref(x: &FakeSession) -> SessionRef {
 }
 
 impl Runtime for FakeRuntime {
+    fn run(
+        &self,
+        host: &str,
+        argv: &[String],
+        _timeout: fleet_api::Millis,
+    ) -> Observation<fleet_api::runtime::Ran> {
+        let command = argv.join(" ");
+        self.probe("run", |s| {
+            Observation::Known(s.runs.get(&command).cloned().unwrap_or_else(|| {
+                fleet_api::runtime::Ran::Failed {
+                    why: format!("the fake host {host} has no program for {command}"),
+                }
+            }))
+        })
+    }
+
     fn workspace(&self, host: &str, key: &str, urls: &[String]) -> Observation<EffectOutcome> {
         let (host, key, urls) = (host.to_string(), key.to_string(), urls.to_vec());
         let root = self.host.dir.join("workspaces").join(&key);

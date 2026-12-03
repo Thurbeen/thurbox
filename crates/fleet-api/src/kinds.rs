@@ -1,5 +1,5 @@
 use crate::store::FieldManager;
-use crate::{board, change_request, conversation, cron_task, listener, task, workflow};
+use crate::{board, change_request, conversation, cron_task, listener, login, task, workflow};
 
 pub const BUILT_IN: &[&str] = &[
     task::KIND,
@@ -8,6 +8,7 @@ pub const BUILT_IN: &[&str] = &[
     change_request::KIND,
     conversation::KIND,
     listener::KIND,
+    login::KIND,
     cron_task::KIND,
     board::KIND,
     workflow::KIND,
@@ -23,6 +24,7 @@ pub fn controller_of(kind: &str) -> Option<FieldManager> {
         change_request::KIND => Some(FieldManager::ChangeRequestController),
         conversation::KIND => Some(FieldManager::ConversationController),
         listener::KIND => Some(FieldManager::ListenerController),
+        login::KIND => Some(FieldManager::LoginController),
         cron_task::KIND => Some(FieldManager::CronTaskController),
         workflow::KIND => Some(FieldManager::WorkflowController),
         _ => None,
@@ -43,6 +45,7 @@ pub fn status_owner(kind: &str, field: &str) -> Option<FieldManager> {
         conversation::KIND => Some(FieldManager::ConversationController),
         listener::KIND if listener::UNOWNED_FIELDS.contains(&field) => None,
         listener::KIND => Some(FieldManager::ListenerController),
+        login::KIND => Some(FieldManager::LoginController),
         cron_task::KIND => Some(FieldManager::CronTaskController),
         workflow::KIND => Some(FieldManager::WorkflowController),
         _ => None,
@@ -57,6 +60,7 @@ pub fn may_create(kind: &str, by: &FieldManager) -> bool {
         | FieldManager::CronTaskController
         | FieldManager::WorkflowController => kind == task::KIND,
         FieldManager::GatewayController => kind == conversation::KIND,
+        FieldManager::LoginController => kind == login::KIND,
         _ => false,
     }
 }

@@ -39,6 +39,7 @@ pub mod inbox;
 pub mod integration;
 pub mod kinds;
 pub mod listener;
+pub mod login;
 pub mod meta;
 pub mod observation;
 pub mod plan;

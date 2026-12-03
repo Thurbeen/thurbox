@@ -8,7 +8,7 @@ authority = "full"
 [launch]
 args = [
   "--settings",
-  '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"fleet signal idle 2>/dev/null || true"}]}],"UserPromptSubmit":[{"hooks":[{"type":"command","command":"fleet signal prompt 2>/dev/null || true"}]}],"PreToolUse":[{"hooks":[{"type":"command","command":"fleet signal working 2>/dev/null || true"}]}],"Notification":[{"matcher":"permission_prompt","hooks":[{"type":"command","command":"fleet signal blocked 2>/dev/null || true"}]}],"Stop":[{"hooks":[{"type":"command","command":"fleet signal idle 2>/dev/null || true"}]}]}}',
+  '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"fleet signal idle 2>/dev/null || true"}]}],"UserPromptSubmit":[{"hooks":[{"type":"command","command":"fleet signal prompt 2>/dev/null || true"}]}],"PreToolUse":[{"hooks":[{"type":"command","command":"fleet signal working 2>/dev/null || true"}]}],"Notification":[{"matcher":"permission_prompt","hooks":[{"type":"command","command":"fleet signal blocked 2>/dev/null || true"}]}],"Stop":[{"hooks":[{"type":"command","command":"fleet signal idle 2>/dev/null || true"}]}],"StopFailure":[{"matcher":"authentication_failed|oauth_org_not_allowed|account_on_hold|billing_error|cloud_credential_error","hooks":[{"type":"command","command":"fleet signal blocked 2>/dev/null || true"}]},{"matcher":"rate_limit|invalid_request|model_not_found|server_error|max_output_tokens|unknown","hooks":[{"type":"command","command":"fleet signal idle 2>/dev/null || true"}]}]}}',
 ]
 add_dir = "--add-dir"
 env = { CLAUDE_CODE_MESSAGING_SOCKET = "" }
@@ -27,6 +27,20 @@ paste = "pasted_content"
 [inbox]
 address = "CLAUDE_CODE_MESSAGING_SOCKET"
 args = ["fleet", "inbox-post", "{address}", "--", "{text}"]
+
+[login]
+warn_days = 10
+
+[login.check]
+args = ["claude", "auth", "status"]
+json = { logged_in = "loggedIn", ends_at = "loginExpiresAt" }
+
+[login.failure]
+field = "error"
+values = ["authentication_failed", "oauth_org_not_allowed", "account_on_hold", "billing_error", "cloud_credential_error"]
+
+[login.probe]
+args = ["claude", "-p", "--model", "haiku", "--no-session-persistence", "--output-format", "json", "Reply with OK."]
 
 [telemetry]
 env = { CLAUDE_CODE_ENABLE_TELEMETRY = "1", OTEL_METRICS_EXPORTER = "otlp", OTEL_LOGS_EXPORTER = "otlp", OTEL_EXPORTER_OTLP_ENDPOINT = "{endpoint}", OTEL_EXPORTER_OTLP_PROTOCOL = "{protocol}", OTEL_EXPORTER_OTLP_HEADERS = "{headers}", OTEL_SERVICE_NAME = "claude", OTEL_RESOURCE_ATTRIBUTES = "{resource}" }
@@ -55,6 +69,14 @@ conversation = ["thread-id"]
 
 [inbox]
 args = ["{program}", "queue", "--thread", "{conversation}", "--message={text}"]
+
+[login.check]
+args = ["codex", "login", "status"]
+logged_in = { exit = 0, says = "Logged in" }
+logged_out = { exit = 1, says = "Not logged in" }
+
+[login.probe]
+args = ["codex", "exec", "--ephemeral", "--skip-git-repo-check", "Reply with OK."]
 
 [telemetry]
 args = [

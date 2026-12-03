@@ -200,4 +200,22 @@ pub trait Runtime {
             why: "this runtime cannot pause a session".into(),
         })
     }
+
+    fn run(&self, _host: &str, _argv: &[String], _timeout: crate::Millis) -> Observation<Ran> {
+        Observation::unknown("this runtime runs no command on a place")
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Ran {
+    Exited {
+        code: Option<i32>,
+        stdout: String,
+        stderr: String,
+    },
+    TimedOut,
+    Failed {
+        why: String,
+    },
 }

@@ -1437,6 +1437,14 @@ mod relist {
         fn create(&self, obj: Object, by: FieldManager) -> Result<Object, StoreError> {
             self.inner.create(obj, by)
         }
+        fn create_fenced(
+            &self,
+            obj: Object,
+            by: FieldManager,
+            lease: &LeaseToken,
+        ) -> Result<Object, StoreError> {
+            self.inner.create_fenced(obj, by, lease)
+        }
         fn update_spec(
             &self,
             kind: &str,

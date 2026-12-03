@@ -281,7 +281,15 @@ are last recorded observations; absence of a condition is not a True value.
 | SessionLost | The runtime holds the session, but its agent's window is gone (`WindowGone`). False after a lost session is back (`Revived`). |
 | Restarted | The last `fleet restart` started the agent again: `Resumed` on its conversation, `Fresh` on a new one. False with `Unsupported` when the runtime cannot pause, and nothing was stopped, and with `RestartFailed`. Unknown with `RestartUnconfirmed` when the answer was lost. The phase does not change. |
 | Paused | The runtime holds the session with its agent stopped. `Idle` when Fleet paused it while its agent was idle; `Requested` when Fleet paused it for `fleet pause`; `External` when Fleet found it stopped. False with `Resumed` once the agent runs again, and with `PauseFailed` after a pause that did not happen. The phase does not change. |
+| LoginHeld | `LoginBroken`: the Task's harness has an open incident on its place ([Login](../resources/login.md)). The Task does not spawn, send its brief, deliver its inbox or type a note until the incident closes. False with `LoginWorks` once it closes. Unknown with `LoginUnreadable` while the Login cannot be read: the spawn waits 1 s and tries again. |
 | NeedsAttention | Reason is Stalled, WorkerGone, BriefUnconfirmed, ReleaseFailed, DeliveryFailed, DeliveryUnconfirmed, DeliveryQueued, BriefUndelivered, InboxFull, WorkspaceUnsupported, TrustUnmapped, WorkspaceUntrusted, ReviveFailed, CannotResume, ResumeFailed or CleanFailed. |
+
+A Task whose agent's last report is a turn that failed on the login
+records it in `status.loginFailed`. When the incident closes, the Task
+gets one note to continue, once per incident (`status.loginNudged`). The
+note goes out only to a Task that has a brief and whose agent's last report
+is still that failure. A revive and a restart are not held: the agent
+reports the failure again when its login still does not work.
 
 WorkerGone clears when the exact recorded session is seen again.
 WorkspaceUnsupported clears when a later workspace call does not answer Unsupported.
@@ -543,7 +551,11 @@ nothing when the variable is unset:
 | `prompt` | `UserPromptSubmit` | the turn's `input-messages` at `notify` | the agent was given a text: its digest is recorded |
 | `working` | `PreToolUse` | none | a turn runs |
 | `idle` | `Stop`, `SessionStart` | `notify` (turn complete) | the turn ended; the agent waits. A `Stop` whose `background_tasks` or `session_crons` is not empty is stored as `working`: a stop would end that work |
-| `blocked` | none | none | the agent waits for a person: not idle |
+| `blocked` | `StopFailure` with an error type of the `[login.failure]` plug | none | the agent waits for a person: not idle. A turn that failed on the login also records the error type |
+
+Claude Code's `StopFailure` with any other error type, such as
+`rate_limit` or `server_error`, reports `idle`: the turn ended, and the next
+message can run.
 
 The hook's JSON (stdin, or the last argument for Codex's `notify`) gives
 the prompt and the conversation id. The harness profile's `[payload]`
@@ -812,6 +824,22 @@ args = ["stub-agent", "post", "{address}", "{text}"]
 env = { STUB_OTEL_ENDPOINT = "{endpoint}", OTEL_RESOURCE_ATTRIBUTES = "{resource}" }
 args = []                      # after the launch arguments; never {headers}
 
+[login]                        # the agent's login plug; omit for none
+warn_days = 10                 # days before the login ends to warn; needs json.ends_at
+
+[login.check]                  # a cheap local check, run every 5 minutes
+args = ["stub-agent", "auth", "status"]
+json = { logged_in = "loggedIn", ends_at = "expiresAt" }  # or logged_in and logged_out
+# logged_in = { exit = 0, says = "Logged in" }
+# logged_out = { exit = 1, says = "Not logged in" }
+
+[login.failure]                # a turn that failed on the login; needs [login.probe]
+field = "error"                # the hook payload's field
+values = ["authentication_failed"]
+
+[login.probe]                  # a real minimal request that proves the login works
+args = ["stub-agent", "-p", "Reply with OK."]
+
 [install]                      # only for an agent that takes no hooks at launch
 version = 1                    # a greater one makes an installed integration outdated
 dir_env = ["STUB_AGENT_HOME"]  # the agent's variables for its config dir; the first set wins
@@ -864,6 +892,12 @@ comment = "#"                  # what starts a comment line there
   hooks, trust or resume.
 - `[screen] rules` names a bundled rule set, which must exist. Omitted, the
   profile uses the set of its own name, when Fleet ships one.
+- `[login]` is the agent's login plug, which the
+  [Login controller](login.md#the-plug) runs. The check reads JSON, with a
+  boolean field and an optional RFC 3339 end time, or an exit code with
+  words that stdout or stderr holds. An answer it cannot read is blind,
+  never logged out. Each failure value has lowercase letters, digits and
+  `_` only.
 - `[install]` is what `fleet integration install` writes
   ([installed integrations](../integration.md)). Each path is inside the
   config directory, and each is listed once.

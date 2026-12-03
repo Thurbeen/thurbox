@@ -32,7 +32,7 @@ pub enum ApplyOutcome {
     Unchanged,
 }
 
-const CAS_TRIES: u32 = 8;
+pub(crate) const CAS_TRIES: u32 = 8;
 
 pub fn ensure_task(store: &dyn Store, obj: Object) -> Result<Object, StoreError> {
     store.validate(&obj)?;
@@ -81,6 +81,12 @@ pub fn apply(
     if obj.kind == listener::KIND {
         return Err(StoreError::Invalid(format!(
             "{}: a Listener is created by the manager, one per [gateway.accounts] entry; the config is the only source",
+            obj.key()
+        )));
+    }
+    if obj.kind == fleet_api::login::KIND {
+        return Err(StoreError::Invalid(format!(
+            "{}: a Login is created by the manager, one per harness and place that a Task uses",
             obj.key()
         )));
     }

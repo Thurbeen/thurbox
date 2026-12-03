@@ -89,6 +89,22 @@ it. Each harness profile names the fields in its `[payload]` table
 - A payload that is not JSON gives no prompt and no conversation. The state
   still counts.
 
+### A turn that failed on the login
+
+Send `blocked` when a turn fails because the agent's login does not work.
+A person must act: they must log the agent in again. When the harness
+profile has a `[login.failure]` plug
+([Login controller](controllers/login.md#the-plug)), `fleet signal blocked`
+reads the plug's `field` from the payload. When its value equals one of
+the plug's `values`, the line also carries `login`, that value.
+
+- Fleet records only a listed value. It never records the field's text
+  otherwise.
+- The last line decides. A later `prompt`, `working` or `idle` clears the
+  failure.
+- One such line opens an incident on the harness's
+  [Login](resources/login.md) for its place.
+
 `fleet signal` also takes the payload as its last argument, in place of
 stdin.
 
