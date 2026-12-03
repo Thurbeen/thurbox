@@ -25,8 +25,8 @@ yours will be your own home.
 
 ## Before you start
 
-Install thurbox. The installer puts `thurbox`, `thurbox-cli`, `fleet` and
-`runtime-mux` in `~/.local/bin`:
+Install thurbox. The installer puts `thurbox`, `thurbox-cli`, `fleet`,
+`runtime-mux`, `runtime-herdr` and `workspace-git` in `~/.local/bin`:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Thurbeen/thurbox/main/scripts/install.sh | sh
