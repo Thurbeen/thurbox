@@ -1271,7 +1271,7 @@ other Thurbox processes pick it up when they next start.
 ### The picker at this list length
 
 Thirty-six presets (plus any custom themes) is far more than fits on
-one screen, so the picker (`ui::theme_picker_modal`) is built around
+one screen, so the picker (`kernel::modals::theme`) is built around
 the long list rather than scrolling a flat one:
 
 - **Filter behind `/`.** The picker keeps the shared selector keys —

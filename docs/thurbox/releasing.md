@@ -225,8 +225,8 @@ than from a tag, which is the same thing a source build does.
 ## Checklist for a release that changes artifacts
 
 - [ ] The archive ships what `BINARIES` in `scripts/ci/release-archive.sh`
-      lists: `thurbox`, `thurbox-cli`, `fleet`, `runtime-mux` and
-      `workspace-git`. `cd.yml` builds and packs that list, and CI's
+      lists: `thurbox`, `thurbox-cli`, `fleet`, `runtime-mux`,
+      `runtime-herdr` and `workspace-git`. `cd.yml` builds and packs that list, and CI's
       `install-e2e` job installs the packed archive on a clean Linux, macOS and
       Windows machine.
 - [ ] A newly added binary is in that list, in both installers'

@@ -34,8 +34,9 @@ breadcrumb: 'What is thurbox'
 <ol>
   <li><a href="installation.html">Install thurbox</a>. The install script installs Fleet with it.</li>
   <li>
-    Run <code>thurbox</code>. On a machine with no Fleet config, it runs <code>fleet init</code>
-    first, and it starts <code>fleet up</code> on this machine when no manager runs.
+    Run <code>fleet init</code> and <code>fleet service install --now</code> (on Linux the install
+    script runs both), then <code>thurbox</code>. thurbox never starts Fleet's manager: while none
+    runs, the status line names the command that starts it.
   </li>
   <li>
     Press <kbd>Ctrl</kbd>+<kbd>N</kbd>: pick a place, a repository, a name and an agent. The

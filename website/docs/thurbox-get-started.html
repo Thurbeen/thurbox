@@ -25,12 +25,14 @@ breadcrumb: 'Get started'
   2. Launch it
   <a href="#launch" class="heading-anchor">#</a>
 </h2>
-<pre><code class="language-bash">thurbox-cli doctor   # checks each Fleet, its runtime and its agents
+<pre><code class="language-bash">fleet init                    # writes Fleet's config
+fleet service install --now   # Fleet's manager, `fleet up`, as a user service
+thurbox-cli doctor            # checks each Fleet, its runtime and its agents
 thurbox</code></pre>
 <p>
-  On a machine with no Fleet config, the first <code>thurbox</code> runs <code>fleet init</code>
-  and says where it wrote the config, then starts Fleet's manager. The session list is on the
-  left and the agent terminal on the right.
+  On Linux the install script runs the first two. thurbox never sets up or starts Fleet's
+  manager: while none runs, the status line names the command that starts it. The session list
+  is on the left and the agent terminal on the right.
 </p>
 
 <h2 id="first-session">

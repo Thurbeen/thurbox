@@ -46,8 +46,9 @@ is.
   A **Task** is one agent session doing one brief at one place.
   **TaskConfig** and **EnvProvider** hold the launch defaults and environment
   Tasks share. A **ChangeRequest** mirrors a pull or merge request a worker
-  declares. A **CronTask** creates Tasks on a schedule, like a CronJob.
-  Conversation, Listener, Board and plugin kinds complete the set.
+  declares. A **CronTask** creates Tasks on a schedule, like a CronJob. A
+  **Workflow** runs a graph of Tasks, each started only when the Tasks it
+  needs have settled. Conversation, Listener, Board and plugin kinds complete the set.
 - **The store** keeps each resource as a file. Every write is compare-and-swap.
 - **Controllers reconcile.** `fleet up`, the manager, runs them in sweeps. Each
   compares a resource's spec with what it observes and plans effects: make the
@@ -105,9 +106,8 @@ Then run `fleet init`, `fleet doctor` and `fleet up`
 `cargo build --release` in a clone builds every program from source. Homebrew,
 the AUR, Nix, winget, Chocolatey and uninstalling are on the
 [Installation page](https://thurbox.thurbeen.eu/docs/installation.html).
-Homebrew, the AUR, winget and Chocolatey ship thurbox 2.x, without Fleet, and
-Nix gives `thurbox` and `thurbox-cli` only: install with the script. Coming
-from 2.x? Follow the [migration guide](docs/migrating-to-v3.md).
+Homebrew, the AUR, winget and Chocolatey ship an older thurbox, without Fleet,
+and Nix gives `thurbox` and `thurbox-cli` only: install with the script.
 
 ## First steps
 

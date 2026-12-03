@@ -32,7 +32,7 @@ breadcrumb: 'Installation'
             detects your platform, verifies checksums, and installs
             <code>thurbox</code>, <code>thurbox-cli</code>, <code>fleet</code>,
             <code>runtime-mux</code>, <code>runtime-herdr</code> and <code>workspace-git</code> to
-            <code>~/.local/bin</code>. When it is done, it points at <code>fleet init</code>.
+            <code>~/.local/bin</code>. On Linux with a systemd user session, it then runs <code>fleet init</code> and <code>fleet service install --now</code>.
           </p>
           <pre data-wrap><code class="language-bash">curl -fsSL https://raw.githubusercontent.com/Thurbeen/thurbox/main/scripts/install.sh | sh</code></pre>
 
@@ -97,7 +97,7 @@ curl -fsSL https://raw.githubusercontent.com/Thurbeen/thurbox/main/scripts/insta
             Set
             <code>$env:THURBOX_VERSION = 'vX.Y.Z'</code>
             before that line to pin a specific version instead of taking the newest. It installs
-            the same five programs.
+            the same six programs.
           </p>
 
           <h3>Available platforms</h3>
@@ -317,7 +317,7 @@ nix profile install github:Thurbeen/thurbox          # install into your profile
           <p>
             The install scripts (<code>install.sh</code> and <code>install.ps1</code>) ship
             <code>fleet</code>, <code>runtime-mux</code>, <code>runtime-herdr</code> and
-            <code>workspace-git</code> beside Thurbox. Homebrew, the AUR, winget and Chocolatey ship thurbox 2.x, without Fleet. Nix ships
+            <code>workspace-git</code> beside Thurbox. Homebrew, the AUR, winget and Chocolatey ship an older thurbox, without Fleet. Nix ships
             <code>thurbox</code> and <code>thurbox-cli</code> only: run the install script
             as well, or
             <a href="#from-source">build from source</a>. To install Fleet alone, with no thurbox, see
@@ -408,13 +408,15 @@ cargo build --release</code></pre>
             First run
             <a href="#first-run" class="heading-anchor">#</a>
           </h2>
-          <pre><code class="language-bash">thurbox-cli doctor   # checks each Fleet, runtime-mux and the multiplexer
+          <pre><code class="language-bash">fleet init                    # writes Fleet's config
+fleet service install --now   # Fleet's manager, `fleet up`, as a user service
+thurbox-cli doctor            # checks each Fleet, runtime-mux and the multiplexer
 thurbox</code></pre>
           <p>
             <code>thurbox-cli doctor</code> names anything that is missing and how to install it.
-            On a machine with no Fleet config, the first <code>thurbox</code> runs
-            <code>fleet init</code> and says where it wrote the config. Thurbox starts
-            <code>fleet up</code> on this machine when no Fleet manager runs.
+            On Linux the install script runs the first two. Thurbox never runs
+            <code>fleet init</code> or starts Fleet's manager: while there is no Fleet config or no
+            manager runs, its status line names the command to run.
           </p>
 
           <h2 id="quick-start">
@@ -533,7 +535,10 @@ thurbox</code></pre>
 fleet delete task &lt;name&gt;       # once per session
 fleet list task                 # repeat until it lists nothing</code></pre>
           <p>
-            Then stop this Fleet's manager, and only it: <code>fleet version --json</code> names
+            Then stop this Fleet's manager, and only it. When a user service runs it (the install
+            script sets one up on Linux, and so does <code>fleet service install</code>),
+            <code>fleet service uninstall</code> stops it and removes the service. Otherwise
+            <code>fleet version --json</code> names
             the process that holds the lease (<code>fleet-up-&lt;pid&gt;</code>), so another
             Fleet on the same machine keeps running. The snippet signals that PID only while the
             lease is held and the process is still Fleet's <code>up</code> (also when it runs as
@@ -692,5 +697,4 @@ rm -rf ~/.local/share/thurbox ~/.config/thurbox</code></pre>
             remove Fleet from that machine, stop its manager only then, and follow steps 1 to 4 there,
             through <code>ssh &lt;machine&gt;</code> or <code>wsl -d &lt;distro&gt;</code>:
           </p>
-          <pre data-wrap><code class="language-bash">systemctl --user disable --now fleet.service
-rm ~/.config/systemd/user/fleet.service</code></pre>
+          <pre data-wrap><code class="language-bash">fleet service uninstall</code></pre>

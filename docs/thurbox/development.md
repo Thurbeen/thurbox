@@ -21,7 +21,7 @@ The `flake.nix` provides the tools CI uses — the Rust toolchain (read from
 tests exercise Readline's bracketed-paste mode; Nix's stdenv Bash omits those
 interactive builtins.
 `flake.lock` pins nixpkgs, so the shell's tools move only when someone runs
-`nix flake update`; the Rust toolchain still follows `stable` from
+`nix flake update`; the Rust toolchain follows the release pinned in
 `rust-toolchain.toml`. The same flake also packages thurbox itself
 (`nix/package.nix`), which CI's `nix` job builds; the rest of CI installs its
 tools without Nix, so the shell is a local convenience, not what CI runs.
