@@ -105,7 +105,8 @@ fleet-dev          tooling        `cargo xtask`: gate and release
   `FieldManager::ChangeRequestController`, `FieldManager::ForgeController`,
   `FieldManager::GatewayController`, `FieldManager::ConversationController`,
   `FieldManager::ListenerController`, `FieldManager::CronTaskController` and
-  `FieldManager::WorkflowController`,
+  `FieldManager::WorkflowController`, only fleet-api and fleet-controllers
+  name `FieldManager::LoginController`,
   only fleet-api and fleet-controllers
   name `FieldManager::Plugin`; only fleet-manager's `result` and `declare`
   verbs name `FieldManager::Worker`, only fleet-manager's `send` and
@@ -1174,7 +1175,7 @@ answers keep the last state. Nothing decides on the state; a view reads it.
 `fleet_api::runtime::Runtime`: `host`, `create_dir`, `remove_dir`,
 `prepare_execution`, `env_source`, `spawn`, `find`, `ready`, `workspace_trust`,
 `brief`, `brief_delivered`, `at_rest`, `release`, `lost`, `revive`,
-`paused`, `pause` and `resume`, each answering Known or Unknown, and
+`paused`, `pause`, `resume` and `run`, each answering Known or Unknown, and
 `screen`, which returns a session's `capture` text and
 title. A runtime reports no activity: the agent's hooks do, and below them
 Fleet's screen rules read the screen `screen` returns
@@ -1205,9 +1206,15 @@ outlast it.
   an `inspect` that answers `paused`, when the runtime's `manifest` declares
   the verb; on any other runtime `paused` stays Unknown. It passes no model to its
   harness, so a spawn with `spec.model` fails.
+  `run` is an `exec` of an argv on the host with a time limit, which the
+  [Login controller](controllers/login.md) uses for a harness's login check
+  and recovery request. Its call bound is the runtime's call timeout plus
+  that limit, capped at `workspaceTimeoutMs`, so `operation_bound` holds.
   `e2e_runtime_exec` drives the real `runtime-mux` through it.
 - **fake:** a file-backed host for tests and trials, with injectable faults
-  (lost answers, refusals, delays, hangs). It runs no process: it records
+  (lost answers, refusals, delays, hangs). `run` answers from the host
+  state's `runs`, keyed by the argv, and fails for an argv it has no answer
+  for. It runs no process: it records
   the harness profile's launch and resume argv, and plays each agent's
   prompt hook by appending to its signal file, unless silenced.
 

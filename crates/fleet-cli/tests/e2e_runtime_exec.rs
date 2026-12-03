@@ -191,6 +191,14 @@ fn the_reference_script_passes_the_conformance_suite() {
     );
 }
 
+fn logged_in(script: impl AsRef<str>) -> String {
+    let script = script.as_ref();
+    let (shebang, body) = script.split_once('\n').unwrap_or((script, ""));
+    format!(
+        "{shebang}\nif [ \"$1 $2\" = \"auth status\" ] || [ \"$1 $2\" = \"login status\" ]; then echo '{{\"loggedIn\":true,\"loginExpiresAt\":null}}'; echo 'Logged in' >&2; exit 0; fi\n{body}"
+    )
+}
+
 fn mux_env(name: &str, program: &Path, sockets: &Sockets) -> Env {
     let mut env = Env::new(name);
     fs::write(
@@ -728,7 +736,7 @@ fn a_task_starts_and_is_released_through_runtime_mux() {
     let bin = env.root.join("bin");
     fs::create_dir_all(&bin).expect("bin");
     let harness = bin.join("claude");
-    fs::write(&harness, "#!/bin/sh\nexec sleep 300\n").expect("harness");
+    fs::write(&harness, logged_in("#!/bin/sh\nexec sleep 300\n")).expect("harness");
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(&harness, fs::Permissions::from_mode(0o755)).expect("chmod");
     let path = std::env::var("PATH").unwrap_or_default();
@@ -815,11 +823,7 @@ fn an_env_provider_command_source_reaches_a_task_on_runtime_mux() {
     let bin = env.root.join("bin");
     fs::create_dir_all(&bin).expect("bin");
     let harness = bin.join("claude");
-    fs::write(
-        &harness,
-        "#!/bin/sh\nenv > \"$PWD/env.log.tmp\"\nmv \"$PWD/env.log.tmp\" \"$PWD/env.log\"\nexec sleep 300\n",
-    )
-    .expect("harness");
+    fs::write(&harness, logged_in("#!/bin/sh\nenv > \"$PWD/env.log.tmp\"\nmv \"$PWD/env.log.tmp\" \"$PWD/env.log\"\nexec sleep 300\n")).expect("harness");
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(&harness, fs::Permissions::from_mode(0o755)).expect("chmod");
     let path = std::env::var("PATH").unwrap_or_default();
@@ -904,7 +908,7 @@ fn a_task_on_runtime_mux_reports_through_fleet_signal_and_revives_on_its_convers
     let bin = env.root.join("bin");
     fs::create_dir_all(&bin).expect("bin");
     let claude = bin.join("claude");
-    fs::write(&claude, CLAUDE).expect("harness");
+    fs::write(&claude, logged_in(CLAUDE)).expect("harness");
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(&claude, fs::Permissions::from_mode(0o755)).expect("chmod");
     let fleet_dir = Path::new(env!("CARGO_BIN_EXE_fleet")).parent().unwrap();
@@ -1350,7 +1354,7 @@ fn a_revived_agent_is_ready_only_once_it_reports_again() {
     let bin = env.root.join("bin");
     fs::create_dir_all(&bin).expect("bin");
     let claude = bin.join("claude");
-    fs::write(&claude, SLOW_CLAUDE).expect("harness");
+    fs::write(&claude, logged_in(SLOW_CLAUDE)).expect("harness");
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(&claude, fs::Permissions::from_mode(0o755)).expect("chmod");
     let fleet_dir = Path::new(env!("CARGO_BIN_EXE_fleet")).parent().unwrap();
@@ -1448,7 +1452,7 @@ fn paused_on_mux(
     let bin = env.root.join("bin");
     fs::create_dir_all(&bin).expect("bin");
     let claude = bin.join("claude");
-    fs::write(&claude, harness).expect("harness");
+    fs::write(&claude, logged_in(harness)).expect("harness");
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(&claude, fs::Permissions::from_mode(0o755)).expect("chmod");
     let fleet_dir = Path::new(env!("CARGO_BIN_EXE_fleet")).parent().unwrap();
@@ -2057,7 +2061,7 @@ fn stand_in(env: &mut Env, program: &str, argv0: &str, script: &str) {
     fs::create_dir_all(&shell).expect("shell dir");
     std::os::unix::fs::symlink("/bin/sh", shell.join(argv0)).expect("shell");
     let body = env.root.join(format!("{program}.sh"));
-    fs::write(&body, script).expect("harness");
+    fs::write(&body, logged_in(script)).expect("harness");
     let launcher = bin.join(program);
     fs::write(
         &launcher,
@@ -2260,7 +2264,7 @@ fn git_url_task_on_runtime_mux(
     let bin = env.root.join("bin");
     fs::create_dir_all(&bin).expect("bin");
     let claude = bin.join("claude");
-    fs::write(&claude, claude_script).expect("harness");
+    fs::write(&claude, logged_in(claude_script)).expect("harness");
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(&claude, fs::Permissions::from_mode(0o755)).expect("chmod");
     let fleet_dir = Path::new(env!("CARGO_BIN_EXE_fleet")).parent().unwrap();
@@ -2647,7 +2651,7 @@ fn task_running(env: &mut Env, script: &str) -> PathBuf {
     let bin = env.root.join("bin");
     fs::create_dir_all(&bin).expect("bin");
     let harness = bin.join("claude");
-    fs::write(&harness, script).expect("harness");
+    fs::write(&harness, logged_in(script)).expect("harness");
     fs::set_permissions(&harness, fs::Permissions::from_mode(0o755)).expect("chmod");
     let path = std::env::var("PATH").unwrap_or_default();
     env.only_on_path(Path::new(&format!("{}:{path}", bin.display())));
@@ -2743,7 +2747,7 @@ fn fleet_shell_opens_a_shell_in_the_tasks_directory_on_runtime_mux() {
     let bin = env.root.join("bin");
     fs::create_dir_all(&bin).expect("bin");
     let harness = bin.join("claude");
-    fs::write(&harness, "#!/bin/sh\nexec sleep 300\n").expect("harness");
+    fs::write(&harness, logged_in("#!/bin/sh\nexec sleep 300\n")).expect("harness");
     fs::set_permissions(&harness, fs::Permissions::from_mode(0o755)).expect("chmod");
     let path = std::env::var("PATH").unwrap_or_default();
     env.only_on_path(Path::new(&format!("{}:{path}", bin.display())));
@@ -2960,7 +2964,7 @@ fn a_message_typed_into_the_agent_is_recorded_as_one_the_route_may_hold() {
     let bin = env.root.join("bin");
     fs::create_dir_all(&bin).expect("bin");
     let claude = bin.join("claude");
-    fs::write(&claude, CLAUDE).expect("harness");
+    fs::write(&claude, logged_in(CLAUDE)).expect("harness");
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(&claude, fs::Permissions::from_mode(0o755)).expect("chmod");
     let fleet_dir = Path::new(env!("CARGO_BIN_EXE_fleet")).parent().unwrap();
@@ -4113,7 +4117,7 @@ fn one_otel_setup_traces_a_task_through_fleet_runtime_mux_and_workspace_git() {
     let harness = bin.join("claude");
     fs::write(
         &harness,
-        "#!/bin/sh\nenv > \"$PWD/env.log\"\nexec sleep 300\n",
+        logged_in("#!/bin/sh\nenv > \"$PWD/env.log\"\nexec sleep 300\n"),
     )
     .expect("harness");
     use std::os::unix::fs::PermissionsExt;
@@ -4272,7 +4276,7 @@ fn every_runtime_mux_and_workspace_git_span_has_its_parent_in_its_trace() {
     let bin = env.root.join("bin");
     fs::create_dir_all(&bin).expect("bin");
     let harness = bin.join("claude");
-    fs::write(&harness, "#!/bin/sh\nexec sleep 300\n").expect("harness");
+    fs::write(&harness, logged_in("#!/bin/sh\nexec sleep 300\n")).expect("harness");
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(&harness, fs::Permissions::from_mode(0o755)).expect("chmod");
     let path = std::env::var("PATH").unwrap_or_default();
@@ -4380,7 +4384,7 @@ fn a_stalled_collector_never_times_out_a_runtime_call() {
     let bin = env.root.join("bin");
     fs::create_dir_all(&bin).expect("bin");
     let harness = bin.join("claude");
-    fs::write(&harness, "#!/bin/sh\nexec sleep 300\n").expect("harness");
+    fs::write(&harness, logged_in("#!/bin/sh\nexec sleep 300\n")).expect("harness");
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(&harness, fs::Permissions::from_mode(0o755)).expect("chmod");
     let path = std::env::var("PATH").unwrap_or_default();
@@ -4536,7 +4540,7 @@ fn a_task_on_an_ssh_place_runs_there_and_reports_its_state() {
     let bin = env.root.join("place-bin");
     fs::create_dir_all(&bin).expect("bin");
     let claude = bin.join("claude");
-    fs::write(&claude, CLAUDE).expect("harness");
+    fs::write(&claude, logged_in(CLAUDE)).expect("harness");
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(&claude, fs::Permissions::from_mode(0o755)).expect("chmod");
     let fleet_dir = Path::new(env!("CARGO_BIN_EXE_fleet")).parent().unwrap();
@@ -4898,7 +4902,7 @@ fn a_lost_session_on_a_place_without_exec_is_revived() {
     let bin = env.root.join("place-bin");
     fs::create_dir_all(&bin).expect("bin");
     let claude = bin.join("claude");
-    fs::write(&claude, CLAUDE).expect("harness");
+    fs::write(&claude, logged_in(CLAUDE)).expect("harness");
     fs::set_permissions(&claude, fs::Permissions::from_mode(0o755)).expect("chmod");
     let fleet_dir = Path::new(env!("CARGO_BIN_EXE_fleet")).parent().unwrap();
     let cfg = fs::read_to_string(&env.config)
@@ -4992,7 +4996,7 @@ fn revive_on_a_skewed_place(name: &str, pad: usize, wrap: Option<&Wrap>) {
     let bin = env.root.join("place-bin");
     fs::create_dir_all(&bin).expect("bin");
     let claude = bin.join("claude");
-    fs::write(&claude, SKEWED_CLAUDE).expect("harness");
+    fs::write(&claude, logged_in(SKEWED_CLAUDE)).expect("harness");
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(&claude, fs::Permissions::from_mode(0o755)).expect("chmod");
     let fleet_dir = Path::new(env!("CARGO_BIN_EXE_fleet")).parent().unwrap();
@@ -5169,7 +5173,7 @@ impl Placed {
         let bin = env.root.join("place-bin");
         fs::create_dir_all(&bin).expect("bin");
         let harness = bin.join("claude");
-        fs::write(&harness, claude).expect("harness");
+        fs::write(&harness, logged_in(claude)).expect("harness");
         fs::set_permissions(&harness, fs::Permissions::from_mode(0o755)).expect("chmod");
         let cfg = fs::read_to_string(&env.config).expect("config");
         fs::write(
@@ -5550,7 +5554,7 @@ fn a_sessions_environment_is_in_no_argv_here_or_on_an_ssh_place() {
     let claude = bin.join("claude");
     fs::write(
         &claude,
-        "#!/bin/sh\nenv > \"$PWD/env.log\"\nexec sleep 300\n",
+        logged_in("#!/bin/sh\nenv > \"$PWD/env.log\"\nexec sleep 300\n"),
     )
     .expect("agent");
     fs::set_permissions(&claude, fs::Permissions::from_mode(0o755)).expect("chmod");
@@ -5649,7 +5653,7 @@ fn a_task_dispatched_beside_running_tasks_is_briefed_and_attachable_about_as_soo
     let bin = env.root.join("bin");
     fs::create_dir_all(&bin).expect("bin");
     let claude = bin.join("claude");
-    fs::write(&claude, BOOTING_CLAUDE).expect("harness");
+    fs::write(&claude, logged_in(BOOTING_CLAUDE)).expect("harness");
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(&claude, fs::Permissions::from_mode(0o755)).expect("chmod");
     let fleet_dir = Path::new(env!("CARGO_BIN_EXE_fleet")).parent().unwrap();
@@ -5716,7 +5720,7 @@ fn runtime_mux_and_workspace_git_export_to_the_collector_fleets_config_file_name
     let bin = env.root.join("bin");
     fs::create_dir_all(&bin).expect("bin");
     let harness = bin.join("claude");
-    fs::write(&harness, "#!/bin/sh\nexec sleep 300\n").expect("harness");
+    fs::write(&harness, logged_in("#!/bin/sh\nexec sleep 300\n")).expect("harness");
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(&harness, fs::Permissions::from_mode(0o755)).expect("chmod");
     let path = std::env::var("PATH").unwrap_or_default();
@@ -5923,7 +5927,7 @@ fn a_stopped_service_leaves_no_manager_process_but_keeps_the_tmux_server_and_ses
     let bin = env.root.join("bin");
     fs::create_dir_all(&bin).expect("bin");
     let harness = bin.join("claude");
-    fs::write(&harness, "#!/bin/sh\nexec sleep 300\n").expect("harness");
+    fs::write(&harness, logged_in("#!/bin/sh\nexec sleep 300\n")).expect("harness");
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(&harness, fs::Permissions::from_mode(0o755)).expect("chmod");
     let path = std::env::var("PATH").unwrap_or_default();
@@ -6568,7 +6572,7 @@ fn a_task_on_runtime_herdr_is_briefed_and_revives_on_its_conversation() {
     let bin = env.root.join("bin");
     fs::create_dir_all(&bin).expect("bin");
     let claude = bin.join("claude");
-    fs::write(&claude, CLAUDE).expect("harness");
+    fs::write(&claude, logged_in(CLAUDE)).expect("harness");
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(&claude, fs::Permissions::from_mode(0o755)).expect("chmod");
     let fleet_dir = Path::new(env!("CARGO_BIN_EXE_fleet")).parent().unwrap();
@@ -6761,7 +6765,7 @@ fn inspect_answers_a_running_session_without_reading_the_process_table() {
     fs::create_dir_all(&bin).expect("bin");
     use std::os::unix::fs::PermissionsExt;
     let harness = bin.join("claude");
-    fs::write(&harness, "#!/bin/sh\nexec sleep 300\n").expect("harness");
+    fs::write(&harness, logged_in("#!/bin/sh\nexec sleep 300\n")).expect("harness");
     fs::set_permissions(&harness, fs::Permissions::from_mode(0o755)).expect("chmod");
     let path = std::env::var("PATH").unwrap_or_default();
     env.only_on_path(Path::new(&format!("{}:{path}", bin.display())));
@@ -6816,7 +6820,7 @@ fn passes_over_a_briefed_task_ask_the_runtime_for_its_manifest_once() {
     let bin = env.root.join("bin");
     fs::create_dir_all(&bin).expect("bin");
     let claude = bin.join("claude");
-    fs::write(&claude, TYPING_CLAUDE).expect("harness");
+    fs::write(&claude, logged_in(TYPING_CLAUDE)).expect("harness");
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(&claude, fs::Permissions::from_mode(0o755)).expect("chmod");
     let fleet_dir = Path::new(env!("CARGO_BIN_EXE_fleet")).parent().unwrap();

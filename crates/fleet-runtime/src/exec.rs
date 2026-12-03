@@ -618,6 +618,7 @@ impl ExecRuntime {
                 conversation: None,
                 seq: None,
                 inbox: None,
+                login: None,
             };
             let marked = match &self.signals {
                 Some(signals) if spec.host != LOCAL_HOST => {
@@ -860,6 +861,40 @@ impl ExecRuntime {
 }
 
 impl Runtime for ExecRuntime {
+    fn run(
+        &self,
+        host: &str,
+        argv: &[String],
+        timeout: fleet_api::Millis,
+    ) -> Observation<fleet_api::runtime::Ran> {
+        let rt = match self.program(host) {
+            Ok(rt) => rt,
+            Err(why) => return Observation::unknown(why),
+        };
+        let wanted = Duration::from_millis(timeout).min(rt.workspace_timeout);
+        let mut bounded = rt.clone();
+        bounded.call_timeout = rt.call_timeout + wanted;
+        let ms = u64::try_from(wanted.as_millis()).unwrap_or(u64::MAX).max(1);
+        bounded
+            .send::<Executed>(
+                "exec",
+                json!({ "in": "host", "argv": argv, "timeoutMs": ms }),
+            )
+            .map(|done| match done {
+                Executed::Exited {
+                    code,
+                    stdout,
+                    stderr,
+                } => fleet_api::runtime::Ran::Exited {
+                    code,
+                    stdout,
+                    stderr,
+                },
+                Executed::TimedOut { .. } => fleet_api::runtime::Ran::TimedOut,
+                Executed::Failed { why } => fleet_api::runtime::Ran::Failed { why },
+            })
+    }
+
     fn operation_bound(&self) -> fleet_api::Millis {
         let longest = self
             .hosts
@@ -1018,6 +1053,7 @@ impl Runtime for ExecRuntime {
 
     fn ready(&self, session: &SessionRef) -> Observation<bool> {
         bind(self.reported(session), |r| match r.state {
+            Some(State::Blocked) if r.stopped_by_login().is_some() => Observation::Known(true),
             Some(State::Blocked) => Observation::Known(false),
             Some(State::Started) | None => match self.first_screen(session) {
                 Observation::Known(

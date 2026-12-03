@@ -126,6 +126,15 @@ pub fn validate_spec(kind: &str, spec: &Value) -> Result<(), StoreError> {
             let s: ListenerSpec = typed(kind, spec)?;
             return validate_name(&s.account);
         }
+        crate::login::KIND => {
+            let s: crate::login::LoginSpec = typed(kind, spec)?;
+            if s.harness.is_empty() || s.host.is_empty() {
+                return Err(StoreError::Invalid(
+                    "a Login names its harness and its place".into(),
+                ));
+            }
+            return Ok(());
+        }
         cron_task::KIND => return validate_cron_task_spec(spec),
         workflow::KIND => return validate_workflow_spec(spec),
         board::KIND => {
@@ -320,10 +329,10 @@ pub fn validate_spec_update(kind: &str, old: &Value, new: &Value) -> Result<(), 
         }
         return Ok(());
     }
-    if kind == conversation::KIND || kind == listener::KIND {
+    if kind == conversation::KIND || kind == listener::KIND || kind == crate::login::KIND {
         if old != new {
             return Err(StoreError::Invalid(format!(
-                "{kind} spec is immutable; a different thread or account is a different {kind}"
+                "{kind} spec is immutable; a different thread, account or login is a different {kind}"
             )));
         }
         return Ok(());
@@ -412,6 +421,9 @@ pub fn validate_status(kind: &str, status: &Value) -> Result<(), StoreError> {
                 .map_err(StoreError::Invalid)
         }
         listener::KIND => parse::<listener::ListenerStatus>("Listener status", status)
+            .map(|_| ())
+            .map_err(StoreError::Invalid),
+        crate::login::KIND => parse::<crate::login::LoginStatus>("Login status", status)
             .map(|_| ())
             .map_err(StoreError::Invalid),
         cron_task::KIND => parse::<cron_task::CronTaskStatus>("CronTask status", status)

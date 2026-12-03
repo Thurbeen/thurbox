@@ -21,6 +21,7 @@ pub enum FieldManager {
     CronTaskController,
     WorkflowController,
     Listener(String),
+    LoginController,
 }
 
 impl FieldManager {
@@ -39,6 +40,7 @@ impl FieldManager {
             FieldManager::CronTaskController => "cron-task-controller",
             FieldManager::WorkflowController => "workflow-controller",
             FieldManager::Listener(account) => return format!("listener/{account}"),
+            FieldManager::LoginController => "login-controller",
         }
         .into()
     }
@@ -55,6 +57,7 @@ impl FieldManager {
                 | FieldManager::ListenerController
                 | FieldManager::CronTaskController
                 | FieldManager::WorkflowController
+                | FieldManager::LoginController
         )
     }
 }

@@ -86,6 +86,11 @@ fn every_resource_example_applies_as_written() {
     env.apply(listener[0].clone())
         .code(1)
         .stderr_has("created by the manager");
+
+    let login = examples(include_str!("../../../docs/fleet/resources/login.md"));
+    env.apply(login[0].clone())
+        .code(1)
+        .stderr_has("created by the manager");
 }
 
 #[test]

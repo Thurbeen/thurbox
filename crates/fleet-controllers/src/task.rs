@@ -64,6 +64,7 @@ pub mod conditions {
     pub const PAUSED: &str = "Paused";
     pub const RESTARTED: &str = "Restarted";
     pub const WORKSPACE_READY: &str = "WorkspaceReady";
+    pub const LOGIN_HELD: &str = "LoginHeld";
 }
 use conditions::*;
 
@@ -86,6 +87,7 @@ const RESUME: &str = "resume";
 const CATCH_UP: &str = "catchup";
 const RESTART: &str = "restart";
 const REBRIEF: &str = "rebrief";
+const RELOGIN: &str = "relogin";
 const RESTART_UNCONFIRMED: &str = "RestartUnconfirmed";
 const CANNOT_RESUME: &str = "CannotResume";
 const REVIVE_FAILED: &str = "ReviveFailed";
@@ -233,6 +235,7 @@ impl TaskController {
             delivery: None,
         };
         r.st.observed_generation = r.generation;
+        r.record_login();
         if input.task.is_deleting() {
             r.release();
         } else {
@@ -356,6 +359,59 @@ impl Pass<'_, '_> {
                 rule: merged.rule,
                 at: self.now(),
             });
+        }
+    }
+
+    fn record_login(&mut self) {
+        if let Some(Observation::Known(r)) = &self.input.observations.signals {
+            self.st.login_failed = r.stopped_by_login().cloned();
+        }
+        let Some(Observation::Known(view)) = self.input.observations.login.clone() else {
+            return;
+        };
+        if view.open.is_none() {
+            self.release_login_hold();
+        }
+        let Some(failed) = self.st.login_failed.clone() else {
+            return;
+        };
+        let Some(id) = view.works_again_since(&failed) else {
+            return;
+        };
+        if self.st.login_nudged == Some(id) {
+            return;
+        }
+        self.st.login_nudged = Some(id);
+        if self.st.brief.is_some() && self.st.catch_up.is_none() {
+            let n = u32::try_from(id).unwrap_or(u32::MAX);
+            self.st.catch_up = Some(self.key(RELOGIN, Some(n)));
+        }
+    }
+
+    fn login_held(&mut self) -> bool {
+        let Some(Observation::Known(view)) = self.input.observations.login.clone() else {
+            return false;
+        };
+        let Some(incident) = view.open else {
+            self.release_login_hold();
+            return false;
+        };
+        let message = format!(
+            "Login {} has incident {}: {}. Fleet holds this Task's session work until a request works again",
+            view.name,
+            incident.id,
+            fleet_api::login::reason_text(&incident.reason)
+        );
+        self.cond(LOGIN_HELD, ConditionStatus::True, "LoginBroken", message);
+        self.wait_from(self.now());
+        true
+    }
+
+    fn release_login_hold(&mut self) {
+        if condition(&self.st.conditions, LOGIN_HELD)
+            .is_some_and(|c| c.status == ConditionStatus::True)
+        {
+            self.cond(LOGIN_HELD, ConditionStatus::False, "LoginWorks", "");
         }
     }
 
@@ -555,6 +611,9 @@ impl Pass<'_, '_> {
             }
         }
         if self.makes_workspace() && self.st.workspace.is_none() && !self.materialize() {
+            return;
+        }
+        if self.login_held() {
             return;
         }
         let attempt = self.st.spawn_attempts + 1;
@@ -816,7 +875,7 @@ impl Pass<'_, '_> {
             self.needs_attention("Stalled", "brief attempts exhausted");
             return;
         }
-        if !self.workspace_trusted() {
+        if !self.workspace_trusted() || self.login_held() {
             return;
         }
         match self.input.observations.ready.clone() {
@@ -1006,6 +1065,9 @@ impl Pass<'_, '_> {
         let Some(entry) = next_entry(&self.st).cloned() else {
             return;
         };
+        if self.login_held() {
+            return;
+        }
         if answered_relay(&self.st, &entry.key) {
             self.record_delivery(&entry, false, None, false);
             return;
@@ -1470,7 +1532,10 @@ impl Pass<'_, '_> {
         let Some(key) = self.st.catch_up.clone() else {
             return false;
         };
-        if !self.effects.is_empty() || self.st.not_before.is_some_and(|t| t > self.now()) {
+        if !self.effects.is_empty()
+            || self.st.not_before.is_some_and(|t| t > self.now())
+            || self.login_held()
+        {
             return true;
         }
         let what = format!("catch-up note {key}");
@@ -1494,6 +1559,19 @@ impl Pass<'_, '_> {
             .map_or(self.generation, |b| b.generation);
         if self.st.catch_up == Some(self.key(REBRIEF, Some(self.st.catch_ups))) {
             return self.rebrief_text(generation);
+        }
+        if let Some(key) = &self.st.catch_up
+            && key.contains(&format!("/{RELOGIN}/"))
+        {
+            let error = self
+                .st
+                .login_failed
+                .as_ref()
+                .map_or("a login error", |f| f.error.as_str());
+            return format!(
+                "Fleet: your last turn ended on {error}, and your agent's login works again. \
+                 Continue where you left off."
+            );
         }
         let head = "Fleet: your session was lost and restarted, and your conversation \
                     was resumed. Background shells, Monitors and loops you started did not \

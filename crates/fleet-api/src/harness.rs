@@ -168,6 +168,189 @@ pub struct AgentTelemetry {
     pub env: BTreeMap<String, String>,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LoginPlug {
+    #[serde(default)]
+    pub check: Option<LoginCheck>,
+    #[serde(default)]
+    pub failure: Option<LoginFailure>,
+    #[serde(default)]
+    pub probe: Option<LoginProbe>,
+    #[serde(default)]
+    pub warn_days: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LoginCheck {
+    pub args: Vec<String>,
+    #[serde(default)]
+    pub json: Option<JsonLogin>,
+    #[serde(default)]
+    pub logged_in: Option<Says>,
+    #[serde(default)]
+    pub logged_out: Option<Says>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JsonLogin {
+    pub logged_in: String,
+    #[serde(default)]
+    pub ends_at: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Says {
+    pub exit: i32,
+    pub says: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LoginFailure {
+    pub field: String,
+    pub values: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LoginProbe {
+    pub args: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CheckAnswer {
+    LoggedIn {
+        ends_at: Option<crate::meta::Millis>,
+    },
+    LoggedOut,
+    Blind {
+        why: String,
+    },
+}
+
+impl LoginPlug {
+    pub fn is_empty(&self) -> bool {
+        self.check.is_none() && self.failure.is_none() && self.probe.is_none()
+    }
+
+    pub fn failure_of(&self, payload: Option<&serde_json::Value>) -> Option<String> {
+        let failure = self.failure.as_ref()?;
+        let value = payload?.get(&failure.field)?.as_str()?;
+        failure.values.iter().find(|v| v.as_str() == value).cloned()
+    }
+
+    fn check(&self) -> Result<(), String> {
+        if let Some(check) = &self.check {
+            if check.args.is_empty() {
+                return Err("login.check.args names no program".into());
+            }
+            match (&check.json, &check.logged_in, &check.logged_out) {
+                (Some(_), None, None) | (None, Some(_), Some(_)) => {}
+                _ => {
+                    return Err(
+                        "login.check reads its answer as json, or as logged_in and logged_out: give one form"
+                            .into(),
+                    );
+                }
+            }
+            if check.json.is_none() && self.warn_days.is_some() {
+                return Err("login.warn_days needs login.check.json.ends_at".into());
+            }
+            if let Some(json) = &check.json
+                && json.ends_at.is_none()
+                && self.warn_days.is_some()
+            {
+                return Err("login.warn_days needs login.check.json.ends_at".into());
+            }
+        } else if self.warn_days.is_some() {
+            return Err("login.warn_days needs login.check".into());
+        }
+        if let Some(failure) = &self.failure {
+            if self.probe.is_none() {
+                return Err(
+                    "login.failure needs login.probe: only a request that works closes an incident a turn opened"
+                        .into(),
+                );
+            }
+            if failure.values.is_empty() {
+                return Err("login.failure.values lists no error type".into());
+            }
+            if let Some(bad) = failure.values.iter().find(|v| !error_type(v)) {
+                return Err(format!(
+                    "login.failure.values: {bad:?} is not an error type of lowercase letters, digits and '_'"
+                ));
+            }
+        }
+        if self.probe.as_ref().is_some_and(|p| p.args.is_empty()) {
+            return Err("login.probe.args names no program".into());
+        }
+        Ok(())
+    }
+}
+
+fn error_type(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 64
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+impl LoginCheck {
+    pub fn read(&self, code: Option<i32>, stdout: &str, stderr: &str) -> CheckAnswer {
+        match &self.json {
+            Some(json) => read_json(json, stdout),
+            None => {
+                let says = |s: &Says| {
+                    code == Some(s.exit) && (stdout.contains(&s.says) || stderr.contains(&s.says))
+                };
+                match (self.logged_in.as_ref(), self.logged_out.as_ref()) {
+                    (Some(yes), _) if says(yes) => CheckAnswer::LoggedIn { ends_at: None },
+                    (_, Some(no)) if says(no) => CheckAnswer::LoggedOut,
+                    _ => CheckAnswer::Blind {
+                        why: format!(
+                            "exit {} with neither answer in its output",
+                            code.map_or_else(|| "by signal".to_string(), |c| c.to_string())
+                        ),
+                    },
+                }
+            }
+        }
+    }
+}
+
+fn read_json(json: &JsonLogin, stdout: &str) -> CheckAnswer {
+    let blind = |why: &str| CheckAnswer::Blind { why: why.into() };
+    let Ok(serde_json::Value::Object(answer)) = serde_json::from_str(stdout.trim()) else {
+        return blind("it printed no JSON object");
+    };
+    let Some(logged_in) = answer
+        .get(&json.logged_in)
+        .and_then(serde_json::Value::as_bool)
+    else {
+        return blind(&format!("its JSON has no boolean {:?}", json.logged_in));
+    };
+    if !logged_in {
+        return CheckAnswer::LoggedOut;
+    }
+    let ends_at = match json.ends_at.as_ref().and_then(|f| answer.get(f)) {
+        None | Some(serde_json::Value::Null) => None,
+        Some(serde_json::Value::String(t)) => match chrono::DateTime::parse_from_rfc3339(t)
+            .ok()
+            .and_then(|d| crate::meta::Millis::try_from(d.timestamp_millis()).ok())
+        {
+            Some(at) => Some(at),
+            None => return blind("its end time is not an RFC 3339 time"),
+        },
+        Some(_) => return blind("its end time is not a string"),
+    };
+    CheckAnswer::LoggedIn { ends_at }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Profile {
@@ -192,6 +375,8 @@ pub struct Profile {
     pub telemetry: TelemetrySpec,
     #[serde(default)]
     pub inbox: Option<Inbox>,
+    #[serde(default)]
+    pub login: LoginPlug,
 }
 
 pub fn parse(text: &str) -> Result<Profile, String> {
@@ -225,6 +410,7 @@ pub fn parse(text: &str) -> Result<Profile, String> {
     if p.telemetry.args.iter().any(|a| a.contains("{headers}")) {
         return Err("telemetry.args may not name {headers}: use telemetry.env".into());
     }
+    p.login.check()?;
     Ok(p)
 }
 
@@ -242,6 +428,7 @@ pub fn bare(harness: &str) -> Profile {
         install: None,
         telemetry: TelemetrySpec::default(),
         inbox: None,
+        login: LoginPlug::default(),
     }
 }
 

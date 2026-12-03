@@ -1,6 +1,7 @@
 mod cron_tasks;
 mod execution;
 mod fleet_events;
+mod logins;
 mod outbox;
 mod owned_tasks;
 pub mod plugins;
@@ -367,7 +368,7 @@ impl Manager<'_> {
                 }
             };
             let _pass = telemetry::pass(passes, &tasks);
-            let mut busy = false;
+            let mut busy = self.sweep_logins(&tasks, lease, opts.lease_ttl, report)?;
             logins.forget_unknown_and_old(self.clock.now());
             let workers: BTreeMap<String, String> = tasks
                 .iter()
@@ -2081,6 +2082,7 @@ impl Manager<'_> {
             task: obj,
             observations: Observations {
                 outbox_drained: Some(outbox_drained),
+                login: self.login_view(obj),
                 ..Observations::default()
             },
             now: self.clock.now(),

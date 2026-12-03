@@ -405,6 +405,10 @@ pub struct TaskStatus {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub catch_up: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub login_failed: Option<crate::signal::LoginFailed>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub login_nudged: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub not_before: Option<Millis>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_checked_at: Option<Millis>,

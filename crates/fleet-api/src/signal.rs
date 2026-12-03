@@ -47,6 +47,8 @@ pub struct Signal {
     pub seq: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inbox: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub login: Option<String>,
 }
 
 impl Signal {
@@ -116,8 +118,27 @@ impl Signal {
             conversation: conversation.filter(|c| !c.is_empty()),
             seq: None,
             inbox: None,
+            login: None,
         }
     }
+
+    pub fn with_login_failure(
+        mut self,
+        plug: &crate::harness::LoginPlug,
+        payload: Option<&serde_json::Value>,
+    ) -> Signal {
+        if self.state == State::Blocked {
+            self.login = plug.failure_of(payload);
+        }
+        self
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LoginFailed {
+    pub error: String,
+    pub at: Millis,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -127,6 +148,7 @@ pub struct Reported {
     pub prompt_seqs: BTreeMap<String, u64>,
     pub conversation: Option<String>,
     pub inbox: Option<String>,
+    pub login: Option<LoginFailed>,
 }
 
 impl Reported {
@@ -143,6 +165,7 @@ impl Reported {
                 continue;
             };
             r.state = Some(s.state);
+            r.login = s.login.map(|error| LoginFailed { error, at: s.at });
             for digest in s.prompts {
                 if let Some(seq) = s.seq {
                     let latest = r.prompt_seqs.entry(digest.clone()).or_default();
@@ -165,6 +188,7 @@ impl Reported {
         let since = Reported::fold(after);
         r.state = Some(since.state.unwrap_or(State::Started));
         r.inbox = since.inbox;
+        r.login = since.login;
         r
     }
 
@@ -174,6 +198,12 @@ impl Reported {
             State::Working | State::Blocked | State::Prompt => Some(Activity::Active),
             State::Started => None,
         }
+    }
+
+    pub fn stopped_by_login(&self) -> Option<&LoginFailed> {
+        self.login
+            .as_ref()
+            .filter(|_| self.state == Some(State::Blocked))
     }
 
     pub fn reported(&self) -> bool {

@@ -344,6 +344,7 @@ clippy_guards = [
 "fleet_api::store::FieldManager::GatewayController" = ["fleet-api", "fleet-controllers"]
 "fleet_api::store::FieldManager::ConversationController" = ["fleet-api", "fleet-controllers"]
 "fleet_api::store::FieldManager::ListenerController" = ["fleet-api", "fleet-controllers"]
+"fleet_api::store::FieldManager::LoginController" = ["fleet-api", "fleet-controllers"]
 "fleet_api::store::FieldManager::CronTaskController" = ["fleet-api", "fleet-controllers"]
 "fleet_api::store::FieldManager::WorkflowController" = ["fleet-api", "fleet-controllers"]
 "fleet_api::store::FieldManager::Worker" = ["fleet-api", "fleet-manager"]

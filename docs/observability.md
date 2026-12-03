@@ -303,7 +303,8 @@ protocol verb ([runtimes](runtime/README.md#the-runtime-protocol)) or a
 
 The `fleet.controller` values are `TaskController`, `ForgeController`,
 `ChangeRequestController`, `ConversationController`, `ListenerController`,
-`CronTaskController`, `WorkflowController` and `GatewayController`.
+`LoginController`, `CronTaskController`, `WorkflowController` and
+`GatewayController`.
 
 These spans have the error status: a command with a non-zero exit, a
 `startup check` that finds no host, a reconcile that fails, a
