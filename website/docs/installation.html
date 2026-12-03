@@ -32,7 +32,7 @@ breadcrumb: 'Installation'
             detects your platform, verifies checksums, and installs
             <code>thurbox</code>, <code>thurbox-cli</code>, <code>fleet</code>,
             <code>runtime-mux</code>, <code>runtime-herdr</code> and <code>workspace-git</code> to
-            <code>~/.local/bin</code>. When it is done, it points at <code>fleet init</code>.
+            <code>~/.local/bin</code>. On Linux with a systemd user session, it then runs <code>fleet init</code> and <code>fleet service install --now</code>.
           </p>
           <pre data-wrap><code class="language-bash">curl -fsSL https://raw.githubusercontent.com/Thurbeen/thurbox/main/scripts/install.sh | sh</code></pre>
 
