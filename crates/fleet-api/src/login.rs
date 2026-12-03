@@ -45,9 +45,16 @@ pub fn login_name(harness: &str, host: &str) -> String {
             .trim_matches('-')
             .to_string()
     };
-    let mut name = format!("{}.{}", part(harness), part(host));
-    name.truncate(253);
-    name.trim_matches(['-', '.']).to_string()
+    let (h, p) = (part(harness), part(host));
+    let lossless = h == harness && p == host;
+    let mut name = format!("{h}.{p}");
+    name.truncate(if lossless { 253 } else { 244 });
+    let name = name.trim_matches(['-', '.']).to_string();
+    if lossless {
+        return name;
+    }
+    let tag = crate::signal::prompt_digest(&format!("{harness}\n{host}"));
+    format!("{name}-{}", &tag[..tag.len().min(8)])
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -317,10 +324,17 @@ mod tests {
     #[test]
     fn a_login_is_named_after_its_harness_and_place() {
         assert_eq!(login_name("claude", "local"), "claude.local");
-        assert_eq!(
-            login_name("claude-code", "mux/Vega_1"),
-            "claude-code.mux-vega-1"
+        assert!(login_name("claude", "mux/Vega_1").starts_with("claude.mux-vega-1-"));
+        assert_ne!(
+            login_name("claude", "mux/a.b"),
+            login_name("claude", "mux/a-b"),
+            "two places never share a Login"
         );
+        assert_ne!(
+            login_name("claude", "mux/a-b"),
+            login_name("claude", "mux-a-b")
+        );
+        assert_eq!(login_name("claude", "mux-a-b"), "claude.mux-a-b");
         assert!(crate::validate::validate_name(&login_name("codex", "a/b")).is_ok());
     }
 

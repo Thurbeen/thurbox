@@ -133,7 +133,7 @@ keeps a login that fails again at once from posting each time.
 | --- | --- | --- | --- |
 | `LoggedIn` | `Stored`: the check reads a login. The message gives its end time. | `NotStored`: the check reads no login. | `CheckBlind`: the check's answer cannot be read. |
 | `Works` | `Proven`: no incident is open, and a request or a check proved it. | `TurnFailed`, `LoggedOut` or `Expired`: an incident is open. `RequestFailed`: the last request did not work. | — |
-| `Notified` | `Posted`: every post went out. | `NoDestination`: an incident is open and there is no channel to post to. `PostFailing`: a post failed 3 times and is retried. | — |
+| `Notified` | `Posted`: every post went out. | `NoDestination`: an incident is open and there is no channel to post to. `PostFailing`: a post failed 3 times and is retried. | `Posting`: a post is not delivered yet. |
 
 ### Where the posts go
 
@@ -170,18 +170,26 @@ impl LoginController {
 - `asks` returns `Check` when the check is 5 minutes old, then `Probe`
   while an incident is open, the latest check is not logged out or past its
   end, and the request is 5 minutes old.
+- `notBefore` names a probe only when `asks` would return it: never while
+  the check reads no login or a past end. After an Unknown check or
+  request, the next pass is 30 s later.
 
 ### Manager execution protocol
 
 1. At the start of each pass, the manager groups the Tasks that are not
    being deleted by the harness and the place of their launch. It creates
    the Login of each group whose profile has a plug.
-2. For each Login that is due, it renews the lease and answers each ask with
+2. Before it reconciles a Task with no session, it reads the Task's Login,
+   for the harness and place that the Task resolved. When the Login is
+   missing or has never been reconciled, the manager creates it and
+   reconciles it at once, as in step 3. So a Task's first spawn comes after
+   its Login's first check, also when a TaskConfig names the harness.
+3. For each Login that is due, it renews the lease and answers each ask with
    the runtime port's `run`: 10 s for the check, 120 s for the request.
-3. It writes the planned status, with each post's intent.
-4. It performs each post through the Gateway port, renewing the lease, and
+4. It writes the planned status, with each post's intent.
+5. It performs each post through the Gateway port, renewing the lease, and
    writes each receipt.
-5. It deletes the Login when the plan says so.
+6. It deletes the Login when the plan says so.
 
 The runtime's `exec` verb bounds each command. A command's time is within
 `workspaceTimeoutMs`, so `operation_bound`, and the lease, still hold.

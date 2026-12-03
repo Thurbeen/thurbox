@@ -25,6 +25,7 @@ pub struct TaskInput<'a> {
 pub const MAX_ATTEMPTS: u32 = 3;
 
 pub const RETRY_DELAY_MS: Millis = 30_000;
+const LOGIN_CHECK_WAIT_MS: Millis = 1_000;
 
 pub const RETRY_BACKOFF_MAX_MS: Millis = 3_600_000;
 
@@ -407,6 +408,21 @@ impl Pass<'_, '_> {
         true
     }
 
+    fn login_unchecked(&mut self) -> bool {
+        let Some(Observation::Unknown { why }) = &self.input.observations.login else {
+            return false;
+        };
+        let checked = format!("the Login cannot be read: {why}");
+        self.cond(
+            LOGIN_HELD,
+            ConditionStatus::Unknown,
+            "LoginUnreadable",
+            checked,
+        );
+        self.wait_for(self.now(), LOGIN_CHECK_WAIT_MS);
+        true
+    }
+
     fn release_login_hold(&mut self) {
         if condition(&self.st.conditions, LOGIN_HELD)
             .is_some_and(|c| c.status == ConditionStatus::True)
@@ -613,7 +629,7 @@ impl Pass<'_, '_> {
         if self.makes_workspace() && self.st.workspace.is_none() && !self.materialize() {
             return;
         }
-        if self.login_held() {
+        if self.login_held() || self.login_unchecked() {
             return;
         }
         let attempt = self.st.spawn_attempts + 1;

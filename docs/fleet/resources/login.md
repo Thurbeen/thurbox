@@ -51,8 +51,11 @@ created.
 | `harness` | string | yes | The harness profile's name. An alias, such as `claude-code`, gives the profile's name, `claude`. |
 | `host` | string | yes | The place, `<runtime>/<place>` or `local`. |
 
-The name is `<harness>.<host>`, lowercased, with each character that is not
-a letter or a digit replaced by `-`.
+The name is `<harness>.<host>`. When the harness or the place holds a
+character that is not a lowercase letter or a digit, each such character
+becomes `-`, and the name ends with `-` and 8 characters of a digest of the
+exact pair. So `mux/a.b` and `mux/a-b` get different Logins. Fleet reads a
+Login only when its spec names the Task's exact pair.
 
 ## Status
 
@@ -68,7 +71,7 @@ LoginController writes every field.
 | `closed` | The last closed incident: `{id, at, tasks}`. |
 | `incidents` | The number of incidents opened. Each incident's `id` is its number. |
 | `warnedFor` | The `endsAt` of the last warning that the login ends soon. |
-| `posts` | Each message to people by its key: its text, its intent, its receipt, its attempts and the message the platform gave it. |
+| `posts` | Each message to people by its key: its text, its intent, its receipt, its attempts, the message the platform gave it, and the thread it opened. At most 16 delivered posts are kept. The alert and the reply of the open and of the last closed incident are always kept, and so is each post that a kept post replies to. |
 | `notBefore` | The earliest next pass. |
 | `conditions` | `LoggedIn`, `Works` and `Notified`, as the [controller](../controllers/login.md#conditions) defines them. |
 
@@ -78,20 +81,24 @@ A Task records its side in its own status, written by TaskController:
 | --- | --- |
 | `loginFailed` | `{error, at}` while the agent's last report is a turn that failed on its login. |
 | `loginNudged` | The incident whose note to continue the Task was owed. |
-| condition `LoginHeld` | True while the Login has an open incident and the Task has work to start or to send. |
+| condition `LoginHeld` | True while the Login has an open incident and the Task has work to start or to send. Unknown with `LoginUnreadable` while the Login cannot be read: the spawn waits 1 s and tries again. |
 
 ## Lifecycle
 
 A Login has no phases. Its `incident` is the state to read:
 
-1. A turn fails on an error type that the plug lists, or the check finds no
+1. Before a Task's first spawn, the manager creates its Login if it is
+   missing and runs the Login's first check, in the same pass. A Task that
+   takes its harness or place from a [TaskConfig](task-config.md) gets
+   the check of the pair it resolved.
+2. A turn fails on an error type that the plug lists, or the check finds no
    login, or the check reports an end time in the past. The incident opens,
    and its alert is posted.
-2. While it is open, each Task of that harness on that place holds its
+3. While it is open, each Task of that harness on that place holds its
    spawn, its brief, its inbox and its notes, with `LoginHeld=True`.
-3. Every 5 minutes, the check runs. When it reads a login, the recovery
+4. Every 5 minutes, the check runs. When it reads a login, the recovery
    request runs. Only a request that exits 0 closes the incident.
-4. The reply to the alert lists the Tasks the incident stopped. Each one
+5. The reply to the alert lists the Tasks the incident stopped. Each one
    gets one note to continue.
 
 A failure within an hour of a close opens the same incident again, with no

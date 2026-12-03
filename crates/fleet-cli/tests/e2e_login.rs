@@ -203,3 +203,36 @@ fn a_login_is_made_by_the_manager_only() {
     .code(1)
     .stderr_has("created by the manager");
 }
+
+#[test]
+fn a_task_that_takes_its_harness_from_a_task_config_never_spawns_on_a_missing_login() {
+    let env = Env::gateway("login-task-config");
+    answer(
+        &env,
+        CHECK,
+        1,
+        r#"{"loggedIn":false,"loginExpiresAt":null}"#,
+    );
+    let mut bare = support::task("bare", true);
+    let spec = bare["spec"].as_object_mut().unwrap();
+    spec.remove("harness");
+    spec.remove("host");
+    let default = support::object("TaskConfig", "default", json!({"harness": "claude"}));
+    env.apply(json!([default, bare])).ok();
+    for _ in 0..3 {
+        env.reconcile().ok();
+    }
+    let status = env.status("bare");
+    assert_eq!(status["execution"]["harness"], "claude", "{status:#}");
+    assert!(
+        status["session"].is_null(),
+        "no spawn on a missing login: {status:#}"
+    );
+    assert_eq!(
+        status["spawnAttempts"].as_u64().unwrap_or(0),
+        0,
+        "{status:#}"
+    );
+    let incident = login(&env)["status"]["incident"].clone();
+    assert_eq!(incident["reason"]["kind"], "loggedOut", "{incident:#}");
+}

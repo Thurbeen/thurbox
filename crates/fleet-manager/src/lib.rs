@@ -2078,6 +2078,7 @@ impl Manager<'_> {
             }
             effective = Some(snapshot);
         }
+        self.check_login_first(obj, lease, ttl, report)?;
         let mut input = TaskInput {
             task: obj,
             observations: Observations {

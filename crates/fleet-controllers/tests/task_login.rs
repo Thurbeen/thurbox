@@ -138,6 +138,31 @@ fn a_broken_login_holds_the_spawn_and_spends_no_attempt() {
 }
 
 #[test]
+fn a_login_that_cannot_be_read_holds_the_spawn_briefly() {
+    let obj = task(None);
+    let (plan, st) = run_at(
+        &obj,
+        Observations {
+            host: Some(Observation::Known(true)),
+            login: Some(Observation::unknown("store read failed")),
+            ..Observations::default()
+        },
+        NOW,
+    );
+    assert!(
+        plan.effects.is_empty(),
+        "an unreadable Login is not a healthy one"
+    );
+    assert_eq!(st.spawn_attempts, 0);
+    assert!(
+        st.conditions
+            .iter()
+            .any(|c| c.type_ == "LoginHeld" && c.reason == "LoginUnreadable")
+    );
+    assert!(st.not_before.is_some_and(|t| t > NOW && t <= NOW + 1_000));
+}
+
+#[test]
 fn a_turn_that_failed_on_the_login_turns_the_task_red_and_is_recorded() {
     let obj = task(Some(briefed()));
     let (_, st) = run_at(

@@ -48,7 +48,13 @@ impl Manager<'_> {
         let name = login::login_name(&harness, &host);
         Some(match self.store.get(login::KIND, &name) {
             Observation::Known(Some(o)) => match fleet_controllers::login::decode(&o) {
-                Ok((_, st)) => Observation::Known(LoginView::of(&name, &st)),
+                Ok((spec, st)) if spec.harness == harness && spec.host == host => {
+                    Observation::Known(LoginView::of(&name, &st))
+                }
+                Ok((spec, _)) => Observation::unknown(format!(
+                    "Login {name} watches {} on {}, not {harness} on {host}",
+                    spec.harness, spec.host
+                )),
                 Err(e) => Observation::unknown(e.to_string()),
             },
             Observation::Known(None) => Observation::Known(LoginView {
@@ -138,6 +144,53 @@ impl Manager<'_> {
             busy |= self.tally(step, &obj.key(), report)?;
         }
         Ok(busy)
+    }
+
+    pub(crate) fn check_login_first(
+        &self,
+        task: &Object,
+        lease: &mut LeaseToken,
+        ttl: Millis,
+        report: &mut RunReport,
+    ) -> Result<(), StoreError> {
+        if task.is_deleting() || task.status["session"].is_object() {
+            return Ok(());
+        }
+        let Some((harness, host)) = login_of(task) else {
+            return Ok(());
+        };
+        let name = login::login_name(&harness, &host);
+        let unchecked = match self.store.get(login::KIND, &name) {
+            Observation::Known(Some(o)) => fleet_controllers::login::decode(&o)
+                .is_ok_and(|(_, st)| st.checked.is_none() && st.not_before.is_none()),
+            Observation::Known(None) => true,
+            Observation::Unknown { .. } => false,
+        };
+        if !unchecked {
+            return Ok(());
+        }
+        let checked = self
+            .ensure_login(&harness, &host, lease, ttl)
+            .and_then(|_| {
+                let Observation::Known(Some(obj)) = self.store.get(login::KIND, &name) else {
+                    return Ok(());
+                };
+                let used = uses(std::slice::from_ref(task))
+                    .remove(&(harness.clone(), host.clone()))
+                    .unwrap_or_default();
+                self.reconcile_login(&obj, used, lease, ttl, report)
+                    .map(|_| ())
+            });
+        match checked {
+            Err(e @ (StoreError::LeaseLost(_) | StoreError::Full(_))) => Err(e),
+            Err(e) => {
+                report
+                    .errors
+                    .push(format!("Login {harness} on {host}: {e}"));
+                Ok(())
+            }
+            Ok(()) => Ok(()),
+        }
     }
 
     fn ensure_login(

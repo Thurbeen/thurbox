@@ -513,13 +513,37 @@ impl Pass<'_, '_> {
         self.effects.push(Effect { key, action });
     }
 
+    fn logged_out(&self) -> bool {
+        let now = self.now();
+        self.st
+            .checked
+            .as_ref()
+            .is_some_and(|c| c.answer == Answer::LoggedOut || c.ends_at.is_some_and(|e| e <= now))
+    }
+
     fn prune_posts(&mut self) {
+        let mut kept: Vec<String> = self
+            .st
+            .posts
+            .values()
+            .filter_map(|p| p.reply_to.clone())
+            .collect();
+        for id in [
+            self.st.incident.as_ref().map(|i| i.id),
+            self.st.closed.as_ref().map(|c| c.id),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            kept.push(self.key(&format!("alert/{id}")));
+            kept.push(self.key(&format!("recovered/{id}")));
+        }
         while self.st.posts.len() > POSTS_KEPT {
             let oldest = self
                 .st
                 .posts
                 .iter()
-                .filter(|(_, p)| p.delivered())
+                .filter(|(key, p)| p.delivered() && !kept.contains(key))
                 .min_by_key(|(key, p)| (p.queued_at, (*key).clone()))
                 .map(|(key, _)| key.clone());
             match oldest {
@@ -611,6 +635,13 @@ impl Pass<'_, '_> {
                 "PostFailing",
                 "a post failed; Fleet retries it",
             );
+        } else if self.st.posts.values().any(|p| !p.delivered()) {
+            self.cond(
+                NOTIFIED,
+                ConditionStatus::Unknown,
+                "Posting",
+                "a post is not delivered yet",
+            );
         } else if !self.st.posts.is_empty() {
             self.cond(NOTIFIED, ConditionStatus::True, "Posted", "");
         }
@@ -629,8 +660,16 @@ impl Pass<'_, '_> {
                 (Some(c), false) => c.at + CHECK_EVERY_MS,
             });
         }
-        if self.st.incident.is_some() && self.input.plug.probe.is_some() {
-            next.push(self.st.probed_at.map_or(now, |at| at + PROBE_EVERY_MS));
+        if self.st.incident.is_some() && self.input.plug.probe.is_some() && !self.logged_out() {
+            let unknown = matches!(
+                self.input.observations.probe,
+                Some(Observation::Unknown { .. })
+            );
+            next.push(match (self.st.probed_at, unknown) {
+                (_, true) => now + UNKNOWN_RETRY_MS,
+                (None, false) => now,
+                (Some(at), false) => at + PROBE_EVERY_MS,
+            });
         }
         if let Some(key) = self.next_post()
             && self.input.destination.is_some()
@@ -879,6 +918,75 @@ mod tests {
         i.observations.check = Some(exited(0, answer));
         let (st, _) = run(&i);
         assert_eq!(st.incident.unwrap().reason, Reason::Expired { at: DAY_MS });
+    }
+
+    #[test]
+    fn a_probe_is_scheduled_only_when_it_can_run_and_an_unknown_one_waits() {
+        let obj = object(&LoginStatus::default());
+        let mut i = input(&obj, 1_000);
+        i.destination = None;
+        i.observations.check = Some(exited(1, r#"{"loggedIn":false}"#));
+        let (mut st, _) = run(&i);
+        assert!(st.incident.is_some());
+        assert_eq!(
+            st.not_before,
+            Some(1_000 + CHECK_EVERY_MS),
+            "a logged-out login waits for its next check, not a probe"
+        );
+
+        st.checked = Some(Checked {
+            at: 2_000,
+            answer: Answer::LoggedIn,
+            ends_at: None,
+            why: None,
+        });
+        let obj = object(&st);
+        let mut i = input(&obj, 2_000);
+        i.observations.probe = Some(Observation::unknown("the runtime did not answer"));
+        let (st, _) = run(&i);
+        assert_eq!(st.not_before, Some(2_000 + UNKNOWN_RETRY_MS));
+    }
+
+    #[test]
+    fn pruning_keeps_the_alert_a_recovery_replies_to() {
+        let obj = object(&LoginStatus::default());
+        let mut i = input(&obj, 1_000);
+        i.observations.check = Some(exited(1, r#"{"loggedIn":false}"#));
+        let (mut st, plan) = run(&i);
+        deliver(&mut st, &plan, "alert", 1_001);
+        let alert = plan.effects[0].key.clone();
+        for n in 0..(POSTS_KEPT as u64 + 4) {
+            let mut post = st.posts[&alert].clone();
+            post.queued_at = 2_000 + n;
+            st.posts.insert(format!("{alert}-old/{n}"), post);
+        }
+        let obj = object(&st);
+        let (st, _) = run(&input(&obj, 3_000));
+        assert!(st.posts.len() <= POSTS_KEPT);
+        assert!(
+            st.posts.contains_key(&alert),
+            "the open incident's alert is kept"
+        );
+    }
+
+    #[test]
+    fn a_post_not_delivered_yet_is_not_reported_as_posted() {
+        let obj = object(&LoginStatus::default());
+        let mut i = input(&obj, 1_000);
+        i.observations.check = Some(exited(1, r#"{"loggedIn":false}"#));
+        let (mut st, plan) = run(&i);
+        st.posts.get_mut(&plan.effects[0].key).unwrap().receipt = Some(Receipt {
+            action: "post".into(),
+            at: 1_001,
+            outcome: Observation::Known(EffectOutcome::Failed {
+                why: "channel_not_found".into(),
+            }),
+        });
+        let obj = object(&st);
+        let (st, _) = run(&input(&obj, 1_002));
+        let notified = fleet_api::condition::condition(&st.conditions, NOTIFIED).unwrap();
+        assert_eq!(notified.status, ConditionStatus::Unknown);
+        assert_eq!(notified.reason, "Posting");
     }
 
     #[test]
