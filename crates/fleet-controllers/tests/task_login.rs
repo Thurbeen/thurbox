@@ -160,6 +160,31 @@ fn a_login_that_cannot_be_read_holds_the_spawn_briefly() {
             .any(|c| c.type_ == "LoginHeld" && c.reason == "LoginUnreadable")
     );
     assert!(st.not_before.is_some_and(|t| t > NOW && t <= NOW + 1_000));
+
+    let obj = task(Some(TaskStatus {
+        not_before: None,
+        ..st
+    }));
+    let (plan, st) = run_at(
+        &obj,
+        Observations {
+            host: Some(Observation::Known(true)),
+            login: works_again(NOW),
+            ..Observations::default()
+        },
+        NOW + 1,
+    );
+    assert!(matches!(plan.effects[0].action, Action::Spawn(_)));
+    let cleared = st
+        .conditions
+        .iter()
+        .find(|c| c.type_ == "LoginHeld")
+        .unwrap();
+    assert_eq!(
+        (cleared.status, cleared.reason.as_str()),
+        (ConditionStatus::False, "LoginWorks"),
+        "a read that works clears the unreadable state"
+    );
 }
 
 #[test]

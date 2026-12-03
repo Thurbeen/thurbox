@@ -425,7 +425,7 @@ impl Pass<'_, '_> {
 
     fn release_login_hold(&mut self) {
         if condition(&self.st.conditions, LOGIN_HELD)
-            .is_some_and(|c| c.status == ConditionStatus::True)
+            .is_some_and(|c| c.status != ConditionStatus::False)
         {
             self.cond(LOGIN_HELD, ConditionStatus::False, "LoginWorks", "");
         }
