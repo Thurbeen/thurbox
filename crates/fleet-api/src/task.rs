@@ -49,6 +49,8 @@ pub struct TaskSpec {
     pub workspace: Workspace,
     #[serde(default)]
     pub dispatch: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep_alive: bool,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub outputs: BTreeMap<String, OutputDecl>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -789,6 +789,45 @@ pub fn restart(
     )))
 }
 
+pub fn keep_alive(store: &dyn Store, name: &str, on: bool) -> Result<Object, StoreError> {
+    for _ in 0..CAS_TRIES {
+        let current = match store.get(task::KIND, name) {
+            Observation::Known(Some(o)) => o,
+            Observation::Known(None) => {
+                return Err(StoreError::NotFound(format!("{}/{name}", task::KIND)));
+            }
+            Observation::Unknown { why } => return Err(StoreError::Unknown(why)),
+        };
+        let mut spec = current.spec.clone();
+        let Some(fields) = spec.as_object_mut() else {
+            return Err(StoreError::Invalid(format!(
+                "{}: spec is not an object",
+                current.key()
+            )));
+        };
+        if on {
+            fields.insert("keepAlive".into(), Value::Bool(true));
+        } else {
+            fields.remove("keepAlive");
+        }
+        match store.update_spec(
+            task::KIND,
+            name,
+            spec,
+            None,
+            current.metadata.resource_version,
+            FieldManager::Apply,
+        ) {
+            Err(StoreError::Conflict { .. }) => continue,
+            done => return done,
+        }
+    }
+    Err(StoreError::Busy(format!(
+        "{}/{name}: kept conflicting with other writers",
+        task::KIND
+    )))
+}
+
 pub fn pause(store: &dyn Store, clock: &dyn Clock, name: &str) -> Result<Object, StoreError> {
     for _ in 0..CAS_TRIES {
         let obj = match store.get(task::KIND, name) {

@@ -356,11 +356,12 @@ pub fn validate_spec_update(kind: &str, old: &Value, new: &Value) -> Result<(), 
         ));
     }
     a.dispatch = b.dispatch;
+    a.keep_alive = b.keep_alive;
     a.forge = b.forge.clone();
     a.subscriptions = b.subscriptions.clone();
     if a != b {
         return Err(StoreError::Invalid(
-            "Task spec is immutable except spec.dispatch, spec.forge and spec.subscriptions; fleet amend adds to the brief, and a different brief is a new Task"
+            "Task spec is immutable except spec.dispatch, spec.keepAlive, spec.forge and spec.subscriptions; fleet amend adds to the brief, and a different brief is a new Task"
                 .into(),
         ));
     }
