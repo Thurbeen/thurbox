@@ -398,7 +398,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Lint markdown files
-        uses: rvben/rumdl@78baf2eacf51b8080050a7c3d14764846911b388 # v0.3.7
+        uses: rvben/rumdl@cf01e14c3191e771caaaf2e3d79e2f3cc556453d # v0.3.8
         with:
           version: 0.3.3
           report-type: annotations
