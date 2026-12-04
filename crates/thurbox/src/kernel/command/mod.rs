@@ -240,7 +240,6 @@ impl Command {
             Command::Program { .. } => Some(Capability::Program),
             Command::Send { .. }
             | Command::Pause { .. }
-            | Command::KeepAlive { .. }
             | Command::Restart { .. }
             | Command::Create { .. }
             | Command::Mod { .. }
@@ -248,6 +247,7 @@ impl Command {
             Command::Order { .. }
             | Command::Rename { .. }
             | Command::Start { .. }
+            | Command::KeepAlive { .. }
             | Command::Bookmark { .. } => None,
             Command::Focus { .. }
             | Command::Shell { .. }
@@ -1141,7 +1141,7 @@ mod tests {
                     flag: Some(true),
                     ..Args::default()
                 }),
-                Some(Sessions),
+                None,
             ),
             ("restart", with(Args::default()), Some(Sessions)),
             ("start", with(Args::default()), None),

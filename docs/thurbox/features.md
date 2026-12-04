@@ -659,6 +659,7 @@ applicable: `h/j/k/l` for navigation, semantic letters for actions
 | `Shift+S` | Session list | Sort sessions alphabetically within repo groups | **S**ort |
 | `s` | Session list | Start a stopped session | **S**tart |
 | `p` | Session list | Pause a running session | **P**ause |
+| `a` | Session list | Keep a session alive, or let it pause again | **A**live |
 | `Shift+R` | Session list | Restart the agent on its conversation | **R**estart |
 | `j` / `k` | F1 editor | Select action to rebind | |
 | `Enter` / `r` | F1 editor | Capture a new chord for the selected action | **R**ebind |

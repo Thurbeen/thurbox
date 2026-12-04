@@ -6724,7 +6724,7 @@ fn fleet_restarting_napping(profile: &Profile, restart: &str) -> PathBuf {
     write_script(
         &profile.bin.join("fleet"),
         &format!(
-            "#!/bin/sh\necho \"$*\" >> '{calls}'\ncase \"$1\" in\n  watch) echo '{running}'; echo '{synced}'; while kill -0 $PPID 2>/dev/null; do sleep 1; done ;;\n  get) echo '{task}' ;;\n  restart) {restart} ;;\n  attach) sleep 60 ;;\n  up) exit 6 ;;\n  version) echo '{{\"apiVersions\":[\"fleet/v1alpha1\"]}}' ;;\n  *) exit 1 ;;\nesac\n",
+            "#!/bin/sh\necho \"$*\" >> '{calls}'\ncase \"$1\" in\n  watch) echo '{running}'; echo '{synced}'; while kill -0 $PPID 2>/dev/null; do sleep 1; done ;;\n  get) echo '{task}' ;;\n  restart) {restart} ;;\n  keep-alive) echo \"Task/napping keep-alive on\" ;;\n  attach) sleep 60 ;;\n  up) exit 6 ;;\n  version) echo '{{\"apiVersions\":[\"fleet/v1alpha1\"]}}' ;;\n  *) exit 1 ;;\nesac\n",
             calls = calls.display(),
             task = running["object"],
         ),
@@ -6756,6 +6756,26 @@ fn restart_on_a_session_asks_first_then_runs_fleet_restart_and_says_why_fleet_re
     tui.wait_for("is held: dispatch is false");
     let log = std::fs::read_to_string(&calls).unwrap_or_default();
     assert!(log.lines().any(|call| call == "restart napping"), "{log}");
+    assert!(tui.quit().success());
+}
+
+#[test]
+fn keep_alive_on_the_list_runs_fleet_keep_alive_without_asking() {
+    let profile = Profile::new();
+    let calls = fleet_restarting_napping(&profile, "exit 1");
+    let mut tui = Tui::spawn(&profile, 40, 160);
+    tui.wait_until("the napping row", |frame| frame.contains("napping"));
+    focus_the_list(&mut tui);
+    tui.send(b"G");
+    tui.wait_until_quiet();
+    tui.send(b"a");
+    tui.wait_until("fleet keep-alive napping", |_| {
+        std::fs::read_to_string(&calls)
+            .unwrap_or_default()
+            .lines()
+            .any(|call| call == "keep-alive napping")
+    });
+    assert!(!tui.frame().contains("capability"), "{}", tui.frame());
     assert!(tui.quit().success());
 }
 

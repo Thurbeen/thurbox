@@ -438,6 +438,7 @@ fleet keep-alive --off TASK  # prints Task/TASK keep-alive off
 
 The verb changes `spec.keepAlive` and nothing else. It does not touch
 `status.execution`. It exits 3 for an unknown Task and 1 for a deleting one.
+`fleet apply` writes the whole spec: a manifest without `keepAlive` clears it.
 
 - While `keepAlive` is `true`, the controller plans no idle pause and keeps
   `status.idleSince` empty.
