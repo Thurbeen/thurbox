@@ -35,7 +35,7 @@ empty brief for an interactive session that waits for its user.
 ## Spec
 
 You write the spec with `fleet apply`. It is fixed once created, except
-`dispatch`, `forge` and `subscriptions`. A change to one of them makes a
+`dispatch`, `keepAlive`, `forge` and `subscriptions`. A change to one of them makes a
 new generation. `fleet amend` appends to `amendments`; a manifest
 cannot change them.
 
@@ -52,6 +52,7 @@ cannot change them.
 | `amendments` | array | no | Additions to the brief, oldest first. Only `fleet amend` appends one. See [Amendments](#amendments). |
 | `workspace` | array of URLs | yes | What the session works in. `[]` is the runtime's default directory. See [Workspace](workspace.md). |
 | `dispatch` | boolean | no | Nothing spawns while it is `false`, the default. Setting it back to `false` does not stop a session. |
+| `keepAlive` | boolean | no | `true`: the session is never paused for idleness, whatever `pauseAfterMs` says. `fleet pause` still pauses it. It may change at any time, through `fleet keep-alive`. Default `false`. See [keeping a session alive](../controllers/task.md#keeping-a-session-alive). |
 | `outputs` | object | no | The structured outputs a result must carry, by name: each `{"type": T, "required": bool}`, where T is `string`, `integer`, `number`, `boolean`, `object` or `array`. |
 | `forge` | object | no | Overrides of the `[forge]` defaults for the changes this Task's worker declares: `relay.notes`, `relay.checks`, `draft.policy` (a name under `[forge.readyPolicies]`, or `null` for no mark-ready). |
 | `subscriptions` | array | no | The Boards whose new events the session hears of, at most 16: each `{"board": B, "filter": {...}, "after": SEQ}`. See [Subscriptions](#subscriptions). |
@@ -411,10 +412,11 @@ them.
 ## Commands
 
 ```sh
-fleet apply -f task.json             # create, or change dispatch
+fleet apply -f task.json             # create, or change dispatch or keepAlive
 fleet status task design-305 --json  # phase and conditions
 fleet send design-305 "Also update the docs."  # queue a message for the session
 fleet pause design-305               # pause the session now; a message or attach --wake resumes it
+fleet keep-alive design-305          # never pause it for idleness; --off lets it pause again
 fleet event subscribe design-305 --type 'ci.*'  # hear of new ci events on Board shared
 fleet amend design-305 --text "Also cover the docs." --reason "asked by the requester"  # add to the brief
 fleet declare design-305 --change-request https://github.com/OWNER/app/pull/88  # follow the change the worker opened

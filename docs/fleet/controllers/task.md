@@ -37,7 +37,9 @@ that decision through the store and runtime ports.
    the runtime. `fleet pause` pauses it at once, with or without
    `pauseAfterMs`. The next inbox entry, or `fleet attach --wake`, resumes it. See
    [pausing an idle session](#pausing-an-idle-session) and
-   [pausing on request](#pausing-on-request).
+   [pausing on request](#pausing-on-request). `fleet keep-alive` exempts a
+   session from the idle pause; see
+   [keeping a session alive](#keeping-a-session-alive).
 7. Deletion enters Releasing. The finalizer holds the record until the
    recorded session is released, once proven at rest or gone. The wait for
    rest has a bound: see [releasing a session](#releasing-a-session).
@@ -156,7 +158,7 @@ concludes nothing.
 | Spawned, Briefed, or Concluded with a delivery due | Still lost after a revive | unchanged | Wait 30 seconds from the last revive, then revive again. After three revives have left the session lost, each further revive raises `NeedsAttention/ReviveFailed`. When each of those three started the agent (a Known `Revived` receipt) and its window still went away, its agent cannot resume it: set `SessionLost=True/CannotResume` and `NeedsAttention/CannotResume`, and revive no more until the window is seen again. `fleet attach` then exits 3 and opens no view. |
 | Spawned, Briefed, or Concluded with a delivery due | Not lost while `SessionLost` is True | unchanged | Set `SessionLost=False/Revived`. When the brief has a receipt and the Task has not concluded, owe a catch-up note under `catchup/<n>`; a Concluded Task is resumed plainly. In Spawned, the brief protocol continues. |
 | Briefed or Concluded | A catch-up note is owed | unchanged | Send the note as an inbox entry is sent, before any inbox entry. In Briefed, the note repeats the brief, the amendments the worker has, and their generation. The note of a fresh restart repeats them in Concluded too, and lists the declared Questions that have no answer. |
-| Briefed, interactive Spawned, or Concluded and watched | A pause setting; a harness with a resume argv and a reported conversation; the agent's hooks report Idle without a break for `pauseAfterMs`; the session observed running and not known lost; nothing to deliver or in flight | unchanged | Persist a pause intent and plan `Pause` under `pause/<n>`. See [pausing an idle session](#pausing-an-idle-session). |
+| Briefed, interactive Spawned, or Concluded and watched | A pause setting and `keepAlive` not `true`; a harness with a resume argv and a reported conversation; the agent's hooks report Idle without a break for `pauseAfterMs`; the session observed running and not known lost; nothing to deliver or in flight | unchanged | Persist a pause intent and plan `Pause` under `pause/<n>`. See [pausing an idle session](#pausing-an-idle-session). |
 | Briefed, interactive Spawned, or Concluded and watched | A pending `pauseRequestedAt`; a harness with a resume argv and a reported conversation; the session observed running and not known lost; nothing to deliver or in flight | unchanged | Record the request in `pauseRequestAnswered`, persist a pause intent and plan `Pause` under `pause/<n>`. See [pausing on request](#pausing-on-request). |
 | Briefed, interactive Spawned, or Concluded and watched | A pending `restartRequested`; `dispatch: true`; the session not known gone or lost; nothing else planned in the pass | unchanged | Record the request in `restartRequestAnswered` and persist a restart intent. Plan `Restart` under `restart/<n>`, on `status.conversation`, or for `fresh` on no conversation: move `status.conversation` to `retiredConversation`. Idle time, the inbox and a pause do not hold it back. See [restarting on request](#restarting-on-request). |
 | Briefed, interactive Spawned, or Concluded | Known Restarted receipt | unchanged | Set `Restarted=True/Resumed`, or `Restarted=True/Fresh` and, when the Task has a brief, owe a catch-up note under `rebrief/<n>`. |
@@ -374,6 +376,7 @@ Briefed/Concluded ──Idle for pauseAfterMs──> Pause ──> Paused=True/I
 The controller plans a pause when all of these hold:
 
 - `pauseAfterMs` is set, on the Task or on its TaskConfig.
+- `keepAlive` is not `true`.
 - `dispatch` is true, and the Task is not deleting.
 - The phase is Briefed or Concluded. An interactive Task, which has no
   brief, may be paused in Spawned.
@@ -418,6 +421,34 @@ These rules apply to a paused session:
 writes the TaskConfig `default` with `pauseAfterMs` 1800000, 30 minutes,
 which a Task with no `configRef` takes
 ([TaskConfig](../resources/task-config.md)).
+
+`status.idleSince` is wall-clock time. After a long suspend of the host, each
+idle session that is not kept alive pauses on the first pass.
+
+### Keeping a session alive
+
+`spec.keepAlive: true` exempts one session from the idle pause.
+`pauseAfterMs` is frozen in `status.execution` at launch, but `keepAlive`
+is not: it may change at any time, on a running or a paused Task.
+
+```sh
+fleet keep-alive TASK        # prints Task/TASK keep-alive on
+fleet keep-alive --off TASK  # prints Task/TASK keep-alive off
+```
+
+The verb changes `spec.keepAlive` and nothing else. It does not touch
+`status.execution`. It exits 3 for an unknown Task and 1 for a deleting one.
+
+- While `keepAlive` is `true`, the controller plans no idle pause and keeps
+  `status.idleSince` empty.
+- `fleet pause` still pauses the session: a person asked for it.
+- An inbox entry or `fleet attach --wake` resumes a paused session, kept
+  alive or not.
+- Setting `keepAlive` on a paused Task does not resume it.
+- Clearing `keepAlive` starts the idle time again at the next Idle answer.
+  The session pauses only after a fresh `pauseAfterMs` of Idle.
+- `fleet restart` keeps the flag: it is on the Task, not on the session.
+- The flag is per Task. A worker Task does not inherit it from its lead.
 
 Activity comes from the agent's hooks, never from the runtime: see
 [signals](#signals). A session whose hooks reported nothing, or whose

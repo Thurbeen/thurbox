@@ -164,6 +164,8 @@ spec.brief          the brief, sent once, never changed
 spec.amendments     append-only additions to the brief, through fleet amend
 spec.workspace      a list of absolute URLs; the runtime makes them
 spec.dispatch       nothing spawns while false
+spec.keepAlive      optional: true exempts the session from the idle pause;
+                    may change at any time, through fleet keep-alive
 spec.outputs        optional: the structured outputs a result must carry
 spec.forge          optional: relay and draft overrides for declared changes
 spec.subscriptions  optional: the Boards whose new events reach the inbox,
@@ -323,7 +325,7 @@ Guarantees, each with its test:
   conversation. A concluded worker nobody looks at stays at rest. Unknown
   revives nothing, and a revive never makes a second session.
 - **Pause.** With `spec.pauseAfterMs`, or the TaskConfig's `pauseAfterMs`
-  frozen in `status.execution`, a dispatched Briefed or Concluded Task
+  frozen in `status.execution`, and `spec.keepAlive` not `true`, a dispatched Briefed or Concluded Task
   whose agent the runtime reports Known Idle on every pass for
   `pauseAfterMs`, and on the pass that plans it, plans `Pause` under
   `pause/<n>`. Its harness profile must have a resume argv and its hooks

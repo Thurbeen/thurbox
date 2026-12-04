@@ -9,11 +9,12 @@ Use `fleet list task --json`, `fleet get task NAME` and
 `fleet status task NAME --json` to read work. Task fields are documented in
 the [Task resource](../../../docs/fleet/resources/task.md); inspect supported kinds with
 `fleet version --json`. Update desired spec with `fleet apply -f FILE`; only
-`spec.dispatch`, `spec.forge` and `spec.subscriptions` may change; `fleet
+`spec.dispatch`, `spec.keepAlive`, `spec.forge` and `spec.subscriptions` may change; `fleet
 event subscribe TASK` adds a subscription. `fleet amend TASK` adds to the
 brief and reaches the same session; `fleet send TASK TEXT` queues a message
 for it. `fleet pause TASK` stops its session until a message or a view
-resumes it; `fleet restart TASK` stops its agent mid-turn and starts it again on
+resumes it; `fleet keep-alive [--off] TASK` exempts it from the idle pause, or
+ends the exemption; `fleet restart TASK` stops its agent mid-turn and starts it again on
 its conversation, and `--fresh` starts a new conversation that is briefed
 again. Send only what the requester authorized, and never type into a busy
 worker's session. Deletion uses `fleet delete task NAME`; the finalizer holds the record
