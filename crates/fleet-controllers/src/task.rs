@@ -1930,7 +1930,7 @@ impl Pass<'_, '_> {
             && o.paused == Some(Observation::Known(false));
         let requested = safe && pause_requested(&self.st);
         let idle = safe
-            && self.spec.pause_after_ms.is_some()
+            && pauses_when_idle(self.spec)
             && o.activity == Some(Observation::Known(Activity::Idle));
         if !idle {
             self.st.idle_since = None;
@@ -2415,7 +2415,11 @@ fn decode(obj: &Object) -> Result<(TaskSpec, TaskStatus), StoreError> {
 }
 
 fn pause_candidate(spec: &TaskSpec, st: &TaskStatus) -> bool {
-    spec.pause_after_ms.is_some() && pausable(spec, st)
+    pauses_when_idle(spec) && pausable(spec, st)
+}
+
+fn pauses_when_idle(spec: &TaskSpec) -> bool {
+    spec.pause_after_ms.is_some() && !spec.keep_alive
 }
 
 fn pausable(spec: &TaskSpec, st: &TaskStatus) -> bool {

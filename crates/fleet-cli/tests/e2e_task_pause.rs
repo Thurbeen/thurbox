@@ -653,3 +653,120 @@ fn fleet_pause_pauses_an_interactive_task_and_a_wake_resumes_it() {
     assert_condition(&env.status("t1"), "Paused", "False", "Resumed");
     assert_eq!(sent(&env), ["hello"], "a pause types nothing");
 }
+
+fn keep_alive(env: &Env, name: &str, on: bool) {
+    let args: &[&str] = if on {
+        &["keep-alive", name]
+    } else {
+        &["keep-alive", "--off", name]
+    };
+    let state = if on { "on" } else { "off" };
+    env.fleet(args)
+        .ok()
+        .stdout_has(&format!("Task/{name} keep-alive {state}"));
+}
+
+#[test]
+fn fleet_keep_alive_sets_and_clears_the_flag_without_touching_the_execution() {
+    let env = setup("keep-alive-flag", vec![task("t1")]);
+    env.reconcile().ok();
+    let execution = env.status("t1")["execution"].clone();
+    assert!(execution["pauseAfterMs"].is_u64(), "{execution:#}");
+
+    keep_alive(&env, "t1", true);
+    assert_eq!(env.get("t1")["spec"]["keepAlive"], true);
+    env.reconcile().ok();
+    assert_eq!(env.status("t1")["execution"], execution);
+
+    keep_alive(&env, "t1", false);
+    assert!(env.get("t1")["spec"]["keepAlive"].is_null());
+    env.reconcile().ok();
+    assert_eq!(env.status("t1")["execution"], execution);
+}
+
+#[test]
+fn a_keep_alive_task_idle_past_its_delay_is_never_paused() {
+    let env = setup("keep-alive-idle", vec![task("t1")]);
+    env.reconcile().ok();
+    set_activity(&env, Some("idle"));
+    env.reconcile().ok();
+    expire_idle(&env, "t1");
+
+    keep_alive(&env, "t1", true);
+    for _ in 0..3 {
+        env.reconcile().ok();
+        assert!(env.get("t1")["status"]["idleSince"].is_null());
+    }
+    assert_eq!(env.calls("pause"), 0);
+    assert!(!stopped(&env));
+}
+
+#[test]
+fn clearing_keep_alive_pauses_only_after_a_fresh_delay_of_idle() {
+    let env = setup("keep-alive-clear", vec![task("t1")]);
+    env.reconcile().ok();
+    set_activity(&env, Some("idle"));
+    env.reconcile().ok();
+    expire_idle(&env, "t1");
+    keep_alive(&env, "t1", true);
+    env.reconcile().ok();
+
+    keep_alive(&env, "t1", false);
+    env.reconcile().ok();
+    assert_eq!(env.calls("pause"), 0, "the idle count starts again");
+    assert!(env.get("t1")["status"]["idleSince"].is_u64());
+    expire_idle(&env, "t1");
+    env.reconcile().ok();
+    assert_eq!(env.calls("pause"), 1);
+    assert_condition(&env.status("t1"), "Paused", "True", "Idle");
+}
+
+#[test]
+fn fleet_pause_still_pauses_a_keep_alive_task_and_a_wake_resumes_it() {
+    let env = setup("keep-alive-pause", vec![task("t1")]);
+    env.reconcile().ok();
+    keep_alive(&env, "t1", true);
+    env.fleet(&["pause", "t1"]).ok();
+    env.reconcile().ok();
+    assert_eq!(env.calls("pause"), 1);
+    assert_condition(&env.status("t1"), "Paused", "True", "Requested");
+
+    wake_by_view(&env);
+    assert_eq!(env.calls("resume"), 1);
+    assert!(!stopped(&env));
+
+    env.fleet(&["pause", "t1"]).ok();
+    env.reconcile().ok();
+    assert_eq!(env.calls("pause"), 2);
+    env.fleet(&["send", "t1", "next message"]).ok();
+    env.reconcile().ok();
+    assert_eq!(env.calls("resume"), 2, "an entry resumes it too");
+}
+
+#[test]
+fn keep_alive_on_a_paused_task_leaves_it_paused() {
+    let env = setup("keep-alive-paused", vec![task("t1")]);
+    pause(&env, "t1");
+    assert!(stopped(&env));
+
+    keep_alive(&env, "t1", true);
+    for _ in 0..3 {
+        env.reconcile().ok();
+    }
+    assert!(stopped(&env));
+    assert_eq!(env.calls("resume"), 0);
+    assert_condition(&env.status("t1"), "Paused", "True", "Idle");
+}
+
+#[test]
+fn fleet_keep_alive_names_a_missing_task_and_refuses_a_deleting_one() {
+    let env = setup("keep-alive-refusals", vec![task("t1")]);
+    env.fleet(&["keep-alive", "nope"])
+        .code(3)
+        .stderr_has("Task/nope");
+    pause(&env, "t1");
+    env.fleet(&["delete", "task", "t1"]).ok();
+    env.fleet(&["keep-alive", "t1"])
+        .code(1)
+        .stderr_has("Task/t1 is being deleted");
+}

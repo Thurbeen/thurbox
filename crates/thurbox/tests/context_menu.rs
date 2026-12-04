@@ -396,6 +396,7 @@ fn row(name: &str, repo: &str) -> SessionRow {
         meta: Default::default(),
         deleting: None,
         state_why: None,
+        keep_alive: false,
         status_source: None,
     }
 }
@@ -1052,4 +1053,63 @@ fn a_contributed_label_that_is_not_text_falls_back_to_its_action() {
     let text = menu_text(&host).expect("the row menu still draws");
     assert!(text.contains("Open"), "{text}");
     assert!(text.contains("extra.toggle"), "{text}");
+}
+
+fn keep_alive_commands(host: &LuaHost) -> Vec<bool> {
+    host.drain_commands()
+        .into_iter()
+        .filter_map(|command| match command {
+            Command::KeepAlive { on, .. } => Some(on),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn keep_alive_toggles_from_the_menu_with_no_confirmation_and_marks_the_row() {
+    let host = sessions_host();
+    let sessions = index_of(&host, "sessions");
+    let beta = two_sessions().sessions[1].id.clone();
+    host.on_context(sessions, &right_press_at(7, 4, Some(&beta)))
+        .expect("context");
+    let text = menu_text(&host).expect("drawn");
+    let entry = text
+        .lines()
+        .find(|l| l.contains("Keep alive"))
+        .unwrap_or_else(|| panic!("no Keep alive entry:\n{text}"));
+    assert!(
+        entry.trim_end_matches(['│', ' ']).ends_with('a'),
+        "the entry shows its key: {entry}"
+    );
+    assert_eq!(
+        choose_menu_entry(&host, "Keep alive"),
+        "sessions.keep_alive"
+    );
+    host.on_action_with_args(sessions, "sessions.keep_alive", &[("session_id", &beta)])
+        .expect("action");
+    assert_eq!(keep_alive_commands(&host), [true]);
+    assert!(
+        host.render(index_of(&host, "confirm"), ctx())
+            .expect("render")
+            .float
+            .is_none(),
+        "no confirmation"
+    );
+    let unmarked = format!("{:?}", host.render(sessions, ctx()).expect("render").node);
+    assert!(!unmarked.contains('∞'), "{unmarked}");
+
+    let mut kept = two_sessions();
+    kept.sessions[1].keep_alive = true;
+    publish(&host, &kept);
+    let marked = format!("{:?}", host.render(sessions, ctx()).expect("render").node);
+    assert_eq!(marked.matches('∞').count(), 1, "{marked}");
+    host.on_context(sessions, &right_press_at(7, 4, Some(&beta)))
+        .expect("context");
+    assert_eq!(
+        choose_menu_entry(&host, "Stop keeping alive"),
+        "sessions.keep_alive"
+    );
+    host.on_action_with_args(sessions, "sessions.keep_alive", &[("session_id", &beta)])
+        .expect("action");
+    assert_eq!(keep_alive_commands(&host), [false]);
 }

@@ -62,6 +62,7 @@ fn row(name: &str) -> SessionRow {
         meta: Default::default(),
         deleting: None,
         state_why: None,
+        keep_alive: false,
         status_source: None,
     }
 }

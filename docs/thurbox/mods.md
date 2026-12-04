@@ -1265,7 +1265,8 @@ command("theme",   { text = "tokyo-night" })
 Sessions are Fleet Tasks, so a session verb is one call of Fleet's command line:
 `create` applies a Task, `send` queues a message in its inbox, `rename` labels
 it, `start` resumes a stopped one (`fleet attach --wake`), `pause` pauses it
-(`fleet pause`), `restart` restarts its agent (`fleet restart`, `--fresh` with
+(`fleet pause`), `keep_alive` with `flag = true` or `false` sets or clears its
+keep-alive (`fleet keep-alive [--off]`), `restart` restarts its agent (`fleet restart`, `--fresh` with
 `fresh = true`) and `delete` deletes it. Until a started session's terminal
 attaches, its row reads `starting = true`; a start Fleet refused, or one that
 did not attach in 90 s, leaves its reason in `start_error`. A `create` names

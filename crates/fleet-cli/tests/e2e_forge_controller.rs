@@ -389,9 +389,9 @@ fn spec_forge_relay_notes_false_stops_notes_and_not_checks() {
     );
     assert_eq!(entry(&full_status(&env, "t1"), &cr)["cursor"], 2);
     t["spec"]["brief"] = json!("another brief");
-    env.apply(t)
-        .code(1)
-        .stderr_has("immutable except spec.dispatch, spec.forge and spec.subscriptions");
+    env.apply(t).code(1).stderr_has(
+        "immutable except spec.dispatch, spec.keepAlive, spec.forge and spec.subscriptions",
+    );
 }
 
 #[test]

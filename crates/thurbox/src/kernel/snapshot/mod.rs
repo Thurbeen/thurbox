@@ -57,6 +57,7 @@ pub struct SessionRow {
     pub status_source: Option<StatusSource>,
     pub deleting: Option<Deleting>,
     pub state_why: Option<String>,
+    pub keep_alive: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

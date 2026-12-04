@@ -503,6 +503,7 @@ fn build_sessions(
             "state_why",
             opt_lua_string(lua, row.state_why.as_deref())?,
         )?;
+        set(&entry, "keep_alive", row.keep_alive)?;
         let attach_error = attach_errors.get(&row.id).map(String::as_str);
         set(&entry, "backend", to_lua_string(lua, &row.backend)?)?;
         set(&entry, "repo", opt_lua_string(lua, row.repo.as_deref())?)?;

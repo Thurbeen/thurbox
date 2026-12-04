@@ -39,6 +39,10 @@ pub enum Command {
     Pause {
         session: String,
     },
+    KeepAlive {
+        session: String,
+        on: bool,
+    },
     Restart {
         session: String,
         fresh: bool,
@@ -152,6 +156,7 @@ impl Command {
             Command::Send { .. } => "send",
             Command::Start { .. } => "start",
             Command::Pause { .. } => "pause",
+            Command::KeepAlive { .. } => "keep_alive",
             Command::Restart { .. } => "restart",
             Command::Create { .. } => "create",
             Command::Rename { .. } => "rename",
@@ -181,6 +186,7 @@ impl Command {
             | Command::Send { session, .. }
             | Command::Start { session }
             | Command::Pause { session }
+            | Command::KeepAlive { session, .. }
             | Command::Restart { session, .. }
             | Command::Rename { session, .. }
             | Command::Copy { session }
@@ -241,6 +247,7 @@ impl Command {
             Command::Order { .. }
             | Command::Rename { .. }
             | Command::Start { .. }
+            | Command::KeepAlive { .. }
             | Command::Bookmark { .. } => None,
             Command::Focus { .. }
             | Command::Shell { .. }
@@ -535,6 +542,7 @@ impl Command {
             text,
             force,
             fresh,
+            flag,
             ..
         } = args;
         if session.is_empty() {
@@ -544,6 +552,10 @@ impl Command {
             "delete" => Ok(Command::Delete { session, force }),
             "start" => Ok(Command::Start { session }),
             "pause" => Ok(Command::Pause { session }),
+            "keep_alive" => match flag {
+                Some(on) => Ok(Command::KeepAlive { session, on }),
+                None => Err("command \"keep_alive\" needs flag = true or false".to_string()),
+            },
             "restart" => Ok(Command::Restart { session, fresh }),
             "send" => match text {
                 Some(text) => Ok(Command::Send { session, text }),
@@ -1123,6 +1135,14 @@ mod tests {
             ),
             ("delete", with(Args::default()), Some(Sessions)),
             ("pause", with(Args::default()), Some(Sessions)),
+            (
+                "keep_alive",
+                with(Args {
+                    flag: Some(true),
+                    ..Args::default()
+                }),
+                None,
+            ),
             ("restart", with(Args::default()), Some(Sessions)),
             ("start", with(Args::default()), None),
             (
@@ -1429,6 +1449,14 @@ mod tests {
             })
         );
         assert!(Command::parse("restart", Args::default()).is_err());
+        assert!(Command::parse(
+            "keep_alive",
+            Args {
+                session: "s".into(),
+                ..Args::default()
+            }
+        )
+        .is_err());
     }
 
     #[test]

@@ -149,6 +149,13 @@ agent runs; on `y` thurbox runs `fleet pause <task>`, which asks the Task's cont
 the agent and keep its conversation. The row then reads `paused · on
 request`, and `s` resumes it like any paused session.
 
+`a` on the session list, or Keep alive in its menu, keeps a session from
+being paused when idle: thurbox runs `fleet keep-alive <task>`, with no
+confirmation. On a kept-alive session the entry reads Stop keeping alive and
+runs `fleet keep-alive --off <task>`. A kept-alive row shows `∞` after its
+name, read from the Task's `spec.keepAlive`, so a session that never reads
+`paused · idle` says why. `p` still pauses it.
+
 `R` on the session list, or Restart in its menu, asks to restart the agent
 of a session that runs or is paused; on `y` thurbox runs `fleet restart
 <task>`, which stops the agent and starts it again on its conversation. Fleet
@@ -652,6 +659,7 @@ applicable: `h/j/k/l` for navigation, semantic letters for actions
 | `Shift+S` | Session list | Sort sessions alphabetically within repo groups | **S**ort |
 | `s` | Session list | Start a stopped session | **S**tart |
 | `p` | Session list | Pause a running session | **P**ause |
+| `a` | Session list | Keep a session alive, or let it pause again | **A**live |
 | `Shift+R` | Session list | Restart the agent on its conversation | **R**estart |
 | `j` / `k` | F1 editor | Select action to rebind | |
 | `Enter` / `r` | F1 editor | Capture a new chord for the selected action | **R**ebind |
