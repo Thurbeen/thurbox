@@ -271,7 +271,9 @@ local function session_line(item, layout, elapsed, is_selected, work, search)
     title_style = { fg = glyph_color, bold = true }
   end
   local suffix = folded_count(item)
-  local suffix_width = suffix and widgets.len(suffix) or 0
+  local keep_alive_mark = session.keep_alive and " ∞" or nil
+  local suffix_width = (suffix and widgets.len(suffix) or 0)
+    + (keep_alive_mark and widgets.len(keep_alive_mark) or 0)
   local title_end = (layout.column and trailing) and (layout.column - 2) or width
   title = widgets.truncate(title, math.max(1, title_end - row.used - suffix_width))
 
@@ -280,6 +282,9 @@ local function session_line(item, layout, elapsed, is_selected, work, search)
     bold = true,
     underline = true,
   })
+  if keep_alive_mark then
+    row:add(keep_alive_mark, { fg = theme.accent })
+  end
   if suffix then
     row:add(suffix, { fg = theme.muted })
   end
@@ -710,6 +715,7 @@ local SESSION_MENU = {
   { label = "Open in editor", action = "sessions.editor" },
   { label = "Start", action = "sessions.start" },
   { label = "Pause", action = "sessions.pause" },
+  { label = "Keep alive", action = "sessions.keep_alive" },
   { label = "Restart", action = "sessions.restart" },
   { label = "Restart fresh", action = "sessions.restart_fresh" },
   "sep",
@@ -753,10 +759,13 @@ local function fold_menu_entries()
   return entries
 end
 
-local function row_menu()
+local function row_menu(session)
   ---@type (table|string)[]
   local base = {}
   for _, entry in ipairs(SESSION_MENU) do
+    if type(entry) == "table" and entry.action == "sessions.keep_alive" and session.keep_alive then
+      entry = { label = "Stop keeping alive", action = entry.action }
+    end
     base[#base + 1] = entry
   end
   local fold_entries = fold_menu_entries()
@@ -969,6 +978,12 @@ pane = {
     { key = "s", action = "sessions.start", desc = "start a stopped session", group = "Sessions" },
     { key = "p", action = "sessions.pause", desc = "pause a running session", group = "Sessions" },
     {
+      key = "a",
+      action = "sessions.keep_alive",
+      desc = "keep a session from pausing when idle, or let it pause again",
+      group = "Sessions",
+    },
+    {
       key = "R",
       action = "sessions.restart",
       desc = "restart a session on its conversation",
@@ -1180,12 +1195,13 @@ pane = {
       store.menu = { at = { x = hit.screen_x, y = hit.screen_y }, items = pane_menu(items) }
       return true
     end
-    if ui.cursor("sessions", items, CURSOR_OPTS):select_by_id(hit.id) == nil then
+    local at = ui.cursor("sessions", items, CURSOR_OPTS):select_by_id(hit.id)
+    if at == nil then
       return false
     end
     store.menu = {
       at = { x = hit.screen_x, y = hit.screen_y },
-      items = row_menu(),
+      items = row_menu(items[at].session or {}),
       target = hit.id,
       target_argument = "session_id",
     }
@@ -1421,6 +1437,8 @@ pane = {
       else
         command("message", { text = name .. " is not running" })
       end
+    elseif action == "sessions.keep_alive" and id then
+      command("keep_alive", { session = id, flag = not items[at].session.keep_alive })
     elseif (action == "sessions.restart" or action == "sessions.restart_fresh") and id then
       local session = items[at].session
       local name = session.name or "this session"

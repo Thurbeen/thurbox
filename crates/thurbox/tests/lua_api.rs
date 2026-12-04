@@ -180,6 +180,7 @@ fn row(name: &str) -> SessionRow {
         meta: BTreeMap::from([("ui.note".to_string(), "waiting for CI".to_string())]),
         deleting: None,
         state_why: None,
+        keep_alive: false,
         status_source: None,
     }
 }

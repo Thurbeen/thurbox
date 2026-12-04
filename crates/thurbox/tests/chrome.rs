@@ -50,6 +50,7 @@ fn session(name: &str, branch: &str) -> SessionRow {
         meta: Default::default(),
         deleting: None,
         state_why: None,
+        keep_alive: false,
         status_source: None,
     }
 }

@@ -516,6 +516,36 @@ fn the_commands_create_send_to_and_delete_fleet_tasks() {
 }
 
 #[test]
+fn keep_alive_sets_and_clears_the_tasks_flag_and_the_row_shows_it() {
+    let Some(bin) = fleet_bin() else { return };
+    let fleet = Fleet::new(bin);
+    fleet.apply(json!([task("alpha")]));
+    let mut store = store_over(&fleet);
+    until("the Task is a row", || names(&mut store) == ["alpha"]);
+    assert!(!store.current().session("local:alpha").unwrap().keep_alive);
+    let mut bus = fleet_bus(&fleet.program);
+
+    for on in [true, false] {
+        run_command(
+            &mut bus,
+            Command::KeepAlive {
+                session: "alpha".into(),
+                on,
+            },
+        )
+        .expect("keep-alive");
+        assert_eq!(
+            fleet.get("alpha").unwrap()["spec"]["keepAlive"].as_bool() == Some(true),
+            on
+        );
+        until("the row follows the flag", || {
+            store.refresh_if_due();
+            store.current().session("local:alpha").unwrap().keep_alive == on
+        });
+    }
+}
+
+#[test]
 fn a_created_session_keeps_the_name_it_was_given() {
     let Some(bin) = fleet_bin() else { return };
     let fleet = Fleet::new(bin);

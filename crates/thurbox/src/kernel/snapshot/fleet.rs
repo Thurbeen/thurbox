@@ -928,6 +928,7 @@ pub fn row_of(link: &FleetLink, task: &Value) -> SessionRow {
                             .or_else(|| text(&c["reason"]))
                     }),
             }),
+        keep_alive: spec["keepAlive"] == true,
         state_why: state_why(
             session_state,
             status,

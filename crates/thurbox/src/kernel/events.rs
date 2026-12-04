@@ -390,6 +390,7 @@ mod tests {
             meta: Default::default(),
             deleting: None,
             state_why: None,
+            keep_alive: false,
             status_source: None,
         }
     }

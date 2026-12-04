@@ -349,6 +349,7 @@
 ---@field deleting_since_ms? integer When Fleet marked this session for deletion, in ms since the epoch. Present only on a deletion that has run past the time a teardown takes: one that has not is not listed.
 ---@field deleting_why? string Why Fleet has not finished that deletion: its `Released` condition.
 ---@field state_why? string Why a Fleet session is stopped, lost or gone, or stalled: `paused · idle`, `paused · on request`, `paused · resuming`, `stopped · outside Fleet`, `lost · window gone`, `lost · revive failed`, `lost · cannot resume`, `gone · session ended`, `stalled · <reason>`.
+---@field keep_alive boolean Whether Fleet keeps the session from being paused when idle: its Task's `spec.keepAlive`. A person can still pause it.
 ---@field backend string
 ---@field repo? string
 ---@field branch? string
@@ -844,6 +845,10 @@ function require(name) end
 ---@class (exact) thurbox.cmd.Session
 ---@field session string A session id, or for `copy` a surface: `<id>#shell` reads the companion shell's screen rather than the agent's.
 
+---@class (exact) thurbox.cmd.KeepAlive
+---@field session string
+---@field flag boolean `true` keeps the session from being paused when idle; `false` lets it pause again.
+
 ---@class (exact) thurbox.cmd.Send
 ---@field session string
 ---@field text string
@@ -872,7 +877,7 @@ function require(name) end
 ---@alias thurbox.Verb
 ---| "emit" | "mod" | "plugin" | "set" | "task" | "dispatch"
 ---| "create" | "bookmark" | "focus" | "open" | "theme" | "order" | "program"
----| "delete" | "restore" | "restart" | "start" | "pause" | "send" | "reorder" | "fork"
+---| "delete" | "restore" | "restart" | "start" | "pause" | "keep_alive" | "send" | "reorder" | "fork"
 ---| "sync" | "rename" | "copy" | "diff" | "shell" | "editor" | "action" | "message"
 
 ---@overload fun(verb: "emit", opts: thurbox.cmd.Emit)
@@ -893,6 +898,7 @@ function require(name) end
 ---@overload fun(verb: "restart", opts: thurbox.cmd.Restart)
 ---@overload fun(verb: "start", opts: thurbox.cmd.Session)
 ---@overload fun(verb: "pause", opts: thurbox.cmd.Session)
+---@overload fun(verb: "keep_alive", opts: thurbox.cmd.KeepAlive)
 ---@overload fun(verb: "send", opts: thurbox.cmd.Send)
 ---@overload fun(verb: "reorder", opts: thurbox.cmd.Reorder)
 ---@overload fun(verb: "fork", opts: thurbox.cmd.Fork)

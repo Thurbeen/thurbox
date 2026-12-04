@@ -141,6 +141,7 @@ fn one_session() -> Snapshot {
             meta: Default::default(),
             deleting: None,
             state_why: None,
+            keep_alive: false,
             status_source: None,
         }],
         ..Snapshot::default()

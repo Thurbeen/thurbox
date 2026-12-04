@@ -231,6 +231,9 @@ pub static SESSION: Class = Class {
         leaf("state_why", "string").opt().doc(
             "Why a Fleet session is stopped, lost or gone, or stalled: `paused · idle`, `paused · on request`, `paused · resuming`, `stopped · outside Fleet`, `lost · window gone`, `lost · revive failed`, `lost · cannot resume`, `gone · session ended`, `stalled · <reason>`.",
         ),
+        leaf("keep_alive", "boolean").doc(
+            "Whether Fleet keeps the session from being paused when idle: its Task's `spec.keepAlive`. A person can still pause it.",
+        ),
         leaf("backend", "string"),
         leaf("repo", "string").opt(),
         leaf("branch", "string").opt(),

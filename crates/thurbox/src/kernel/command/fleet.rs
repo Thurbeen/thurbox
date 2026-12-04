@@ -121,6 +121,15 @@ impl super::Executor for Fleet {
                 let (link, task) = self.fleets.route(session)?;
                 link.run(&["pause", task], None)?;
             }
+            Command::KeepAlive { session, on } => {
+                let (link, task) = self.fleets.route(session)?;
+                let argv: &[&str] = if *on {
+                    &["keep-alive", task]
+                } else {
+                    &["keep-alive", "--off", task]
+                };
+                link.run(argv, None)?;
+            }
             Command::Restart { session, fresh } => {
                 let (link, task) = self.fleets.route(session)?;
                 let argv: &[&str] = if *fresh {
