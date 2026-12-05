@@ -48,7 +48,7 @@ is.
   Tasks share. A **ChangeRequest** mirrors a pull or merge request a worker
   declares. A **CronTask** creates Tasks on a schedule, like a CronJob. A
   **Workflow** runs a graph of Tasks, each started only when the Tasks it
-  needs have settled. Conversation, Listener, Board and plugin kinds complete the set.
+  needs have settled. Conversation, Listener, Login, Board and plugin kinds complete the set.
 - **The store** keeps each resource as a file. Every write is compare-and-swap.
 - **Controllers reconcile.** `fleet up`, the manager, runs them in sweeps. Each
   compares a resource's spec with what it observes and plans effects: make the
