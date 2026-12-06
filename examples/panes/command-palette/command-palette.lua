@@ -580,8 +580,21 @@ end
 local function pair(label, value, colour)
   return line({
     { text = widgets.pad(label, LABEL_COLS), style = { fg = theme.muted } },
-    { text = value or "", style = { fg = colour or theme.text } },
+    {
+      text = widgets.truncate(value or "", PREVIEW_COLS - LABEL_COLS),
+      style = { fg = colour or theme.text },
+    },
   })
+end
+
+local function where_on_disk(session)
+  local parts = {}
+  for _, part in ipairs({ session.repo, session.branch }) do
+    if part and part ~= "" then
+      parts[#parts + 1] = part
+    end
+  end
+  return table.concat(parts, " · ")
 end
 
 local function session_preview(session, width)
@@ -597,7 +610,7 @@ local function session_preview(session, width)
     }),
     line({
       {
-        text = widgets.truncate((session.repo or "") .. " · " .. (session.branch or ""), width),
+        text = widgets.truncate(where_on_disk(session), width),
         style = { fg = theme.branch },
       },
     }),
