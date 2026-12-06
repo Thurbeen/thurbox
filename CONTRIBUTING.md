@@ -57,6 +57,11 @@ in both `.claude/commands/` and `.opencode/commands/`, kept in sync by hand.
 A minimal [`opencode.json`](opencode.json) declares the `$schema` for editor
 validation.
 
+`skills/` is different: it holds the skills thurbox's **users** install, not
+references for working on this repository. `skills/thurbox-ui` teaches any
+coding agent to edit a running interface. A user installs it with
+`npx skills add Thurbeen/thurbox --skill thurbox-ui`.
+
 ### The publish gate
 
 Reviewing and shipping a change is the job of the
