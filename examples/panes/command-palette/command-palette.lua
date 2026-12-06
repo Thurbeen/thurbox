@@ -1103,15 +1103,22 @@ local function view(ctx, open)
   }
 end
 
+local function wrapped(at, step, count)
+  if count < 1 then
+    return 1
+  end
+  return (at - 1 + step) % count + 1
+end
+
 local function move(open, step)
   if open.acting then
     local session = session_by_id(open.acting)
     local count = session and #acts_for(session) or 0
-    open.act_cursor = widgets.clamp((open.act_cursor or 1) + step, count)
+    open.act_cursor = wrapped(widgets.clamp(open.act_cursor or 1, count), step, count)
     return
   end
   local _, _, picks = current(open)
-  open.cursor = widgets.clamp(open.cursor + step, #picks)
+  open.cursor = wrapped(widgets.clamp(open.cursor, #picks), step, #picks)
   preview_theme(open)
 end
 

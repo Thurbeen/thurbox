@@ -59,7 +59,7 @@ The pane places itself: it is a float, so `layout.lua` needs no edit.
 | Key | Does |
 | --- | --- |
 | `ctrl+space` | open or close the palette, from anywhere, the agent pane included |
-| `up` / `down` | move |
+| `up` / `down` | move; past the last row comes the first again |
 | `enter` | run the item: open a session, run an action, keep a theme |
 | `tab` | on a session, list its actions (open, rename, pause or start, keep alive, restart, delete) without opening it; `tab` again goes back |
 | `esc` | back out of the actions, then close |

@@ -511,6 +511,40 @@ fn the_keys_view_lists_every_declared_key_by_group_and_runs_one_on_enter() {
     assert!(direct.contains("scope: keys"), "{direct}");
 }
 
+fn selected_row(frame: &str) -> String {
+    frame
+        .lines()
+        .find(|line| line.contains('▌'))
+        .unwrap_or_default()
+        .to_string()
+}
+
+#[test]
+fn up_on_the_first_row_wraps_to_the_last_and_down_wraps_back() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = interface(home.path());
+    run(Action::Install {
+        src: example().display().to_string(),
+        as_file: None,
+        pin: None,
+    })
+    .expect("install runs");
+    let host = LuaHost::new(&ui);
+    publish(&host, &sessions());
+
+    open(&host);
+    let first = selected_row(&frame(&host));
+    press_while_open(&host, "up");
+    let last = selected_row(&frame(&host));
+    assert_ne!(first, last, "up on the first row moves to the last");
+    press_while_open(&host, "down");
+    assert_eq!(
+        selected_row(&frame(&host)),
+        first,
+        "down on the last row moves to the first"
+    );
+}
+
 #[test]
 fn without_the_mod_the_shipped_interface_has_no_palette_and_leaves_the_chord_free() {
     let home = tempfile::tempdir().expect("tempdir");
