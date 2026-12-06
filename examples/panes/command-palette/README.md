@@ -2,11 +2,11 @@
 
 One fuzzy search over your sessions, every action in the key registry,
 the text in your sessions' terminals, and the themes. It opens as a float
-on `alt+k`, so it changes nothing on screen until you press the key.
+on `ctrl+space`, so it changes nothing on screen until you press the key.
 
 ```text
 ╭ Command palette ─────────────────────────────────────────────────────╮
-│ ❯ auth                                 > actions  @ hosts  # themes  │
+│ ❯ auth                         > actions  ? keys  @ hosts  # themes  │
 │──────────────────────────────────────────────────────────────────────│
 │  SESSIONS                            │ ◆ auth-refactor               │
 │▌ ◆ auth-refactor          needs you  │ api · feat/auth-refactor      │
@@ -41,6 +41,10 @@ The pane places itself: it is a float, so `layout.lua` needs no edit.
   shows each theme live without saving it; `enter` keeps and saves it,
   and `esc` puts the old one back.
 - **`>` first**: actions only.
+- **`?` first**: every key the interface declares, each with all its
+  chords, under the mod that declares them. The query matches a key's
+  description, action, chord or group, and `enter` runs the action. This
+  is the one place that lists every key, the looks' keys included.
 - **`@` first**: the sessions, grouped by the place they run on; the
   query matches a session's name or its place.
 - **The right column** previews the item under the cursor: a session's
@@ -54,11 +58,14 @@ The pane places itself: it is a float, so `layout.lua` needs no edit.
 
 | Key | Does |
 | --- | --- |
-| `alt+k` | open or close the palette, from anywhere |
+| `ctrl+space` | open or close the palette, from anywhere, the agent pane included |
 | `up` / `down` | move |
 | `enter` | run the item: open a session, run an action, keep a theme |
 | `tab` | on a session, list its actions (open, rename, pause or start, keep alive, restart, delete) without opening it; `tab` again goes back |
 | `esc` | back out of the actions, then close |
+
+`command-palette.keys` opens the palette straight on the keys view. It has
+no global chord yet: type `?` in the palette, or run it from `Ctrl+P`.
 
 Every key is declared in the mod, so you can rebind it. In thurbox, open help
 (`F1`), select the row, press `enter` and then the new chord. An agent can

@@ -1,5 +1,5 @@
 name = "command-palette"
-description = "One fuzzy search over sessions, actions, transcript lines and themes, on alt+k"
+description = "One fuzzy search over sessions, actions, transcript lines and themes, on ctrl+space"
 requires_thurbox = ">=2.0"
 
 pane = { source = "command-palette.lua", path = "mods/66_command-palette.lua" }

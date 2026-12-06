@@ -12,6 +12,7 @@ local PREVIOUS = "command-palette.previous"
 local RUN = "command-palette.run"
 local ACTS = "command-palette.acts"
 local CLOSE = "command-palette.close"
+local OPEN_KEYS = "command-palette.keys"
 
 local WANT_CONTENT = "want_content"
 local WANT_SESSIONS = "want_content.sessions"
@@ -42,6 +43,8 @@ local POSITION_WEIGHT = 100
 local THEME_SCOPE = "#"
 local ACTION_SCOPE = ">"
 local HOST_SCOPE = "@"
+local KEYS_SCOPE = "?"
+local UNGROUPED = "Other"
 local PROMPT = " ❯ "
 local PROMPT_COLS = 3
 local GRADIENT_STEPS = 6
@@ -119,6 +122,8 @@ local function scope_of(query)
     return "actions", trimmed(query:sub(2))
   elseif first == HOST_SCOPE then
     return "hosts", trimmed(query:sub(2))
+  elseif first == KEYS_SCOPE then
+    return "keys", trimmed(query:sub(2))
   end
   return "everything", trimmed(query)
 end
@@ -388,6 +393,56 @@ local function host_rows(needle)
   return rows
 end
 
+local function key_groups()
+  local registry = thurbox.registry or {}
+  local by_owner, entries, order = {}, {}, {}
+  for _, binding in ipairs(registry.keys or {}) do
+    local owner = binding.mod ~= "" and binding.mod or UNGROUPED
+    local id = owner .. "\0" .. binding.action
+    local entry = entries[id]
+    if entry then
+      entry.chord = entry.chord .. " " .. binding.key
+    else
+      entry = {
+        action = binding.action,
+        desc = binding.desc or "",
+        chord = binding.key,
+        owner = owner,
+        group = binding.group or "",
+      }
+      entries[id] = entry
+      if not by_owner[owner] then
+        by_owner[owner] = {}
+        order[#order + 1] = owner
+      end
+      table.insert(by_owner[owner], entry)
+    end
+  end
+  return order, by_owner
+end
+
+local function key_rows(needle)
+  local order, by_group = key_groups()
+  local rows = {}
+  for _, group in ipairs(order) do
+    local found = {}
+    for index, entry in ipairs(by_group[group]) do
+      local label = sentence(entry.desc ~= "" and entry.desc or entry.action)
+      local score, positions, matched =
+        best_of(needle, { label, entry.action, entry.chord, group, entry.group })
+      if score then
+        local item = action_item(entry, matched == label and positions or nil, label)
+        item.key = group .. ":" .. entry.action
+        item.run = entry.action
+        item.score = needle == "" and -index or score
+        found[#found + 1] = item
+      end
+    end
+    append(rows, group, needle == "" and found or sorted(found))
+  end
+  return rows
+end
+
 local function transcript_rows(needle)
   local answer = thurbox.search
   if
@@ -429,6 +484,8 @@ local function build(query, recent)
     append(rows, "ACTIONS", action_rows(needle))
   elseif scope == "hosts" then
     rows = host_rows(needle)
+  elseif scope == "keys" then
+    rows = key_rows(needle)
   elseif needle == "" then
     rows = recent_rows(recent)
   else
@@ -584,9 +641,10 @@ local function run_item(open, item)
     command("theme", { text = item.key })
     close(open, true)
   elseif item.kind == "action" then
-    remember(open, "action", item.key)
+    local action = item.run or item.key
+    remember(open, "action", action)
     close(open)
-    command("action", { text = item.key })
+    command("action", { text = action })
   end
 end
 
@@ -918,6 +976,7 @@ local function chips()
   local fill = theme.tint(theme.secondary, PILL_TINT) or theme.role("selection_bg")
   for _, chip in ipairs({
     ACTION_SCOPE .. " actions",
+    KEYS_SCOPE .. " keys",
     HOST_SCOPE .. " hosts",
     THEME_SCOPE .. " themes",
   }) do
@@ -1069,9 +1128,16 @@ return {
     return { open = open ~= nil and open.open == true }
   end,
 
+  commands = {
+    {
+      action = OPEN_KEYS,
+      desc = "list every key, by the mod that declares it, in the command palette",
+    },
+  },
+
   keys = {
     {
-      key = "alt+k",
+      key = "ctrl+space",
       action = OPEN,
       desc = "open the command palette",
       scope = "global",
@@ -1099,6 +1165,14 @@ return {
 
   on_action = function(action)
     local open = state.palette
+    if action == OPEN_KEYS then
+      if not (open and open.open) then
+        open = opened(open)
+      end
+      set_query(open, KEYS_SCOPE)
+      state.palette = open
+      return true
+    end
     if action == OPEN then
       if open and open.open then
         close(open)

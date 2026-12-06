@@ -13,7 +13,7 @@ use thurbox::kernel::theme::Themes;
 use thurbox::session::SessionState;
 
 const PALETTE: &str = "command-palette";
-const OPEN_CHORD: &str = "alt+k";
+const OPEN_CHORD: &str = "ctrl+space";
 
 fn example() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/panes/command-palette")
@@ -443,6 +443,72 @@ fn an_at_sign_groups_sessions_by_the_place_they_run_on() {
     let narrowed = frame(&host);
     assert!(narrowed.contains("docs-sweep"), "{narrowed}");
     assert!(!narrowed.contains("rate-limit"), "{narrowed}");
+}
+
+#[test]
+fn the_keys_view_lists_every_declared_key_by_group_and_runs_one_on_enter() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = interface(home.path());
+    run(Action::Install {
+        src: example().display().to_string(),
+        as_file: None,
+        pin: None,
+    })
+    .expect("install runs");
+    let host = LuaHost::new(&ui);
+    publish(&host, &sessions());
+
+    open(&host);
+    type_text(&host, "?");
+    let sheet = frame(&host);
+    assert!(sheet.contains("scope: keys"), "{sheet}");
+    assert!(
+        sheet.contains("  sessions"),
+        "keys are grouped by the mod that owns them: {sheet}"
+    );
+    assert!(
+        sheet.contains("j down ctrl+j"),
+        "every chord of one action: {sheet}"
+    );
+
+    type_text(&host, "rename");
+    let narrowed = frame(&host);
+    assert!(
+        narrowed.contains("  sessions"),
+        "the heading names the mod that owns the key: {narrowed}"
+    );
+    assert!(narrowed.contains("Rename session"), "{narrowed}");
+    assert!(
+        narrowed.contains("ctrl+e"),
+        "the chord beside it: {narrowed}"
+    );
+    assert!(!narrowed.contains("Next session"), "{narrowed}");
+
+    host.drain_commands();
+    press_while_open(&host, "enter");
+    let issued = host.drain_commands();
+    assert!(
+        issued.iter().any(|command| matches!(
+            command,
+            Command::Action { action, .. } if action == "sessions.rename"
+        )),
+        "enter runs the key's action: {issued:?}"
+    );
+    assert!(
+        !frame(&host).contains("scope: keys"),
+        "running a key closes"
+    );
+
+    let declared = host
+        .commands()
+        .into_iter()
+        .any(|command| command.action == "command-palette.keys");
+    assert!(declared, "the keys view is an action a keymap can bind");
+    assert!(host
+        .on_action(palette_index(&host), "command-palette.keys")
+        .expect("action"));
+    let direct = frame(&host);
+    assert!(direct.contains("scope: keys"), "{direct}");
 }
 
 #[test]
