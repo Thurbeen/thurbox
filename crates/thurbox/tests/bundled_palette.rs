@@ -96,7 +96,7 @@ fn publish(host: &LuaHost, snapshot: &Snapshot) {
 }
 
 fn publish_themed(host: &LuaHost, snapshot: &Snapshot, theme: Option<&str>) {
-    publish_with(host, snapshot, theme, None);
+    publish_with(host, snapshot, theme, None, None);
 }
 
 fn publish_with(
@@ -104,6 +104,7 @@ fn publish_with(
     snapshot: &Snapshot,
     theme: Option<&str>,
     hovered: Option<&thurbox::kernel::node::Identity>,
+    search: Option<&thurbox::kernel::search::Answer>,
 ) {
     let themes = Themes::load(theme);
     let diffs = thurbox::kernel::diff::DiffStore::new();
@@ -118,7 +119,7 @@ fn publish_with(
         registry: &registry(host),
         diffs: &diffs,
         links: &Default::default(),
-        search: None,
+        search,
         meta: &Default::default(),
         metrics: &Default::default(),
         status_rows: 0,
@@ -780,6 +781,44 @@ fn a_click_selects_the_row_it_was_drawn_for_after_the_list_changes() {
 }
 
 #[test]
+fn a_click_on_a_shell_hit_selects_the_shell_hit_not_the_agent_one() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = interface(home.path());
+    let host = LuaHost::new(&ui);
+    let hit = |shell: bool, text: &str| thurbox::kernel::search::Hit {
+        session: session_id("docs-sweep"),
+        shell,
+        text: text.into(),
+        ranges: vec![(0, 4)],
+        back: 0,
+        scroll: 0,
+        row: 0,
+        exact: true,
+        score: 3,
+    };
+    let answer = thurbox::kernel::search::Answer {
+        request: thurbox::kernel::search::Request {
+            query: "qzxw".into(),
+            sessions: None,
+        },
+        hits: vec![hit(false, "qzxw agent line"), hit(true, "qzxw shell line")],
+        total: 2,
+        ..Default::default()
+    };
+    publish(&host, &sessions());
+    open(&host);
+    type_text(&host, "qzxw");
+    publish_with(&host, &sessions(), None, None, Some(&answer));
+
+    click(&host, &target_showing(&host, "shell line"), 1);
+    assert!(
+        selected_row(&frame(&host)).contains("shell line"),
+        "{}",
+        frame(&host)
+    );
+}
+
+#[test]
 fn a_click_on_a_scope_chip_switches_to_that_scope() {
     let home = tempfile::tempdir().expect("tempdir");
     let ui = interface(home.path());
@@ -810,7 +849,13 @@ fn a_hovered_row_is_lit_apart_from_the_selection() {
         id: Some(row),
         ..Default::default()
     };
-    publish_with(&host, &sessions(), Some("tokyo-night"), Some(&identity));
+    publish_with(
+        &host,
+        &sessions(),
+        Some("tokyo-night"),
+        Some(&identity),
+        None,
+    );
     assert_ne!(row_bg(&host, &name), plain, "{}", frame(&host));
     assert!(
         !selected_row(&frame(&host)).contains(&name),

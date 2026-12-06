@@ -471,7 +471,7 @@ local function transcript_rows(needle)
     local owner = session and session.name or hit.session
     found[#found + 1] = {
       kind = "hit",
-      key = hit.session .. ":" .. tostring(hit.back),
+      key = hit.session .. (hit.shell and "#shell" or "") .. ":" .. tostring(hit.back),
       hit = hit,
       session = session,
       label = owner .. ": “" .. hit.text .. "”",
