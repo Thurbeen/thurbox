@@ -1,0 +1,346 @@
+use std::path::{Path, PathBuf};
+
+use ratatui::backend::TestBackend;
+use ratatui::Terminal;
+
+use thurbox::cli::mods::{run, Action};
+use thurbox::kernel::command::Command;
+use thurbox::kernel::host::{KeyPress, LuaHost, Published, RenderContext};
+use thurbox::kernel::paint::{render, PlaceholderSurfaces};
+use thurbox::kernel::registry::Registry;
+use thurbox::kernel::snapshot::{SessionRow, Snapshot};
+use thurbox::kernel::theme::Themes;
+use thurbox::session::SessionState;
+
+const PALETTE: &str = "command-palette";
+const OPEN_CHORD: &str = "alt+k";
+
+fn example() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/panes/command-palette")
+}
+
+fn interface(home: &Path) -> PathBuf {
+    let ui = home.join("ui");
+    std::fs::create_dir_all(&ui).expect("mkdir");
+    std::env::set_var("THURBOX_UI_DIR", &ui);
+    std::env::set_var("THURBOX_CONFIG_DIR", home.join("config"));
+    thurbox::kernel::bundled::materialize(&ui);
+    ui
+}
+
+fn row(name: &str, repo: &str, status: &str) -> SessionRow {
+    SessionRow {
+        id: format!("{name}-0000-0000-0000-000000000000"),
+        name: name.to_string(),
+        agent: "claude".to_string(),
+        status: SessionState::from_hook_state(status).expect("a hook state"),
+        cwd: Some(PathBuf::from(format!("/src/{repo}"))),
+        repo: Some(repo.to_string()),
+        repos: vec![repo.to_string()],
+        branch: Some(format!("feat/{name}")),
+        base_branch: None,
+        backend: "local:tmux".to_string(),
+        backend_id: Some("%1".to_string()),
+        agent_session_id: None,
+        remote_host: None,
+        place: None,
+        parent_id: None,
+        display_order: None,
+        worktree_count: 1,
+        git: None,
+        stopped: false,
+        hook_state: None,
+        key: None,
+        reports_as: None,
+        detected_agent: None,
+        shell_backend_id: None,
+        member_dirs: Vec::new(),
+        meta: Default::default(),
+        deleting: None,
+        state_why: None,
+        keep_alive: false,
+        status_source: None,
+    }
+}
+
+fn sessions() -> Snapshot {
+    Snapshot {
+        sessions: vec![
+            row("rate-limit", "api", "working"),
+            row("auth-refactor", "api", "blocked"),
+            row("docs-sweep", "website", "idle"),
+        ],
+        taken_at_ms: 1_700_000_000_000,
+        ..Snapshot::default()
+    }
+}
+
+fn registry(host: &LuaHost) -> Registry {
+    let mut registry = Registry::default();
+    let (mut bindings, settings) = host.declarations();
+    bindings.extend(thurbox::kernel::modals::bindings());
+    registry.declare(bindings, settings);
+    registry.declare_commands(host.commands());
+    registry
+}
+
+fn publish(host: &LuaHost, snapshot: &Snapshot) {
+    let themes = Themes::load(None);
+    let diffs = thurbox::kernel::diff::DiffStore::new();
+    let repos = thurbox::kernel::repos::RepoStore::new();
+    host.publish(&Published {
+        epoch: thurbox::kernel::host::Epoch::always_fresh(),
+        snapshot,
+        attach_errors: &Default::default(),
+        starts: &Default::default(),
+        inflight: &[],
+        themes: &themes,
+        registry: &registry(host),
+        diffs: &diffs,
+        links: &Default::default(),
+        search: None,
+        meta: &Default::default(),
+        metrics: &Default::default(),
+        status_rows: 0,
+        can_open: true,
+        inventory: &[],
+        ui_dir: "ui",
+        settings: &Default::default(),
+        repos: &repos,
+        wants: &Default::default(),
+        focus: None,
+        selection: None,
+        hovered: None,
+        printing: &Default::default(),
+    })
+    .expect("publish");
+}
+
+fn chord(text: &str) -> KeyPress {
+    let mut key = KeyPress::default();
+    for part in text.split('+') {
+        match part {
+            "ctrl" => key.ctrl = true,
+            "alt" => key.alt = true,
+            "shift" => key.shift = true,
+            name => {
+                key.name = name.to_string();
+                let mut chars = name.chars();
+                key.ch = match (chars.next(), chars.next()) {
+                    (Some(c), None) => Some(c),
+                    _ => None,
+                };
+            }
+        }
+    }
+    key
+}
+
+fn palette_index(host: &LuaHost) -> usize {
+    host.index_of(PALETTE).expect("the palette loaded")
+}
+
+fn open(host: &LuaHost) {
+    let key = chord(OPEN_CHORD);
+    let binding = registry(host)
+        .resolve(&key, None)
+        .cloned()
+        .unwrap_or_else(|| panic!("{OPEN_CHORD} reaches nothing"));
+    assert_eq!(
+        binding.owner, PALETTE,
+        "{OPEN_CHORD} belongs to someone else"
+    );
+    let index = host.index_of(&binding.owner).expect("owner loaded");
+    assert!(host.on_action(index, &binding.action).expect("action"));
+}
+
+fn press_while_open(host: &LuaHost, text: &str) {
+    let index = palette_index(host);
+    let key = chord(text);
+    if let Some(binding) = registry(host).resolve(&key, Some(PALETTE)).cloned() {
+        if host.on_action(index, &binding.action).expect("action") {
+            return;
+        }
+    }
+    host.on_key(index, &key).expect("key");
+}
+
+fn type_text(host: &LuaHost, text: &str) {
+    for c in text.chars() {
+        press_while_open(host, &c.to_string());
+    }
+}
+
+fn frame(host: &LuaHost) -> String {
+    let (width, height) = (110, 30);
+    let rendered = host
+        .render(
+            palette_index(host),
+            RenderContext {
+                width,
+                height,
+                focused: false,
+                elapsed: 1.0,
+                frame: 1,
+            },
+        )
+        .expect("the palette renders");
+    let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("terminal");
+    terminal
+        .draw(|f| render(f, f.area(), &rendered.node, &PlaceholderSurfaces))
+        .expect("draw");
+    let buffer = terminal.backend().buffer().clone();
+    (0..height)
+        .map(|y| {
+            (0..width)
+                .map(|x| buffer[(x, y)].symbol().to_string())
+                .collect::<String>()
+                .trim_end()
+                .to_string()
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn themes_asked(host: &LuaHost) -> Vec<String> {
+    host.drain_commands()
+        .into_iter()
+        .filter_map(|command| match command {
+            Command::Theme { name } => Some(name),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_palette_installs_and_removes_by_one_name_with_no_layout_edit_and_no_key_clash() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = interface(home.path());
+    let shipped_layout = std::fs::read(ui.join("layout.lua")).expect("layout");
+
+    let installed = run(Action::Install {
+        src: example().display().to_string(),
+        as_file: None,
+        pin: None,
+    })
+    .expect("install runs");
+    assert!(installed.failure.is_none(), "{:?}", installed.json);
+
+    let checked = run(Action::Check).expect("check runs");
+    assert!(checked.failure.is_none(), "{:?}", checked.json);
+    assert_eq!(checked.json["ok"], true, "{:?}", checked.json);
+    let file = installed.json["file"].as_str().expect("a file");
+    let ours: Vec<_> = checked.json["warnings"]
+        .as_array()
+        .expect("warnings")
+        .iter()
+        .filter(|warning| {
+            warning["file"].as_str() == Some(file) || warning["shadowed_by"].as_str() == Some(file)
+        })
+        .collect();
+    assert!(ours.is_empty(), "the palette warns: {ours:?}");
+    assert_eq!(
+        std::fs::read(ui.join("layout.lua")).expect("layout"),
+        shipped_layout,
+        "installing the palette edited the arrangement"
+    );
+
+    let removed = run(Action::Remove {
+        name: PALETTE.to_string(),
+    })
+    .expect("remove runs");
+    assert!(removed.failure.is_none(), "{:?}", removed.json);
+    assert!(!ui.join(file).exists(), "remove left {file} behind");
+}
+
+#[test]
+fn the_palette_opens_on_recent_items_and_acts_on_a_session_without_opening_it() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = interface(home.path());
+    run(Action::Install {
+        src: example().display().to_string(),
+        as_file: None,
+        pin: None,
+    })
+    .expect("install runs");
+    let host = LuaHost::new(&ui);
+    assert!(host.error.is_none(), "{:?}", host.error);
+    publish(&host, &sessions());
+
+    assert!(
+        !frame(&host).contains("RECENT"),
+        "the palette draws before it is asked"
+    );
+
+    open(&host);
+    let recent = frame(&host);
+    assert!(recent.contains("RECENT"), "{recent}");
+    assert!(recent.contains("auth-refactor"), "{recent}");
+    assert!(recent.contains("needs you"), "{recent}");
+    assert!(recent.contains("SUGGESTED"), "{recent}");
+
+    type_text(&host, "auth");
+    let found = frame(&host);
+    assert!(found.contains("SESSIONS"), "{found}");
+    assert!(found.contains("auth-refactor"), "{found}");
+    assert!(!found.contains("docs-sweep"), "{found}");
+    assert!(found.contains("feat/auth-refactor"), "the preview: {found}");
+
+    press_while_open(&host, "tab");
+    let acts = frame(&host);
+    assert!(acts.contains("Act on auth-refactor"), "{acts}");
+    for label in ["Rename", "Pause", "Delete"] {
+        assert!(acts.contains(label), "{label} missing: {acts}");
+    }
+
+    press_while_open(&host, "esc");
+    press_while_open(&host, "esc");
+    assert!(!frame(&host).contains("RECENT"), "esc closes the palette");
+}
+
+#[test]
+fn a_hash_lists_themes_previews_each_live_and_esc_puts_the_old_one_back() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = interface(home.path());
+    run(Action::Install {
+        src: example().display().to_string(),
+        as_file: None,
+        pin: None,
+    })
+    .expect("install runs");
+    let host = LuaHost::new(&ui);
+    publish(&host, &sessions());
+    host.drain_commands();
+
+    open(&host);
+    type_text(&host, "#tokyo");
+    let listed = frame(&host);
+    assert!(listed.contains("Tokyo Night"), "{listed}");
+    assert!(listed.contains("scope: themes"), "{listed}");
+    assert_eq!(
+        themes_asked(&host).last().map(String::as_str),
+        Some("tokyo-night")
+    );
+
+    press_while_open(&host, "down");
+    assert_eq!(
+        themes_asked(&host).last().map(String::as_str),
+        Some("tokyo-night-day")
+    );
+
+    press_while_open(&host, "esc");
+    assert_eq!(themes_asked(&host), vec!["default".to_string()]);
+}
+
+#[test]
+fn without_the_mod_the_shipped_interface_has_no_palette_and_leaves_the_chord_free() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = interface(home.path());
+    let host = LuaHost::new(&ui);
+    assert!(host.error.is_none(), "{:?}", host.error);
+    assert!(host.index_of(PALETTE).is_none());
+    assert!(
+        registry(&host).resolve(&chord(OPEN_CHORD), None).is_none(),
+        "the shipped interface already claims {OPEN_CHORD}"
+    );
+}
