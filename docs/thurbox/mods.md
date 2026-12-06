@@ -2098,7 +2098,6 @@ one command, so an agent can run it for you. A look has no settings row, by desi
 | Look | What it draws | Keys |
 |---|---|---|
 | [`thurbox-status-cards`](https://github.com/Thurbeen/thurbox-status-cards) | the session column as cards grouped by state: needs you, working, ready, idle | `Alt+V` |
-| [`thurbox-command-palette`](https://github.com/Thurbeen/thurbox-command-palette) | one fuzzy search over sessions, actions, transcripts and themes; `?` lists every key | `Ctrl+Space` |
 | [`thurbox-zen-rail`](https://github.com/Thurbeen/thurbox-zen-rail) | a rail of status dots in place of the hidden session list | `F9`, `Alt+J` |
 | [`thurbox-mission-control`](https://github.com/Thurbeen/thurbox-mission-control) | every session as a live tile, in three layouts | `Alt+O` |
 | [`thurbox-modeline`](https://github.com/Thurbeen/thurbox-modeline) | one status row above the footer | none |
@@ -2110,8 +2109,9 @@ thurbox-cli mod remove <name>       # off: the name `mod list` shows
 
 A look places itself, as a strip, a float or a `switch` slot occupant with a pill.
 So the install is the only step: it needs no `layout.lua` edit, and an interface
-that installs nothing keeps the default arrangement. The five share one keymap. Its
+that installs nothing keeps the default arrangement. The four share one keymap. Its
 chords are free in the shipped interface and reachable from a focused agent pane.
+Every action a look declares is also in the `Ctrl+P` palette.
 Inside a look the same letters mean the same thing: `j`/`k` move, `enter` opens,
 `v` changes the view, `n` goes to the next session that needs you, and `esc`
 leaves. Each repository's `README.md` is the look's recipe. It names the keys the

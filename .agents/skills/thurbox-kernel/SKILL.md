@@ -229,9 +229,8 @@ reviewer, asks for `run` only for the targets the kernel does not compute) and
 [`thurbox-info-panel`](https://github.com/Thurbeen/thurbox-info-panel) (the info
 panel, no capabilities — everything from the snapshot). Neither is bundled or
 vendored; both are downstream consumers of the published `thurbox.*` shape.
-Five **looks** live out of tree the same way (`thurbox-status-cards`,
-`thurbox-command-palette`, `thurbox-zen-rail`, `thurbox-mission-control`,
-`thurbox-modeline`): `mod install git+<url>` turns one on and `mod remove` turns it
+Four **looks** live out of tree the same way (`thurbox-status-cards`,
+`thurbox-zen-rail`, `thurbox-mission-control`, `thurbox-modeline`): `mod install git+<url>` turns one on and `mod remove` turns it
 off, with no settings row, and each places itself with no `layout.lua` edit
 (`docs/thurbox/mods.md` → Looks kept in their own repositories).
 

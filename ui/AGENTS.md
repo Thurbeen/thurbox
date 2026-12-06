@@ -44,8 +44,8 @@ thurbox-cli mod sync               # after editing mods.toml by hand
 ```
 
 **Asked for a different look, reach for a mod before a setting.** A request to
-change how thurbox looks or behaves on screen, such as a session view, a palette, a
-status line or an overview, may exist as a look in its own repository. The
+change how thurbox looks or behaves on screen, such as a session view, a status
+line or an overview, may exist as a look in its own repository. The
 repository docs list them (`docs/thurbox/mods.md` → Looks kept in their own
 repositories). Read the look's `README.md` and tell the person which keys it claims
 and which capabilities it declares. Then `thurbox-cli mod install git+<url>` turns
