@@ -259,6 +259,10 @@ fn prune_empty(dir: &Path, removed: &Path) {
 pub const EXAMPLE_SET: &str = "examples/panes";
 
 pub const EXAMPLE_MODS: &[(&str, &str)] = &[
+    (
+        "modeline-whichkey",
+        "A one-row modeline, and a which-key sheet of every action on a leader chord",
+    ),
     ("tasks", "A todo pane: read the snapshot, send or spawn"),
     ("top", "CPU, memory and load as gauges, parsed from `top`"),
 ];

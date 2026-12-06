@@ -1,0 +1,11 @@
+name = "modeline-whichkey"
+description = "A one-row modeline, and a which-key sheet of every action on a leader chord"
+requires_thurbox = ">=2.0"
+
+[[pane]]
+source = "modeline.lua"
+path = "mods/88_modeline-whichkey.lua"
+
+[[pane]]
+source = "whichkey.lua"
+path = "mods/89_whichkey.lua"

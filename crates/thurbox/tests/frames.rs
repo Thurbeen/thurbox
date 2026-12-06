@@ -980,3 +980,59 @@ fn the_agent_pane_paints_a_live_screen_inside_its_border() {
         ],
     );
 }
+
+fn host_with_the_modeline_example() -> (tempfile::TempDir, LuaHost) {
+    let example = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/panes/modeline-whichkey");
+    let ui = tempfile::tempdir().expect("tempdir");
+    thurbox::kernel::bundled::materialize(ui.path());
+    for (source, destination) in [
+        ("modeline.lua", "mods/88_modeline-whichkey.lua"),
+        ("whichkey.lua", "mods/89_whichkey.lua"),
+    ] {
+        std::fs::copy(example.join(source), ui.path().join(destination)).expect("copy pane");
+    }
+    let host = LuaHost::new(ui.path().to_path_buf());
+    assert!(host.error.is_none(), "{:?}", host.error);
+    (ui, host)
+}
+
+#[test]
+fn the_modeline_example_names_the_selected_place_branch_diff_and_state_counts() {
+    let (_ui, host) = host_with_the_modeline_example();
+    let mut selected = row("rate-limit", "api-server", "working");
+    selected.place = Some("local".into());
+    selected.git = Some(thurbox::kernel::snapshot::GitState {
+        files_changed: 2,
+        insertions: 41,
+        deletions: 12,
+        untracked: 0,
+        dirty: true,
+        ahead: 0,
+        behind: 0,
+        merged: None,
+    });
+    let world = snapshot(vec![
+        selected,
+        row("auth-refactor", "api-server", "blocked"),
+        row("docs-sweep", "thurbox", "idle"),
+    ]);
+    publish(&host, &world);
+    paint(&host, "sessions", 40, 10, true);
+
+    let line = text(&paint(&host, "modeline-whichkey", 120, 1, false)).join("");
+    for expected in [
+        "NORMAL",
+        "⌂ local",
+        "api-server on feat/rate-limit",
+        "+41 −12",
+        "◐ 1",
+        "◆ 1",
+        "○ 1",
+    ] {
+        assert!(
+            line.contains(expected),
+            "{expected:?} missing from {line:?}"
+        );
+    }
+}

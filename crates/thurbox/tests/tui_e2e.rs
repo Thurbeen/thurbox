@@ -7921,3 +7921,58 @@ fn session_focus_finds_a_fleet_session_by_its_task_name() {
     );
     assert!(tui.quit().success());
 }
+
+fn mod_cli(profile: &Profile, args: &[&str]) {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_thurbox-cli"));
+    profile.apply(&mut command);
+    let output = command.args(args).output().expect("thurbox-cli mod");
+    assert!(
+        output.status.success(),
+        "thurbox-cli {args:?} failed: {}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn the_modeline_whichkey_example_adds_a_row_and_runs_an_action_from_its_sheet() {
+    const ALT_SPACE: &[u8] = b"\x1b ";
+    let example =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/panes/modeline-whichkey");
+    let profile = Profile::new();
+    let mut tui = Tui::spawn(&profile, 40, 140);
+    tui.wait_for("No sessions yet");
+    assert!(
+        !tui.frame().contains("NORMAL"),
+        "the shipped interface draws no modeline:\n{}",
+        tui.frame()
+    );
+
+    mod_cli(
+        &profile,
+        &["mod", "install", &example.display().to_string()],
+    );
+    mod_cli(&profile, &["mod", "check"]);
+    tui.wait_for("NORMAL");
+    tui.wait_for("no session selected");
+
+    tui.send(ALT_SPACE);
+    tui.wait_for("LEADER");
+    tui.wait_for("+Panels");
+    tui.wait_for("rebinds show here");
+
+    tui.send(b"p");
+    tui.wait_for("⌥Space p");
+    tui.wait_for("⌥Space › Panels");
+    tui.wait_for("open keybindings help");
+
+    tui.send(b"o");
+    tui.wait_for("Keybindings");
+    tui.wait_gone("LEADER");
+    tui.send(ESC);
+    tui.wait_gone("Keybindings");
+
+    mod_cli(&profile, &["mod", "remove", "modeline-whichkey"]);
+    tui.wait_gone("NORMAL");
+    assert!(tui.quit().success());
+}
