@@ -315,8 +315,9 @@ fn check() -> Result<CommandOutput, String> {
         ) {
             continue;
         }
+        let advertised_any = owns_an_action(&loaded.name);
         for handler in host.raw_gesture_handlers(index) {
-            if handler == "on_key" || handler == "on_scroll" || owns_an_action(&loaded.name) {
+            if handler == "on_key" || handler == "on_scroll" || advertised_any {
                 continue;
             }
             warnings.push(json!({
@@ -473,16 +474,19 @@ fn check() -> Result<CommandOutput, String> {
     ))
 }
 
-const LIST_CALLS: [&str; 3] = ["ui.list(", "widgets.list(", "ui.cursor("];
+const LIST_CALLS: [&str; 2] = ["ui.list(", "ui.cursor("];
+const HOVER_SOURCES: [&str; 4] = ["ui.list(", "thurbox.hover", "lib.hover", "hover_style"];
+
+static ITEM_IDENTITY: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(r"[{,]\s*id\s*=\s*[A-Za-z_][A-Za-z0-9_]*\.id\b").expect("item id pattern")
+});
 
 fn mouse_baseline(
     source: &str,
     loaded: &crate::kernel::host::Mod,
     handlers: &[&str],
 ) -> Vec<&'static str> {
-    let item_identity =
-        regex::Regex::new(r"\bid\s*=\s*[A-Za-z_][A-Za-z0-9_]*\.id\b").expect("item id pattern");
-    if !LIST_CALLS.iter().any(|call| source.contains(call)) && !item_identity.is_match(source) {
+    if !LIST_CALLS.iter().any(|call| source.contains(call)) && !ITEM_IDENTITY.is_match(source) {
         return Vec::new();
     }
     let mut missing = Vec::new();
@@ -502,7 +506,7 @@ fn mouse_baseline(
             "draws a list the wheel cannot move: declare up/down keys, which the wheel arrives as, or an on_scroll",
         );
     }
-    if !source.contains("ui.list(") && !source.contains("hover") {
+    if !HOVER_SOURCES.iter().any(|hover| source.contains(hover)) {
         missing.push(
             "draws a list with no hover highlight: draw it with ui.list, or light the row thurbox.hover names (lib/hover.lua)",
         );

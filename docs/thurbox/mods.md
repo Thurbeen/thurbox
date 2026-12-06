@@ -33,9 +33,8 @@ thurbox-cli mod list         # every file, where it came from, is it drawn
 `mod new` writes [`examples/lua/mod.lua`](../../examples/lua/mod.lua) under your
 chosen name — a session list with the mouse baseline built in: hover, click to
 select, double-click to open, the wheel, an Open pill, and a key for each.
-**Traps**
-lists the mistakes that only show at runtime. Edit it, run `check`, and it is
-live on the next save: the interface watches the directory.
+**Traps** lists the mistakes that only show at runtime. Edit it, run `check`,
+and it is live on the next save: the interface watches the directory.
 
 **Which directory?** Two rules — `THURBOX_UI_DIR` if it is set, otherwise your own
 copy at `~/.config/thurbox/ui`. `mod dir` reports the one in force *and why*,
@@ -965,19 +964,19 @@ repeatable controls a declared semantic action.
 
 ## Clicks: give the node an identity
 
+The kernel hit-tests the tree it just painted, so a node becomes a click target
+by carrying identity — the same `id` / `class` / `role` a decorator matches on.
+Nothing else is declared, and there is no new node kind.
+
 A pane with selectable items gets the **mouse baseline** without being asked:
 hover distinct from selection, click selects, double-click opens, the wheel
 scrolls, pills and buttons click, and each gesture is also a key or a
 `commands` entry. [`ui/AGENTS.md`](../../ui/AGENTS.md) owns the checklist and
 its example; `mod new` writes a starter that has it. `mod check` warns about a
-pane that draws a list (`ui.list`, `widgets.list`, `ui.cursor`, or a node
-whose `id` is an item's `.id`) with no `on_click`, no wheel route (`up`/`down`
-keys, `on_key` or `on_scroll`) or no hover highlight (`ui.list`, or a use of
-`lib/hover.lua`).
-
-The kernel hit-tests the tree it just painted, so a node becomes a click target
-by carrying identity — the same `id` / `class` / `role` a decorator matches on.
-Nothing else is declared, and there is no new node kind.
+pane that draws selectable items (it calls `ui.list` or `ui.cursor`, or a
+table sets `id = <item>.id`) with no `on_click`, no wheel route (`up`/`down`
+keys, `on_key` or `on_scroll`) or no hover highlight (`ui.list`, `thurbox.hover`,
+`lib.hover` or `hover_style`).
 
 For the cases where a click should do exactly what a key does, `role` names the
 verb and the kernel answers it without calling you at all:

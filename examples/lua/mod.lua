@@ -1,5 +1,9 @@
 local ui = require("lib.ui")
 
+local BORDER_ROWS = 2
+local BORDER_COLS = 2
+local BUTTON_ROWS = 1
+
 local function sessions()
   return (thurbox and thurbox.sessions) or {}
 end
@@ -35,8 +39,8 @@ return {
   pills = { { action = "example.open", label = "Open", priority = 10 } },
 
   render = function(ctx)
-    local width = math.max(0, (ctx.width or 0) - 2)
-    local height = math.max(0, (ctx.height or 0) - 3)
+    local width = math.max(0, (ctx.width or 0) - BORDER_COLS)
+    local height = math.max(0, (ctx.height or 0) - BORDER_ROWS - BUTTON_ROWS)
     local items = sessions()
     return ui.panel({
       title = ("%d session(s)"):format(#items),
@@ -49,6 +53,7 @@ return {
           height = height,
           len = height,
           pad = true,
+          on_overflow = "rows",
           row = function(session)
             return ui.row({ width = width }):add(" " .. session.name):spans_list()
           end,
@@ -56,7 +61,7 @@ return {
         }),
         {
           type = "text",
-          len = 1,
+          len = BUTTON_ROWS,
           text = {
             ui.row({ width = width })
               :gap()
