@@ -222,7 +222,7 @@
 ---@field focusable? boolean
 ---@field pure? boolean Cache the tree until an input changes.
 ---@field floats? boolean
----@field palette? boolean With `floats`, `Ctrl+P` (`palette.open`) runs this mod's `palette.open` action instead of opening the kernel's own palette.
+---@field palette? boolean With `floats`, `Ctrl+P` (`palette.open`) runs this mod's `palette.open` action instead of opening the kernel's own palette. The last such mod loaded wins.
 ---@field strip? boolean A full-width row above the bars, `size.len` high, placed without editing `layout.lua`.
 ---@field input? "session"
 ---@field size? thurbox.Size

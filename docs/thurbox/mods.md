@@ -942,7 +942,8 @@ entry, and the kernel's own modals, reload and quit — filtered as you type, wi
 the chord beside each row that has one. The bundled interface's palette
 (`mods/66_palette.lua`) reads them from `thurbox.registry.actions`; `?` lists
 every bound chord by the mod that declares it. A float that declares
-`palette = true` replaces it: `Ctrl+P` then runs that mod's `palette.open`. `Enter` runs
+`palette = true` replaces it: `Ctrl+P` then runs that mod's `palette.open`.
+When several do, the one loaded last (the highest `order`) wins. `Enter` runs
 the chosen row through the same `on_action` a key press takes, **whether or not
 your pane is focused**, so an action must not assume it is (the bundled panes
 key off `state` and `store.selected`, never on focus). A command and a key for

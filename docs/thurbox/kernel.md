@@ -326,7 +326,9 @@ same `on_action` a key press takes, after the modal has closed itself.
 `Ctrl+P` opens that kernel palette only when the interface has no palette of
 its own. A loaded float that declares `palette = true` gets the
 `palette.open` action instead: the bundled interface's `mods/66_palette.lua`
-is one. The kernel palette stays the fallback, so an interface that fails to
+is one. When several floats declare it, the one loaded last (the highest
+`order`) wins, so a user's palette mod replaces the bundled one. The kernel
+palette stays the fallback, so an interface that fails to
 load still has a palette. `palette.open` stays the kernel's action, so
 `ui.json` `bindings` rebinds `Ctrl+P` for either palette.
 

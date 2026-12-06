@@ -537,6 +537,28 @@ fn the_selection_band_spans_the_same_columns_for_wide_names() {
 }
 
 #[test]
+fn a_users_palette_mod_takes_ctrl_p_from_the_bundled_one() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = interface(home.path());
+    std::fs::write(
+        ui.join("mods/80_my_palette.lua"),
+        r#"return {
+  name = "my_palette", slot = "float", order = 80, floats = true, palette = true,
+  on_action = function(action) return action == "palette.open" end,
+  render = function() return { type = "text", text = "" } end,
+}"#,
+    )
+    .expect("a user's palette");
+    let host = LuaHost::new(&ui);
+    assert!(host.error.is_none(), "{:?}", host.error);
+    assert_eq!(
+        host.palette_provider(),
+        host.index_of("my_palette"),
+        "the palette loaded last wins"
+    );
+}
+
+#[test]
 fn a_narrow_window_still_shows_the_query() {
     let home = tempfile::tempdir().expect("tempdir");
     let ui = interface(home.path());

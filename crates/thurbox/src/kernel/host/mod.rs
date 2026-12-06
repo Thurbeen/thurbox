@@ -1036,7 +1036,7 @@ impl LuaHost {
     pub fn palette_provider(&self) -> Option<usize> {
         self.mods
             .iter()
-            .position(|loaded| loaded.palette && loaded.floats)
+            .rposition(|loaded| loaded.palette && loaded.floats)
     }
 
     pub fn focusable(&self) -> &[usize] {
