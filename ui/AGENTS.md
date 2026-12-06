@@ -85,7 +85,7 @@ thurbox-cli mod check
 ```
 
 It loads the interface exactly as thurbox does and **exits non-zero** on failure.
-Do not report an edit as done without it. It catches four things, and the three
+Do not report an edit as done without it. It catches five things, and the four
 after the first are the ones that look like success:
 
 - a file that will not load, named with its reason;
@@ -101,6 +101,9 @@ after the first are the ones that look like success:
   rebinding does, and the other never fires. `check` names both claimants and
   which one wins, the kernel's own chords included, so a pane taking `F1` is
   told rather than quietly displacing help. A warning too.
+- a **list the mouse cannot use**: a pane drawing selectable items with no
+  `on_click`, no wheel route or no hover highlight. A warning, one line per
+  missing piece of the mouse baseline below.
 
 `check` loads; it does not read names. The mistakes it cannot see are the quiet
 ones — a node prop the kernel drops, a command option no verb reads, a theme role
@@ -144,6 +147,46 @@ pills = { { action = "mine.open", label = "Mine", priority = 10 } },
 
 `mod check` warns about a pane in that state and `mod install` says it when you
 install one — neither fails, because you may have meant it.
+
+## The mouse baseline: every pane with selectable items has it
+
+Users expect a list to answer the mouse. Do not wait to be asked. A pane that
+shows sessions, rows, cards or chips that can be picked gets all of these from
+the start:
+
+- **Hover** lights the item under the pointer, and the light differs from the
+  selection bar. `ui.list` does both. A hand-built row asks
+  `hover.id(item.id)` (`lib/hover.lua`, from `thurbox.hover`) and wears
+  `hover.row_style()` when it is not the selected row.
+- **A click selects** the item: give the node or run `id = item.id` and select
+  it in `on_click`.
+- **A double-click opens** it (`hit.clicks == 2`), or a click on its primary
+  target does.
+- **The wheel scrolls**: declare `up`/`down` keys, which the wheel arrives as,
+  or an `on_scroll`.
+- **Pills and buttons are clickable**: `role = "action:<mod>.<verb>"` on a run.
+- **Each gesture is also an action**: the same verb as a key or a `commands`
+  entry, so keyboard and palette users get it too.
+
+```lua
+keys = {
+  { key = "down", action = "mine.next", desc = "next" },
+  { key = "up", action = "mine.previous", desc = "previous" },
+  { key = "enter", action = "mine.open", desc = "open" },
+},
+on_click = function(hit)
+  if not hit.id or ui.cursor("mine", items()):select_by_id(hit.id) == nil then
+    return false
+  end
+  if hit.clicks == 2 then
+    open(hit.id)
+  end
+  return true
+end,
+```
+
+`thurbox-cli mod new` writes a starter that already does all of it. Copy from
+there.
 
 ## Make the pane cost what changed, not what exists
 

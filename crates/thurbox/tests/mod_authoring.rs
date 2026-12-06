@@ -713,15 +713,14 @@ fn a_dropped_pill_says_whether_the_palette_has_its_action_or_nothing_does() {
     std::fs::write(
         &file,
         body.replace(
-            "  settings = {",
+            "  pills = { { action = \"notes.open\", label = \"Open\", priority = 10 } },",
             "  commands = {\n\
-            \x20   { action = \"notes.open\", desc = \"open the notes\" },\n\
+            \x20   { action = \"notes.read\", desc = \"read the notes\" },\n\
             \x20 },\n\n\
             \x20 pills = {\n\
-            \x20   { action = \"notes.open\", label = \"Notes\" },\n\
+            \x20   { action = \"notes.read\", label = \"Notes\" },\n\
             \x20   { action = \"notes.opne\", label = \"Memory\" },\n\
-            \x20 },\n\n\
-            \x20 settings = {",
+            \x20 },",
         ),
     )
     .expect("write");
@@ -743,7 +742,7 @@ fn a_dropped_pill_says_whether_the_palette_has_its_action_or_nothing_does() {
     };
 
     let palette_only = of("Notes");
-    assert_eq!(palette_only["action"], "notes.open");
+    assert_eq!(palette_only["action"], "notes.read");
     assert_eq!(palette_only["file"], "mods/90_notes.lua");
     assert_eq!(
         palette_only["reason"], "palette-only",
@@ -760,7 +759,7 @@ fn a_dropped_pill_says_whether_the_palette_has_its_action_or_nothing_does() {
 
     let human = output.human.clone();
     assert!(
-        human.contains("Notes") && human.contains("notes.open"),
+        human.contains("Notes") && human.contains("notes.read"),
         "the terminal report names the pill and its action, since the JSON is not \
          what an author reads: {human}"
     );
@@ -1100,4 +1099,90 @@ fn a_strip_under_a_layout_without_the_loop_is_told_to_add_the_loop() {
         "and names the loop as the fix: {}",
         output.human
     );
+}
+
+fn warnings_for(source: &str) -> Vec<String> {
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = at(home.path());
+    thurbox::kernel::bundled::materialize(&ui);
+    std::fs::write(ui.join("mods/90_cards.lua"), source).expect("write mod");
+    let report = json(Action::Check);
+    assert_eq!(report["ok"], true, "{report}");
+    report["warnings"]
+        .as_array()
+        .expect("warnings")
+        .iter()
+        .filter(|warning| warning["file"] == "mods/90_cards.lua")
+        .map(|warning| warning["warning"].as_str().unwrap_or_default().to_string())
+        .collect()
+}
+
+#[test]
+fn a_list_pane_without_the_mouse_baseline_is_told_what_it_lacks() {
+    let warnings = warnings_for(
+        "local ui = require('lib.ui')\n\
+         return { name = 'cards', slot = 'center',\n\
+         keys = { { key = 'r', action = 'cards.refresh', desc = 'refresh' } },\n\
+         on_action = function() return true end,\n\
+         render = function()\n\
+           local cursor = ui.cursor('cards', thurbox.sessions or {})\n\
+           return { type = 'text', text = 'card ' .. cursor.index }\n\
+         end }",
+    )
+    .join("\n");
+    assert!(warnings.contains("no on_click"), "{warnings}");
+    assert!(warnings.contains("wheel"), "{warnings}");
+    assert!(warnings.contains("thurbox.hover"), "{warnings}");
+}
+
+#[test]
+fn a_list_pane_with_the_mouse_baseline_draws_no_mouse_advisory() {
+    let warnings = warnings_for(
+        "local ui = require('lib.ui')\n\
+         return { name = 'cards', slot = 'center',\n\
+         keys = {\n\
+           { key = 'down', action = 'cards.next', desc = 'next' },\n\
+           { key = 'up', action = 'cards.previous', desc = 'previous' },\n\
+         },\n\
+         pills = { { action = 'cards.next', label = 'Cards', priority = 10 } },\n\
+         on_action = function() return true end,\n\
+         on_click = function() return true end,\n\
+         render = function()\n\
+           local items = thurbox.sessions or {}\n\
+           return ui.list({ items = items, cursor = ui.cursor('cards', items),\n\
+             row = function(s) return { { text = s.name } } end })\n\
+         end }",
+    );
+    assert!(warnings.is_empty(), "{warnings:?}");
+}
+
+#[test]
+fn a_pane_with_no_list_is_not_asked_for_list_gestures() {
+    let warnings = warnings_for(
+        "return { name = 'cards', slot = 'center',\n\
+         render = function() return { type = 'text', text = 'hello' } end }",
+    )
+    .join("\n");
+    assert!(!warnings.contains("on_click"), "{warnings}");
+    assert!(!warnings.contains("wheel"), "{warnings}");
+    assert!(!warnings.contains("hover"), "{warnings}");
+}
+
+#[test]
+fn a_pane_drawing_items_by_hand_is_held_to_the_same_baseline() {
+    let warnings = warnings_for(
+        "return { name = 'cards', slot = 'center',\n\
+         keys = { { key = 'r', action = 'cards.refresh', desc = 'refresh' } },\n\
+         on_action = function() return true end,\n\
+         render = function()\n\
+           local runs = {}\n\
+           for _, session in ipairs(thurbox.sessions or {}) do\n\
+             runs[#runs + 1] = { text = session.name, id = session.id }\n\
+           end\n\
+           return { type = 'text', text = { runs } }\n\
+         end }",
+    )
+    .join("\n");
+    assert!(warnings.contains("no on_click"), "{warnings}");
+    assert!(warnings.contains("thurbox.hover"), "{warnings}");
 }
