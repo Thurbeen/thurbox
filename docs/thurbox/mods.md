@@ -1910,14 +1910,32 @@ want to undo, undo it in the Interface tab.
 
 ## Examples you can install
 
-Two example panes under `examples/panes/`, neither of them bundled, plus four files
-under `examples/lua/` you copy by hand. They exist because "every pane is a file" is
-easier to believe from a pane you added yourself than from prose.
+The panes under `examples/panes/` install by bare name, and none of them is
+bundled. `thurbox-cli mod available` lists them, each with the description from its
+`mod.toml`. Four more files under `examples/lua/` are copied by hand. They exist
+because "every pane is a file" is easier to believe from a pane you added yourself
+than from prose.
 
-**They are examples, not a catalogue.** They are here to be read and copied from,
-not a set thurbox maintains on your behalf — installing one is a convenience over
-`cp`, and it becomes yours the moment you edit it. For panes meant to be *used*
-rather than read, see [Panes kept in their own repositories](#panes-kept-in-their-own-repositories)
+Some of them are **opt-in looks**: a pane that changes how thurbox looks or
+behaves for whoever wants it, kept out of the interface thurbox ships. A look is
+turned on by installing it and off by removing it. Each one is one command, so
+an agent can do it for you:
+
+```bash
+thurbox-cli mod install <name>   # on
+thurbox-cli mod remove <name>    # off: file, spec entry and record
+```
+
+There is no settings row for a look and no screen to find it on, by design. A look
+places itself, as a strip, a float or a `switch` slot occupant with a pill. The
+install is then the only step: it needs no `layout.lua` edit, and an interface
+that installs nothing keeps the default arrangement. The folder's `README.md` is
+its recipe. It says what the look draws, which keys it claims and which
+capabilities it declares, so the agent can tell you before it installs.
+
+The rest are examples to read and copy from. Installing one is a convenience over
+`cp`, and it becomes yours the moment you edit it. For panes kept elsewhere, see
+[Panes kept in their own repositories](#panes-kept-in-their-own-repositories)
 below.
 
 | Example | What it is |

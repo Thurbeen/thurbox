@@ -230,9 +230,11 @@ reviewer, asks for `run` only for the targets the kernel does not compute) and
 panel, no capabilities — everything from the snapshot). Neither is bundled or
 vendored; both are downstream consumers of the published `thurbox.*` shape.
 
-Two **example** panes live in `examples/panes/` (`tasks`, `top`) and install by bare
-name; `examples/lua/{plugin,composite,events,layout}.lua` are copied by hand. They are
-examples to read and copy from, not a catalogue thurbox maintains for anyone —
+The panes in `examples/panes/` install by bare name; `examples/lua/{plugin,composite,events,layout}.lua`
+are copied by hand. Some are examples to read and copy from, and some are **opt-in
+looks**, which `mod install` turns on and `mod remove` turns off, with no settings
+row. A look places itself (a strip, a float, or a `switch` occupant with a pill), so
+it needs no `layout.lua` edit (`docs/thurbox/mods.md` → Examples you can install).
 `EXAMPLE_MODS` is the list a bare name and a typo suggestion resolve against.
 `check` fails on a pane that **loaded but which no arrangement places** — the only
 failure with no symptom — and prints the `layout.lua` line to add.
