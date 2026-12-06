@@ -2352,3 +2352,41 @@ fn a_fleet_status_draws_its_source_in_every_theme() {
     );
     assert!(hollow.modifier.contains(ratatui::style::Modifier::DIM));
 }
+
+#[test]
+fn an_action_for_a_session_in_a_folded_host_unfolds_the_host_and_selects_it() {
+    let host = host();
+    let snapshot = hosted();
+    let mut registry = registry_for(&host);
+    registry
+        .set_setting(MOD, "folded_hosts", Some(Value::Text("example-ssh".into())))
+        .expect("saved fold");
+    let folded = list_text(&host, &snapshot, &registry);
+    assert!(!folded.contains("remote-alpha"), "{folded}");
+    host.drain_commands();
+
+    host.on_action_with_args(
+        host.index_of(MOD).unwrap(),
+        "sessions.rename",
+        &[("session_id", "remote-a")],
+    )
+    .unwrap();
+    let commands = host.drain_commands();
+    assert!(
+        !commands.iter().any(|command| matches!(
+            command,
+            Command::Message { text, .. } if text.contains("gone")
+        )),
+        "{commands:?}"
+    );
+    assert!(
+        commands.iter().any(|command| matches!(
+            command,
+            Command::Setting { key, value: Some(Value::Text(value)) }
+                if key == "sessions.folded_hosts" && !value.contains("example-ssh")
+        )),
+        "{commands:?}"
+    );
+    let unfolded = list_text(&host, &snapshot, &registry);
+    assert!(unfolded.contains("remote-alpha"), "{unfolded}");
+}
