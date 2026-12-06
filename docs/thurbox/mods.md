@@ -20,6 +20,9 @@ next save; there is no build step and no restart.
 
 ## Start here
 
+A coding agent can do all of this for you. Install the `thurbox-ui` skill once
+(`npx skills add Thurbeen/thurbox --skill thurbox-ui`) and ask it for the pane.
+
 Four commands, and you have a pane on screen. None of them need the interface to
 be running.
 
