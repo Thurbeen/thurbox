@@ -291,6 +291,24 @@ fn the_palette_opens_on_recent_items_and_acts_on_a_session_without_opening_it() 
     );
 
     open(&host);
+    let float = host
+        .render(
+            palette_index(&host),
+            RenderContext {
+                width: 110,
+                height: 30,
+                focused: false,
+                elapsed: 1.0,
+                frame: 1,
+            },
+        )
+        .expect("the palette renders")
+        .float
+        .expect("the open palette floats");
+    assert!(
+        float.dim && float.shadow,
+        "the palette dims the screen and casts a shadow: {float:?}"
+    );
     let recent = frame(&host);
     assert!(recent.contains("RECENT"), "{recent}");
     assert!(recent.contains("auth-refactor"), "{recent}");
@@ -396,6 +414,34 @@ fn a_hash_previews_themes_without_saving_and_only_enter_keeps_one() {
         vec![("tokyo-night".to_string(), false)],
         "enter keeps the theme, and is the one command that saves it"
     );
+}
+
+#[test]
+fn an_at_sign_groups_sessions_by_the_place_they_run_on() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = interface(home.path());
+    run(Action::Install {
+        src: example().display().to_string(),
+        as_file: None,
+        pin: None,
+    })
+    .expect("install runs");
+    let host = LuaHost::new(&ui);
+    let mut snapshot = sessions();
+    snapshot.sessions[2].place = Some("remote/build".to_string());
+    publish(&host, &snapshot);
+
+    open(&host);
+    type_text(&host, "@");
+    let grouped = frame(&host);
+    assert!(grouped.contains("@ local"), "{grouped}");
+    assert!(grouped.contains("@ remote/build"), "{grouped}");
+    assert!(grouped.contains("scope: hosts"), "{grouped}");
+
+    type_text(&host, "remote");
+    let narrowed = frame(&host);
+    assert!(narrowed.contains("docs-sweep"), "{narrowed}");
+    assert!(!narrowed.contains("rate-limit"), "{narrowed}");
 }
 
 #[test]

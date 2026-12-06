@@ -41,6 +41,17 @@ local SUBSEQUENCE_BASE = 500
 local POSITION_WEIGHT = 100
 local THEME_SCOPE = "#"
 local ACTION_SCOPE = ">"
+local HOST_SCOPE = "@"
+local GRADIENT_STEPS = 6
+local GRADIENT_FROM = 0.42
+local GRADIENT_TO = 0.12
+local PILL_TINT = 0.28
+local TRACK_TINT = 0.22
+local GAUGE_SUFFIX_COLS = 5
+local EIGHTHS = { "▏", "▎", "▍", "▌", "▋", "▊", "▉" }
+local MS_PER_MINUTE = 60000
+local MINUTES_PER_HOUR = 60
+local ARROWS = { up = "↑", down = "↓" }
 local THEME_PREFIX = "Theme: "
 local THEME_PREFIX_CHARS = widgets.chars(THEME_PREFIX)
 
@@ -50,6 +61,15 @@ local SUGGESTED = {
   "settings.open",
   "help.open",
   "kernel.reload",
+}
+
+local ACTION_GLYPHS = {
+  ["new_session.open"] = { glyph = "+", role = "text_primary" },
+  ["search.open"] = { glyph = "/", role = "status_done" },
+  ["settings.open"] = { glyph = "◇", role = "text_primary" },
+  ["help.open"] = { glyph = "?", role = "text_primary" },
+  ["kernel.reload"] = { glyph = "≈", role = "text_primary" },
+  ["themes.open"] = { glyph = "◐", role = "accent" },
 }
 
 local SESSION_ACTS = {
@@ -95,6 +115,8 @@ local function scope_of(query)
     return "themes", trimmed(query:sub(2))
   elseif first == ACTION_SCOPE then
     return "actions", trimmed(query:sub(2))
+  elseif first == HOST_SCOPE then
+    return "hosts", trimmed(query:sub(2))
   end
   return "everything", trimmed(query)
 end
@@ -194,14 +216,15 @@ local function sentence(words)
 end
 
 local function action_item(entry, positions, label)
+  local look = ACTION_GLYPHS[entry.action]
   return {
     kind = "action",
     key = entry.action,
     action = entry,
     label = label or sentence(entry.desc ~= "" and entry.desc or entry.action),
     positions = positions,
-    glyph = "›",
-    colour = theme.accent,
+    glyph = look and look.glyph or "›",
+    colour = look and theme.role(look.role) or theme.accent,
     hint = entry.chord or "",
   }
 end
@@ -241,16 +264,16 @@ local function recent_rows(picks)
       recent[#recent + 1] = item
     end
   end
+  local selected = store.selected and session_by_id(store.selected)
+  if selected then
+    keep(session_item(selected, "now"))
+  end
   local blocked = 0
   for _, session in ipairs(thurbox.sessions or {}) do
     if session.status == "blocked" and blocked < NEEDS_YOU_SHOWN then
       blocked = blocked + 1
       keep(session_item(session, "needs you"))
     end
-  end
-  local selected = store.selected and session_by_id(store.selected)
-  if selected then
-    keep(session_item(selected, "now"))
   end
   local by_action = actions_index()
   for _, pick in ipairs(picks or {}) do
@@ -265,7 +288,7 @@ local function recent_rows(picks)
   for _, choice in ipairs(current.choices or {}) do
     if choice.name == current.name then
       local item = theme_item(choice)
-      item.hint = "# themes"
+      item.hint = ui.chord("themes.open") or THEME_SCOPE .. " themes"
       keep(item)
     end
   end
@@ -333,6 +356,36 @@ local function theme_rows(needle)
   return sorted(found)
 end
 
+local function place_of(session)
+  return session.place or session.host or "local"
+end
+
+local function host_rows(needle)
+  local by_place, places = {}, {}
+  for _, session in ipairs(thurbox.sessions or {}) do
+    local place = place_of(session)
+    local score, positions, label = best_of(needle, { session.name or "", place })
+    if score then
+      local item = session_item(session, nil, label == session.name and positions or nil)
+      item.score = score
+      if not by_place[place] then
+        by_place[place] = {}
+        places[#places + 1] = place
+      end
+      local found = by_place[place]
+      found[#found + 1] = item
+    end
+  end
+  table.sort(places, function(a, b)
+    return (a == "local") ~= (b == "local") and a == "local" or a < b
+  end)
+  local rows = {}
+  for _, place in ipairs(places) do
+    append(rows, HOST_SCOPE .. " " .. place, sorted(by_place[place]))
+  end
+  return rows
+end
+
 local function transcript_rows(needle)
   local answer = thurbox.search
   if
@@ -372,6 +425,8 @@ local function build(query, recent)
     append(rows, "THEMES · " .. #themes, themes)
   elseif scope == "actions" then
     append(rows, "ACTIONS", action_rows(needle))
+  elseif scope == "hosts" then
+    rows = host_rows(needle)
   elseif needle == "" then
     rows = recent_rows(recent)
   else
@@ -580,19 +635,62 @@ local function line(spans, style)
   return node
 end
 
+local function graded(spans, width)
+  local from = theme.tint(theme.accent, GRADIENT_FROM)
+  if not from then
+    return line(spans, selection_band())
+  end
+  local function bg_at(col)
+    local step = math.min(GRADIENT_STEPS - 1, math.floor(col * GRADIENT_STEPS / math.max(1, width)))
+    local share = GRADIENT_FROM - (GRADIENT_FROM - GRADIENT_TO) * step / (GRADIENT_STEPS - 1)
+    return theme.tint(theme.accent, share)
+  end
+  local out, col = {}, 0
+  local function push(text, style, bg)
+    local last = out[#out]
+    if last and last.style.bg == bg and last.source == style then
+      last.text = last.text .. text
+    else
+      local painted = {}
+      for key, value in pairs(style or {}) do
+        painted[key] = value
+      end
+      painted.bg = bg
+      out[#out + 1] = { text = text, style = painted, source = style }
+    end
+  end
+  for _, span in ipairs(spans) do
+    for _, code in utf8.codes(span.text) do
+      push(utf8.char(code), span.style, bg_at(col))
+      col = col + 1
+    end
+  end
+  while col < width do
+    push(" ", nil, bg_at(col))
+    col = col + 1
+  end
+  for _, span in ipairs(out) do
+    span.source = nil
+  end
+  return line(out)
+end
+
+local function heading_line(label)
+  return line({ { text = "  " .. label, style = { fg = theme.secondary, bold = true } } })
+end
+
 local function list_rows(rows, picks, cursor, width, height)
   local at = picks[widgets.clamp(cursor, #picks)] or 1
   local first, last = widgets.window(#rows, height, at)
   local children = {}
-  local band = selection_band()
   for index = first, last do
     local row = rows[index]
     if row.kind == "heading" then
-      children[#children + 1] =
-        line({ { text = "  " .. row.label, style = { fg = theme.muted, bold = true } } })
+      children[#children + 1] = heading_line(row.label)
+    elseif index == at then
+      children[#children + 1] = graded(spans_of(row, width, true), width)
     else
-      local selected = index == at
-      children[#children + 1] = line(spans_of(row, width, selected), selected and band or nil)
+      children[#children + 1] = line(spans_of(row, width, false))
     end
   end
   if #rows == 0 then
@@ -615,6 +713,53 @@ end
 local function where_on_disk(session)
   local parts = {}
   for _, part in ipairs({ session.repo, session.branch }) do
+    if part and part ~= "" then
+      parts[#parts + 1] = part
+    end
+  end
+  return table.concat(parts, " · ")
+end
+
+local function agent_metrics(session)
+  local metrics = thurbox.metrics and thurbox.metrics.sessions
+  local entry = metrics and metrics[session.id]
+  return entry and entry.agent or {}
+end
+
+local function gauge(percent, width)
+  local cols = math.max(1, width - GAUGE_SUFFIX_COLS)
+  local share = math.max(0, math.min(100, percent)) / 100
+  local eighths = math.floor(share * cols * 8 + 0.5)
+  local full = math.floor(eighths / 8)
+  local part = EIGHTHS[eighths % 8]
+  local filled = string.rep("█", full) .. (part or "")
+  local rest = cols - full - (part and 1 or 0)
+  return line({
+    { text = filled, style = { fg = theme.info } },
+    {
+      text = string.rep("█", rest),
+      style = { fg = theme.tint(theme.info, TRACK_TINT) or theme.border },
+    },
+    { text = string.format("%4d%%", math.floor(percent + 0.5)), style = { fg = theme.text } },
+  })
+end
+
+local function age(ms)
+  local minutes = math.floor(ms / MS_PER_MINUTE)
+  if minutes < MINUTES_PER_HOUR then
+    return minutes .. "m"
+  end
+  return math.floor(minutes / MINUTES_PER_HOUR) .. "h" .. (minutes % MINUTES_PER_HOUR) .. "m"
+end
+
+local function agent_line(session, reported)
+  local parts = {}
+  local agent = session.agent and session.agent:match("[^/\\]+$")
+  for _, part in ipairs({
+    reported.model or agent,
+    reported.duration_ms and age(reported.duration_ms),
+    reported.cost_usd and string.format("$%.2f", reported.cost_usd),
+  }) do
     if part and part ~= "" then
       parts[#parts + 1] = part
     end
@@ -649,17 +794,28 @@ local function session_preview(session, width)
       { text = " −" .. tostring(git.removed or 0), style = { fg = theme.bad } },
     })
   end
-  rows[#rows + 1] = pair("Agent", session.agent)
-  rows[#rows + 1] = pair("Where", session.place or session.host or "local")
+  rows[#rows + 1] = pair("Where", place_of(session))
+  local reported = agent_metrics(session)
+  if reported.context_used_percent then
+    rows[#rows + 1] = line({})
+    rows[#rows + 1] = line({ { text = "Context", style = { fg = theme.muted } } })
+    rows[#rows + 1] = gauge(reported.context_used_percent, width)
+  end
   if session.activity or session.notification then
     rows[#rows + 1] = line({})
     rows[#rows + 1] = line({ { text = "Now", style = { fg = theme.muted } } })
     rows[#rows + 1] = line({
       {
         text = widgets.truncate(session.notification or session.activity, width),
-        style = { fg = theme.secondary },
+        style = { fg = theme.text },
       },
     })
+  end
+  local about = agent_line(session, reported)
+  if about ~= "" then
+    rows[#rows + 1] = line({})
+    rows[#rows + 1] =
+      line({ { text = widgets.truncate(about, width), style = { fg = theme.secondary } } })
   end
   return rows
 end
@@ -667,7 +823,8 @@ end
 local function theme_preview(choice)
   local swatch = {}
   for _, role in ipairs(SWATCHES) do
-    swatch[#swatch + 1] = { text = "██ ", style = { fg = theme.role(role) } }
+    swatch[#swatch + 1] = { text = "██", style = { fg = theme.role(role) } }
+    swatch[#swatch + 1] = { text = " " }
   end
   local rows = {
     line({ { text = "Live preview", style = { fg = theme.muted } } }),
@@ -726,17 +883,14 @@ local function acts_panel(session, cursor, width)
     }),
     line({}),
   }
-  local band = selection_band()
   for index, act in ipairs(acts) do
     local chord = ui.chord(act.action) or ""
-    rows[#rows + 1] = line(
-      spans_of(
-        { label = act.label, glyph = act.glyph, colour = theme.role(act.role), hint = chord },
-        width,
-        index == at
-      ),
-      index == at and band or nil
+    local spans = spans_of(
+      { label = act.label, glyph = act.glyph, colour = theme.role(act.role), hint = chord },
+      width,
+      index == at
     )
+    rows[#rows + 1] = index == at and graded(spans, width) or line(spans)
   end
   return rows
 end
@@ -759,11 +913,13 @@ end
 
 local function chips()
   local spans = {}
-  for _, chip in ipairs({ ACTION_SCOPE .. " actions", THEME_SCOPE .. " themes" }) do
-    spans[#spans + 1] = {
-      text = " " .. chip .. " ",
-      style = { fg = theme.secondary, bg = theme.role("selection_bg") },
-    }
+  local fill = theme.tint(theme.secondary, PILL_TINT) or theme.role("selection_bg")
+  for _, chip in ipairs({
+    ACTION_SCOPE .. " actions",
+    HOST_SCOPE .. " hosts",
+    THEME_SCOPE .. " themes",
+  }) do
+    spans[#spans + 1] = { text = " " .. chip .. " ", style = { fg = theme.secondary, bg = fill } }
     spans[#spans + 1] = { text = " " }
   end
   return spans
@@ -771,17 +927,21 @@ end
 
 local function footer(scope, acting)
   local spans = {}
+  local up, down = ui.chord(PREVIOUS), ui.chord(NEXT)
+  local move_keys = ARROWS[up] and ARROWS[down] and ARROWS[up] .. ARROWS[down] or down
   local hints = {
-    { NEXT, "move" },
-    { RUN, "run" },
-    { ACTS, acting and "back" or "actions" },
-    { CLOSE, acting and "back" or "close" },
+    { move_keys, "move" },
+    { ui.chord(RUN), "run" },
+    { ui.chord(ACTS), acting and "back" or "actions" },
+    { ui.chord(CLOSE), acting and "back" or "close" },
   }
+  local fill = theme.tint(theme.accent, PILL_TINT) or theme.role("selection_bg")
+  spans[#spans + 1] = { text = " " }
   for _, hint in ipairs(hints) do
-    local chord = ui.chord(hint[1])
-    if chord then
-      spans[#spans + 1] = { text = " " .. chord .. " ", style = { fg = theme.hint, bold = true } }
-      spans[#spans + 1] = { text = hint[2] .. "  ", style = { fg = theme.muted } }
+    if hint[1] then
+      spans[#spans + 1] =
+        { text = " " .. hint[1] .. " ", style = { fg = theme.accent, bg = fill, bold = true } }
+      spans[#spans + 1] = { text = " " .. hint[2] .. "   ", style = { fg = theme.secondary } }
     end
   end
   return spans, "scope: " .. scope .. " "
@@ -859,13 +1019,13 @@ local function view(ctx, open)
   local _, scope = rows_for(open)
   local rule = line({ { text = string.rep("─", inner), style = { fg = theme.border } } })
   return {
-    float = { cols = cols, rows = rows },
+    float = { cols = cols, rows = rows, dim = true, shadow = true },
     type = "box",
     frame = {
       title = { { text = " Command palette ", style = { fg = theme.accent, bold = true } } },
       borders = "all",
       border_type = "rounded",
-      border_style = { fg = theme.role("modal_border") },
+      border_style = { fg = theme.accent },
       style = { bg = theme.role("modal_bg") },
     },
     children = {

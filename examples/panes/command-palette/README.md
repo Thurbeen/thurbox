@@ -6,16 +6,16 @@ on `alt+k`, so it changes nothing on screen until you press the key.
 
 ```text
 ╭ Command palette ─────────────────────────────────────────────────────╮
-│ ❯ auth                                         > actions   # themes  │
+│ ❯ auth                                 > actions  @ hosts  # themes  │
 │──────────────────────────────────────────────────────────────────────│
 │  SESSIONS                            │ ◆ auth-refactor               │
 │▌ ◆ auth-refactor          needs you  │ api · feat/auth-refactor      │
 │  ACTIONS                             │                               │
 │  › Open the session         enter    │ State   blocked               │
-│  TRANSCRIPTS                         │ Agent   claude                │
-│  ≡ rate-limit: “…reuse the auth…”    │ Where   local                 │
+│  TRANSCRIPTS                         │ Where   local                 │
+│  ≡ rate-limit: “…reuse the auth…”    │ claude · 12m · $1.12          │
 │──────────────────────────────────────────────────────────────────────│
-│ down move  enter run  tab actions  esc close       scope: everything │
+│ ↑↓ move  enter run  tab actions  esc close         scope: everything │
 ╰──────────────────────────────────────────────────────────────────────╯
 ```
 
@@ -41,9 +41,14 @@ The pane places itself: it is a float, so `layout.lua` needs no edit.
   shows each theme live without saving it; `enter` keeps and saves it,
   and `esc` puts the old one back.
 - **`>` first**: actions only.
+- **`@` first**: the sessions, grouped by the place they run on; the
+  query matches a session's name or its place.
 - **The right column** previews the item under the cursor: a session's
-  state, branch, diff and what its agent last said; an action's key and
+  state, branch, diff, context gauge, what its agent last said, and its
+  model, run time and cost when the agent reports them; an action's key and
   owner; a theme's colours; a transcript line.
+- **The screen behind** the palette is dimmed, and the palette casts a
+  one-cell shadow.
 
 ## Keys
 
