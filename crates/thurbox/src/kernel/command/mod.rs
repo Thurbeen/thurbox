@@ -103,6 +103,7 @@ pub enum Command {
     },
     Theme {
         name: String,
+        preview: bool,
     },
     Configure {
         settings: Box<crate::session::settings::Settings>,
@@ -359,7 +360,10 @@ impl Command {
                 None => Err("command \"open\" needs a url in text".to_string()),
             },
             "theme" => match args.text {
-                Some(name) if !name.is_empty() => Ok(Command::Theme { name }),
+                Some(name) if !name.is_empty() => Ok(Command::Theme {
+                    name,
+                    preview: args.preview,
+                }),
                 _ => Err("command \"theme\" needs a name".to_string()),
             },
             "order" => {
@@ -594,6 +598,7 @@ pub struct Args {
     pub fresh: bool,
     pub flag: Option<bool>,
     pub toggle: bool,
+    pub preview: bool,
     pub number: Option<f64>,
     pub reset: bool,
     pub repo: Option<String>,
@@ -967,6 +972,19 @@ mod tests {
                 },
                 Ok(Command::Theme {
                     name: "nord".into(),
+                    preview: false,
+                }),
+            ),
+            (
+                "theme",
+                Args {
+                    text: text("nord"),
+                    preview: true,
+                    ..Args::default()
+                },
+                Ok(Command::Theme {
+                    name: "nord".into(),
+                    preview: true,
                 }),
             ),
             (

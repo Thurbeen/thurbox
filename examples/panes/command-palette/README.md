@@ -37,8 +37,9 @@ The pane places itself: it is a float, so `layout.lua` needs no edit.
 - **A query**: `SESSIONS` (name, repository or branch), `ACTIONS` (every
   key and palette command the interface declares) and, from three
   characters, `TRANSCRIPTS` (lines from the content search).
-- **`#` first**: the themes. Moving the cursor applies each theme live;
-  `enter` keeps it and `esc` puts the old one back.
+- **`#` first**: the themes, the current one first. Moving the cursor
+  shows each theme live without saving it; `enter` keeps and saves it,
+  and `esc` puts the old one back.
 - **`>` first**: actions only.
 - **The right column** previews the item under the cursor: a session's
   state, branch, diff and what its agent last said; an action's key and
@@ -68,11 +69,17 @@ own action palette.
 ## Capabilities
 
 None. The palette reads the snapshot (`thurbox.sessions`,
-`thurbox.registry`, `thurbox.theme`, `thurbox.search`) and writes only
-through commands every mod has: `action` (it runs the action you picked,
-through its own mod), `theme` and the content search request
-(`store.want_content`). It runs no program, reads no file, and cannot type
-into a session.
+`thurbox.registry`, `thurbox.theme`, `thurbox.search`). It writes only
+through what every mod has:
+
+- `command("action")` runs the action you picked, through its own mod;
+- `command("theme")` previews a theme (`preview = true`) or keeps it;
+- `store.want_content` asks the content search for transcript lines, and
+  goes back to its earlier value when the palette closes;
+- `store["terminal.reveal"]` scrolls a session to the transcript line you
+  opened.
+
+It runs no program, reads no file, and cannot type into a session.
 
 A session action you pick from `tab` runs the session list's own action, so
 `Delete` asks the same confirmation the list does.

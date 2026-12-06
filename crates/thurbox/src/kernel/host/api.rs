@@ -679,6 +679,7 @@ fn command_for(
             force: get_bool("force").unwrap_or(false),
             fresh: get_bool("fresh").unwrap_or(false),
             toggle: get_bool("toggle").unwrap_or(false),
+            preview: get_bool("preview").unwrap_or(false),
             flag: get_bool("flag"),
             number: opts
                 .as_ref()

@@ -3,6 +3,7 @@ local theme = require("lib.theme")
 local ui = require("lib.ui")
 local widgets = require("lib.widgets")
 local textinput = require("lib.textinput")
+local session_model = require("lib.session_model")
 
 local NAME = "command-palette"
 local OPEN = "command-palette.open"
@@ -13,6 +14,8 @@ local ACTS = "command-palette.acts"
 local CLOSE = "command-palette.close"
 
 local WANT_CONTENT = "want_content"
+local WANT_SESSIONS = "want_content.sessions"
+local REVEAL = "terminal.reveal"
 local TRANSCRIPT_MIN_CHARS = 3
 local TRANSCRIPT_ROWS = 4
 local RECENT_KEPT = 6
@@ -29,6 +32,9 @@ local BORDER = 2
 local CHROME_ROWS = 4
 local RULE_COLS = 3
 local GUTTER_COLS = 4
+local HINT_GAP_COLS = 2
+local GLYPH_COLS = 2
+local RIGHT_MARGIN_COLS = 1
 local LABEL_COLS = 8
 local SUBSTRING_BONUS = 1000
 local SUBSEQUENCE_BASE = 500
@@ -79,14 +85,22 @@ local SWATCHES = {
 }
 local SWATCH_STATES = { "working", "blocked", "done", "idle" }
 
+local function trimmed(text)
+  return text:match("^%s*(.-)%s*$")
+end
+
 local function scope_of(query)
   local first = query:sub(1, 1)
   if first == THEME_SCOPE then
-    return "themes", query:sub(2):match("^%s*(.-)%s*$")
+    return "themes", trimmed(query:sub(2))
   elseif first == ACTION_SCOPE then
-    return "actions", query:sub(2):match("^%s*(.-)%s*$")
+    return "actions", trimmed(query:sub(2))
   end
-  return "everything", query:match("^%s*(.-)%s*$")
+  return "everything", trimmed(query)
+end
+
+local function selection_band()
+  return { bg = theme.role("selection_bg") }
 end
 
 local function rank(needle, label)
@@ -298,6 +312,7 @@ end
 
 local function theme_rows(needle)
   local found = {}
+  local current = thurbox.theme and thurbox.theme.name
   for _, choice in ipairs((thurbox.theme and thurbox.theme.choices) or {}) do
     local label = THEME_PREFIX .. choice.display_name
     local score = best_of(needle, { choice.display_name, choice.name })
@@ -311,7 +326,7 @@ local function theme_rows(needle)
         end
         item.positions = shifted
       end
-      item.score = score
+      item.score = score + (choice.name == current and 1 or 0)
       found[#found + 1] = item
     end
   end
@@ -320,7 +335,12 @@ end
 
 local function transcript_rows(needle)
   local answer = thurbox.search
-  if not answer or answer.query ~= needle or widgets.chars(needle) < TRANSCRIPT_MIN_CHARS then
+  if
+    not answer
+    or answer.query ~= needle
+    or answer.within
+    or widgets.chars(needle) < TRANSCRIPT_MIN_CHARS
+  then
     return {}
   end
   local found = {}
@@ -403,7 +423,7 @@ end
 
 local function acts_for(session)
   local acts = {}
-  local stopped = session.state_why ~= nil and session.state_why:match("^paused") ~= nil
+  local stopped = session_model.revival(session) ~= nil
   for _, act in ipairs(SESSION_ACTS) do
     local fits = (not act.stopped or stopped) and (not act.live or not stopped)
     if fits and (ui.chord(act.action) or ui.describe(act.action)) then
@@ -417,7 +437,7 @@ local function preview_theme(open)
   local item = current(open)
   if item and item.kind == "theme" and open.previewed ~= item.key then
     open.previewed = item.key
-    command("theme", { text = item.key })
+    command("theme", { text = item.key, preview = true })
   end
 end
 
@@ -427,8 +447,10 @@ local function ask_transcripts(open)
     or nil
   if wanted then
     store[WANT_CONTENT] = wanted
+    store[WANT_SESSIONS] = nil
   elseif open.asked then
     store[WANT_CONTENT] = open.want_before
+    store[WANT_SESSIONS] = open.within_before
   end
   open.asked = wanted ~= nil or nil
 end
@@ -448,11 +470,12 @@ local function remember(open, kind, key)
 end
 
 local function close(open, keep_theme)
-  if open.previewed and not keep_theme and open.theme_before then
-    command("theme", { text = open.theme_before })
+  if open.previewed ~= open.theme_before and not keep_theme then
+    command("theme", { text = open.theme_before, preview = true })
   end
   if open.asked then
     store[WANT_CONTENT] = open.want_before
+    store[WANT_SESSIONS] = open.within_before
   end
   for key in pairs(open) do
     if key ~= "recent" and key ~= "recent_serial" then
@@ -467,7 +490,9 @@ local function opened(before)
   open.field = textinput.new("")
   open.cursor = 1
   open.theme_before = thurbox.theme and thurbox.theme.name
+  open.previewed = open.theme_before
   open.want_before = store[WANT_CONTENT]
+  open.within_before = store[WANT_SESSIONS]
   return open
 end
 
@@ -487,21 +512,19 @@ local function run_item(open, item)
     remember(open, "session", item.hit.session)
     close(open)
     local surface = item.hit.session .. (item.hit.shell and "#shell" or "")
-    store["terminal.reveal"] = surface
+    store[REVEAL] = surface
       .. " "
       .. math.floor(item.hit.scroll or 0)
       .. " "
       .. math.floor(item.hit.row or 0)
     command("action", { text = "sessions.open", session = item.hit.session })
-    command("action", { text = "terminal.reveal" })
+    command("action", { text = REVEAL })
   elseif item.kind == "theme" then
     if open.field.value:sub(1, 1) ~= THEME_SCOPE then
       set_query(open, THEME_SCOPE)
       return
     end
-    if open.previewed ~= item.key then
-      command("theme", { text = item.key })
-    end
+    command("theme", { text = item.key })
     close(open, true)
   elseif item.kind == "action" then
     remember(open, "action", item.key)
@@ -531,7 +554,8 @@ local function spans_of(item, width, selected)
   local hit = { fg = theme.accent_bright or theme.accent, bold = true }
   local hint = item.hint or ""
   local hint_cols = widgets.len(hint)
-  local label_cols = math.max(1, width - GUTTER_COLS - 1 - (hint_cols > 0 and hint_cols + 2 or 0))
+  local hint_room = hint_cols > 0 and hint_cols + HINT_GAP_COLS or 0
+  local label_cols = math.max(1, width - GUTTER_COLS - RIGHT_MARGIN_COLS - hint_room)
   local label = widgets.truncate(item.label, label_cols)
   local spans = {
     { text = selected and "▌" or " ", style = { fg = theme.accent } },
@@ -543,7 +567,8 @@ local function spans_of(item, width, selected)
   end
   local used = GUTTER_COLS + widgets.len(label)
   if hint_cols > 0 then
-    spans[#spans + 1] = { text = string.rep(" ", math.max(1, width - used - hint_cols - 1)) }
+    spans[#spans + 1] =
+      { text = string.rep(" ", math.max(1, width - used - hint_cols - RIGHT_MARGIN_COLS)) }
     spans[#spans + 1] = { text = hint, style = { fg = theme.muted } }
   end
   return spans
@@ -559,7 +584,7 @@ local function list_rows(rows, picks, cursor, width, height)
   local at = picks[widgets.clamp(cursor, #picks)] or 1
   local first, last = widgets.window(#rows, height, at)
   local children = {}
-  local band = { bg = theme.role("selection_bg") }
+  local band = selection_band()
   for index = first, last do
     local row = rows[index]
     if row.kind == "heading" then
@@ -604,7 +629,7 @@ local function session_preview(session, width)
     line({
       { text = status.glyph .. " ", style = { fg = status.color } },
       {
-        text = widgets.truncate(session.name or "", width - 2),
+        text = widgets.truncate(session.name or "", width - GLYPH_COLS),
         style = { fg = status.color, bold = true },
       },
     }),
@@ -667,7 +692,7 @@ local function action_preview(entry, width)
     line({}),
     pair("Key", entry.chord or "none — run it from here", theme.hint),
     pair("From", entry.owner),
-    pair("Action", widgets.truncate(entry.action, width - LABEL_COLS)),
+    pair("Action", entry.action),
   }
 end
 
@@ -701,7 +726,7 @@ local function acts_panel(session, cursor, width)
     }),
     line({}),
   }
-  local band = { bg = theme.role("selection_bg") }
+  local band = selection_band()
   for index, act in ipairs(acts) do
     local chord = ui.chord(act.action) or ""
     rows[#rows + 1] = line(
@@ -934,11 +959,13 @@ return {
         end
       end
     elseif action == ACTS then
-      local item = current(open)
       if open.acting then
         open.acting = nil
-      elseif item and item.kind == "session" then
-        open.acting, open.act_cursor = item.key, 1
+      else
+        local item = current(open)
+        if item and item.kind == "session" then
+          open.acting, open.act_cursor = item.key, 1
+        end
       end
     elseif action == CLOSE then
       if open.acting then

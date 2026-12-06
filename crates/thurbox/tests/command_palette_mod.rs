@@ -63,12 +63,26 @@ fn row(name: &str, repo: &str, status: &str) -> SessionRow {
     }
 }
 
+fn paused(name: &str, repo: &str) -> SessionRow {
+    SessionRow {
+        status: SessionState::Stopped,
+        stopped: true,
+        state_why: Some("stopped · outside Fleet".to_string()),
+        ..row(name, repo, "idle")
+    }
+}
+
+fn session_id(name: &str) -> String {
+    row(name, "any", "idle").id
+}
+
 fn sessions() -> Snapshot {
     Snapshot {
         sessions: vec![
             row("rate-limit", "api", "working"),
             row("auth-refactor", "api", "blocked"),
             row("docs-sweep", "website", "idle"),
+            paused("old-spike", "website"),
         ],
         taken_at_ms: 1_700_000_000_000,
         ..Snapshot::default()
@@ -202,14 +216,18 @@ fn frame(host: &LuaHost) -> String {
         .join("\n")
 }
 
-fn themes_asked(host: &LuaHost) -> Vec<String> {
+fn themes_asked(host: &LuaHost) -> Vec<(String, bool)> {
     host.drain_commands()
         .into_iter()
         .filter_map(|command| match command {
-            Command::Theme { name } => Some(name),
+            Command::Theme { name, preview } => Some((name, preview)),
             _ => None,
         })
         .collect()
+}
+
+fn previewed(name: &str) -> (String, bool) {
+    (name.to_string(), true)
 }
 
 #[test]
@@ -285,6 +303,11 @@ fn the_palette_opens_on_recent_items_and_acts_on_a_session_without_opening_it() 
     assert!(found.contains("auth-refactor"), "{found}");
     assert!(!found.contains("docs-sweep"), "{found}");
     assert!(found.contains("feat/auth-refactor"), "the preview: {found}");
+    assert_eq!(
+        host.shared_string("want_content").as_deref(),
+        Some("auth"),
+        "a query of three characters asks the content search"
+    );
 
     press_while_open(&host, "tab");
     let acts = frame(&host);
@@ -292,6 +315,38 @@ fn the_palette_opens_on_recent_items_and_acts_on_a_session_without_opening_it() 
     for label in ["Rename", "Pause", "Delete"] {
         assert!(acts.contains(label), "{label} missing: {acts}");
     }
+    assert!(
+        !acts.contains("Start"),
+        "a running session offers Start: {acts}"
+    );
+
+    host.drain_commands();
+    press_while_open(&host, "down");
+    press_while_open(&host, "enter");
+    let issued = host.drain_commands();
+    assert!(
+        issued.iter().any(|command| matches!(
+            command,
+            Command::ActionTarget { action, argument, value, .. }
+                if action == "sessions.rename"
+                    && argument == "session_id"
+                    && *value == session_id("auth-refactor")
+        )),
+        "rename is not addressed to auth-refactor: {issued:?}"
+    );
+    assert_eq!(
+        host.shared_string("want_content"),
+        None,
+        "closing puts the content search request back"
+    );
+    assert!(!frame(&host).contains("RECENT"), "running an act closes");
+
+    open(&host);
+    type_text(&host, "old-spike");
+    press_while_open(&host, "tab");
+    let stopped = frame(&host);
+    assert!(stopped.contains("Start"), "{stopped}");
+    assert!(!stopped.contains("Pause"), "{stopped}");
 
     press_while_open(&host, "esc");
     press_while_open(&host, "esc");
@@ -299,7 +354,7 @@ fn the_palette_opens_on_recent_items_and_acts_on_a_session_without_opening_it() 
 }
 
 #[test]
-fn a_hash_lists_themes_previews_each_live_and_esc_puts_the_old_one_back() {
+fn a_hash_previews_themes_without_saving_and_only_enter_keeps_one() {
     let home = tempfile::tempdir().expect("tempdir");
     let ui = interface(home.path());
     run(Action::Install {
@@ -313,23 +368,34 @@ fn a_hash_lists_themes_previews_each_live_and_esc_puts_the_old_one_back() {
     host.drain_commands();
 
     open(&host);
-    type_text(&host, "#tokyo");
+    type_text(&host, "#");
+    assert_eq!(
+        themes_asked(&host),
+        vec![],
+        "a bare # opens on the current theme and changes nothing"
+    );
+
+    type_text(&host, "tokyo");
     let listed = frame(&host);
     assert!(listed.contains("Tokyo Night"), "{listed}");
     assert!(listed.contains("scope: themes"), "{listed}");
-    assert_eq!(
-        themes_asked(&host).last().map(String::as_str),
-        Some("tokyo-night")
-    );
+    assert_eq!(themes_asked(&host).last(), Some(&previewed("tokyo-night")));
 
     press_while_open(&host, "down");
-    assert_eq!(
-        themes_asked(&host).last().map(String::as_str),
-        Some("tokyo-night-day")
-    );
+    assert_eq!(themes_asked(&host), vec![previewed("tokyo-night-day")]);
 
     press_while_open(&host, "esc");
-    assert_eq!(themes_asked(&host), vec!["default".to_string()]);
+    assert_eq!(themes_asked(&host), vec![previewed("default")]);
+
+    open(&host);
+    type_text(&host, "#tokyo");
+    host.drain_commands();
+    press_while_open(&host, "enter");
+    assert_eq!(
+        themes_asked(&host),
+        vec![("tokyo-night".to_string(), false)],
+        "enter keeps the theme, and is the one command that saves it"
+    );
 }
 
 #[test]

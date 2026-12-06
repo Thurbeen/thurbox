@@ -1288,7 +1288,9 @@ attaches, its row reads `starting = true`; a start Fleet refused, or one that
 did not attach in 90 s, leaves its reason in `start_error`. A `create` names
 the repository and may name further ones (`extras`), whether each gets a worktree (`worktree`), its
 `branch` and the `base` a new branch starts from; the runtime makes each
-worktree. A refusal is
+worktree. `theme` saves the theme it applies as the one thurbox starts with;
+add `preview = true` to show a theme without saving it, the way a picker
+previews the row under its cursor. A refusal is
 `command.failed`, whose `subject` names what was asked, so a pane can show it
 where it was made.
 

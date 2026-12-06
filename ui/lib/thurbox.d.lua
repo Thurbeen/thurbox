@@ -814,6 +814,7 @@ function require(name) end
 
 ---@class (exact) thurbox.cmd.Theme
 ---@field text string The theme's name.
+---@field preview? boolean Show the theme without saving it as the chosen one. A later `theme` without `preview` saves.
 
 ---@class (exact) thurbox.cmd.Order
 ---@field list string[] Every session id, in the order wanted.
