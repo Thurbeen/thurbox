@@ -1370,6 +1370,17 @@ It opens with its top-left corner on that cell. Where that would run off the
 screen it opens the other way — to the left of the point, or above it — and is
 then held on screen, so a menu opened in the bottom-right corner is whole.
 
+A float can set the screen behind it back, the way the kernel's own modals do:
+
+```lua
+{ float = { cols = 100, rows = 24, dim = true, shadow = true }, ... }
+```
+
+`dim` tints the background of every cell under the float with the theme's
+`modal_dim_bg` and keeps the text. `shadow` adds a darker column to the right of
+the float and a darker row below it. `shadow` needs `dim`. A theme whose
+`modal_dim_bg` is `reset` dims nothing.
+
 A float also owns the pointer: a press that misses it is swallowed rather than
 reaching the pane it covers. Declare `on_outside(hit)` to be told about that
 press — either button, `hit.id` nil, `hit.screen_x`/`screen_y` set — which is how

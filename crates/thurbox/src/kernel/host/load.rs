@@ -418,6 +418,14 @@ pub(super) fn read_float(value: &Value) -> Result<Option<Float>, String> {
                         ))
                     }
                 },
+                dim: spec
+                    .get::<Option<bool>>("dim")
+                    .map_err(|e| format!("float.dim: {e}"))?
+                    .unwrap_or(default.dim),
+                shadow: spec
+                    .get::<Option<bool>>("shadow")
+                    .map_err(|e| format!("float.shadow: {e}"))?
+                    .unwrap_or(default.shadow),
             }))
         }
         Ok(_) => Ok(None),

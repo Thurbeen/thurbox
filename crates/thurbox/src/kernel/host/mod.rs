@@ -239,6 +239,8 @@ pub struct Float {
     pub cols: Option<u16>,
     pub rows: Option<u16>,
     pub at: Option<(u16, u16)>,
+    pub dim: bool,
+    pub shadow: bool,
 }
 
 impl Default for Float {
@@ -249,6 +251,8 @@ impl Default for Float {
             cols: None,
             rows: None,
             at: None,
+            dim: false,
+            shadow: false,
         }
     }
 }

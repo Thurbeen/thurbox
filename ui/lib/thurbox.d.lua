@@ -106,6 +106,8 @@
 ---@field height? number
 ---@field cols? integer
 ---@field rows? integer
+---@field dim? boolean Tint the screen behind the float with the theme's `modal_dim_bg`.
+---@field shadow? boolean With `dim`, darken one column right of the float and one row below it.
 
 ---@class (exact) thurbox.Ctx
 ---@field width integer
