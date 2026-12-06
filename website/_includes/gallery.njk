@@ -15,12 +15,11 @@
       <div class="plugin-card-head">
         <img class="plugin-avatar" src="https://github.com/{{ item.owner | urlencode }}.png?size=64" alt="" width="32" height="32" loading="lazy" decoding="async" />
         <div class="plugin-title">
-          <h2><a href="{{ item.repo | escape }}">{{ item.name | escape }}</a></h2>
-          <p class="plugin-owner">by <a href="https://github.com/{{ item.owner | urlencode }}">{{ item.owner | escape }}</a></p>
+          <h2 title="{{ item.name | escape }}"><a href="{{ item.repo | escape }}">{{ item.name | escape }}</a></h2>
+          <p class="plugin-owner">by <a href="https://github.com/{{ item.owner | urlencode }}">{{ item.owner | escape }}</a> <span class="plugin-badge plugin-badge--{{ badge }}">{{ badge | capitalize }}</span></p>
         </div>
-        <span class="plugin-badge plugin-badge--{{ badge }}">{{ badge | capitalize }}</span>
       </div>
-      <p class="plugin-desc">{{ item.description | escape }}</p>
+      <p class="plugin-desc" title="{{ item.description | escape }}">{{ item.description | escape }}</p>
       {% if item.media %}
       <a class="plugin-preview" href="{{ item.repo | escape }}#readme"><img src="{{ item.media.url | escape }}" alt="{{ item.media.alt | escape }}" loading="lazy" decoding="async" /></a>
       {% else %}
@@ -40,8 +39,9 @@
         {% for topic in item.topics %}<li><a href="https://github.com/topics/{{ topic | urlencode }}">{{ topic | escape }}</a></li>{% endfor %}
       </ul>
       {% endif %}
-      <details class="plugin-install"><summary>Install command</summary><pre data-wrap data-title="Install"><code class="language-bash">{{ item.install | escape }}</code></pre></details>
-      {% if item.notes %}<p class="plugin-notes">{{ item.notes | escape }}</p>{% endif %}
-      <a href="{{ item.repo | escape }}#readme">Repository &amp; setup →</a>
+      <footer class="plugin-card-foot">
+        <details class="plugin-install"><summary>{{ "Install and setup notes" if item.notes else "Install command" }}</summary><pre data-wrap data-title="Install"><code class="language-bash">{{ item.install | escape }}</code></pre>{% if item.notes %}<p class="plugin-notes">{{ item.notes | escape }}</p>{% endif %}</details>
+        <a href="{{ item.repo | escape }}#readme">Repository &amp; setup →</a>
+      </footer>
     </article>
 {% endmacro %}

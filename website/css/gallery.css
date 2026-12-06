@@ -70,12 +70,13 @@
 
 .plugin-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 24rem), 1fr));
   gap: var(--space-xl);
-  align-items: start;
 }
 
 .plugin-card {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
   padding: var(--space-lg);
   background: var(--bg-card);
@@ -104,9 +105,16 @@
   min-width: 0;
 }
 
+.plugin-title h2,
+.plugin-owner {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 .plugin-card h2 {
   font-family: var(--font-mono);
-  font-size: 1.35rem;
+  font-size: 1.2rem;
   text-transform: none;
   letter-spacing: normal;
   text-shadow: none;
@@ -121,12 +129,18 @@
 }
 
 .plugin-desc {
+  display: -webkit-box;
+  min-height: 3lh;
   margin: var(--space-md) 0 0;
+  overflow: hidden;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  -webkit-box-orient: vertical;
 }
 
 .plugin-badge {
-  flex: none;
-  padding: var(--space-xs) var(--space-sm);
+  margin-left: var(--space-xs);
+  padding: 0 var(--space-xs);
   border: 1px solid var(--border);
   font-family: var(--font-mono);
   font-size: 0.8rem;
@@ -157,7 +171,7 @@
 }
 
 .plugin-notes {
-  margin-bottom: var(--space-md);
+  margin: var(--space-md) 0 0;
   font-size: 0.9rem;
 }
 
@@ -202,6 +216,7 @@
 
 .plugin-preview {
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: center;
   aspect-ratio: 16 / 9;
@@ -232,8 +247,12 @@
   color: var(--accent);
 }
 
-.plugin-install {
-  margin: var(--space-lg) 0;
+.plugin-card-foot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  margin-top: auto;
+  padding-top: var(--space-md);
 }
 
 .plugin-submit ol {
@@ -249,7 +268,6 @@
 }
 
 @media (max-width: 768px) {
-  .plugin-grid,
   .plugin-filters {
     grid-template-columns: minmax(0, 1fr);
   }

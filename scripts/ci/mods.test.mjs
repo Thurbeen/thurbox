@@ -135,7 +135,8 @@ test('site renders every discovered mod, its GitHub data, controls and escaped t
       const install = card.querySelector('details.plugin-install');
       assert.ok(install, 'install command has a keyboard-accessible native reveal');
       assert.equal(install.hasAttribute('open'), false);
-      assert.equal(install.querySelector('summary').textContent, 'Install command');
+      const notes = install.querySelector('.plugin-notes');
+      assert.equal(install.querySelector('summary').textContent, notes ? 'Install and setup notes' : 'Install command');
       assert.equal(card.querySelector('.plugin-avatar').getAttribute('alt'), '');
     }
 
