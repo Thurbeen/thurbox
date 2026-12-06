@@ -745,6 +745,10 @@ local function graded(spans, width)
   return line(out)
 end
 
+local function row_id(row)
+  return ROW_ID .. row.kind .. ":" .. tostring(row.key)
+end
+
 local function pickable(id, spans, width, selected)
   local node
   if selected then
@@ -770,7 +774,7 @@ local function list_rows(rows, picks, cursor, width, height)
       children[#children + 1] = heading_line(row.label)
     else
       children[#children + 1] =
-        pickable(ROW_ID .. index, spans_of(row, width, index == at), width, index == at)
+        pickable(row_id(row), spans_of(row, width, index == at), width, index == at)
     end
   end
   if #rows == 0 then
@@ -970,7 +974,7 @@ local function acts_panel(session, cursor, width)
       width,
       index == at
     )
-    rows[#rows + 1] = pickable(ACT_ID .. index, spans, width, index == at)
+    rows[#rows + 1] = pickable(ACT_ID .. act.action, spans, width, index == at)
   end
   return rows
 end
@@ -1255,20 +1259,26 @@ return {
       return false
     end
     local scope = hit.id:match("^" .. CHIP_ID .. "(.)$")
-    local row = tonumber(hit.id:match("^" .. ROW_ID .. "(%d+)$"))
-    local act = tonumber(hit.id:match("^" .. ACT_ID .. "(%d+)$"))
+    local row = hit.id:sub(1, #ROW_ID) == ROW_ID and hit.id or nil
+    local act = hit.id:sub(1, #ACT_ID) == ACT_ID and hit.id:sub(#ACT_ID + 1) or nil
     if scope then
       open.acting = nil
       set_query(open, scope)
     elseif act and open.acting then
-      open.act_cursor = act
-      if hit.clicks == 2 then
-        run_act(open)
+      local session = session_by_id(open.acting)
+      for index, candidate in ipairs(session and acts_for(session) or {}) do
+        if candidate.action == act then
+          open.act_cursor = index
+          if hit.clicks == 2 then
+            run_act(open)
+          end
+          break
+        end
       end
     elseif row and not open.acting then
-      local _, _, picks = current(open)
+      local _, rows, picks = current(open)
       for pick, index in ipairs(picks) do
-        if index == row then
+        if row_id(rows[index]) == row then
           open.cursor = pick
           preview_theme(open)
           if hit.clicks == 2 then

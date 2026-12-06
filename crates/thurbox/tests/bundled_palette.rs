@@ -758,6 +758,28 @@ fn a_click_selects_a_row_and_a_double_click_runs_it() {
 }
 
 #[test]
+fn a_click_selects_the_row_it_was_drawn_for_after_the_list_changes() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = interface(home.path());
+    let host = LuaHost::new(&ui);
+    publish(&host, &sessions());
+    open(&host);
+    type_text(&host, "s");
+    let drawn = target_showing(&host, "docs-sweep");
+
+    let mut grown = sessions();
+    grown.sessions.insert(0, row("s", "api", "idle"));
+    grown.sessions.insert(0, row("ss", "api", "idle"));
+    publish(&host, &grown);
+    click(&host, &drawn, 1);
+    assert!(
+        selected_row(&frame(&host)).contains("docs-sweep"),
+        "{}",
+        frame(&host)
+    );
+}
+
+#[test]
 fn a_click_on_a_scope_chip_switches_to_that_scope() {
     let home = tempfile::tempdir().expect("tempdir");
     let ui = interface(home.path());
