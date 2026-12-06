@@ -7,7 +7,7 @@ import { chromium } from 'playwright-core';
 
 const SITE = '_site';
 const PAGES = ['mods.html', 'fleet-plugins.html'];
-const WIDTHS = [1440, 1024, 800, 390];
+const COLUMNS = { 1440: 3, 1024: 2, 800: 2, 390: 1 };
 const TALL_IMAGE = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAAICAIAAAC6UV0yAAAAEElEQVR4nGNgYGD4z4ARAANHAQEx3iOYAAAAAElFTkSuQmCC',
   'base64',
@@ -119,15 +119,15 @@ function rows(cards) {
 }
 
 for (const path of PAGES) {
-  for (const width of WIDTHS) {
+  for (const [width, columns] of Object.entries(COLUMNS).map(([w, c]) => [Number(w), c])) {
     test(`${path} at ${width}px: every card in a row has one size, media one frame, the footer one line`, { skip }, async () => {
       const page = await open(path, width, 'missing');
       const cards = await measure(page);
       await page.close();
       assert.ok(cards.length >= 4, 'the page lists cards plus the long, short and bare edge cases');
       const grid = rows(cards);
-      const columns = grid[0].length;
-      for (const row of grid.slice(0, -1)) assert.equal(row.length, columns, 'every full row has the same column count');
+      for (const row of grid.slice(0, -1)) assert.equal(row.length, columns, `every full row has ${columns} columns`);
+      assert.ok(grid.at(-1).length <= columns, 'the last row has no extra column');
       for (const row of grid) {
         const [first] = row;
         for (const card of row) {
