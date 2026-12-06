@@ -85,7 +85,15 @@ A distributed mod is installed, not copied by hand:
 thurbox-cli mod available           # what installs by bare name
 thurbox-cli mod install <name|url>  # recorded in mods.toml
 thurbox-cli mod sync                # after editing mods.toml
+thurbox-cli mod guide [<name>]      # recipes, and topics shared across mods
 ```
+
+After `install`, `update` or `remove`, read the recipe the output names. Its
+sections are Interface, Setup, Integration and Remove. Follow its Setup. A
+`topic …: provided by` or `accepted by` line means another installed mod
+shares that topic. Read both recipes' Integration sections, then offer the
+user the connection; do not make it unasked. Mods never name each other, so
+do not hard-code one mod's name into another mod's files.
 
 Never build under the directory, and never write inside an installed mod's
 working copy: a dirty tree stops `mod update`.

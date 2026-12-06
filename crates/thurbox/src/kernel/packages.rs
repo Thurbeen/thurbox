@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::session::mod_spec::{self, LockEntry, ModEntry, ModLock, ModSpec, LOCK_FILE, SPEC_FILE};
-use crate::session::PackageManifest;
+use crate::session::{AgentManifest, PackageManifest};
 
 use super::bundled::{decide, digest, Action, Delivered};
 
@@ -148,6 +148,7 @@ pub fn deliver(
         version: version.to_string(),
         files,
         removed,
+        agent: None,
     });
     Ok(outcome)
 }
@@ -227,6 +228,13 @@ fn escalate(current: &mut Outcome, candidate: Outcome) {
 }
 
 pub fn withdraw(dir: &Path, entry: &LockEntry) -> Result<Vec<(String, Outcome)>, String> {
+    if let Some(kept) = kept_recipe(entry) {
+        let path = dir.join(kept);
+        if path.is_file() {
+            std::fs::remove_file(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            prune_empty(dir, &path);
+        }
+    }
     let mut report = Vec::new();
     for (file, recorded) in &entry.files {
         let path = dir.join(file);
@@ -241,6 +249,49 @@ pub fn withdraw(dir: &Path, entry: &LockEntry) -> Result<Vec<(String, Outcome)>,
         }
     }
     Ok(report)
+}
+
+fn kept_recipe(entry: &LockEntry) -> Option<&str> {
+    entry
+        .agent
+        .as_ref()?
+        .recipe
+        .as_deref()
+        .filter(|recipe| recipe.starts_with(&format!("{}/", mod_spec::RECIPES_DIR)))
+}
+
+fn keep_recipe(
+    dir: &Path,
+    resolved: &Resolved,
+    manifest: Option<&PackageManifest>,
+    file: &str,
+    lock: &mut ModLock,
+) -> Result<(), String> {
+    let Some((name, mut agent)) =
+        manifest.and_then(|manifest| Some((&manifest.name, manifest.agent.clone()?)))
+    else {
+        return Ok(());
+    };
+    if let Some(recipe) = agent.recipe.take() {
+        let text = crate::agent::fetch::fetch_file(&resolved.source, &recipe)?;
+        let kept = format!("{}/{name}.md", mod_spec::RECIPES_DIR);
+        let recipes = dir.join(mod_spec::RECIPES_DIR);
+        std::fs::create_dir_all(&recipes).map_err(|e| format!("{}: {e}", recipes.display()))?;
+        crate::paths::write_atomically(&dir.join(&kept), text)
+            .map_err(|e| format!("{}: {e}", dir.join(&kept).display()))?;
+        agent.recipe = Some(kept);
+    }
+    if let Some(entry) = lock.mods.iter_mut().find(|entry| entry.file == file) {
+        entry.agent = Some(agent);
+    }
+    Ok(())
+}
+
+fn repository_agent(dir: &Path, name: &str) -> Option<AgentManifest> {
+    let text = std::fs::read_to_string(dir.join(name).join(PackageManifest::FILE)).ok()?;
+    let mut agent = PackageManifest::parse(&text).ok()?.agent?;
+    agent.recipe = agent.recipe.map(|recipe| format!("{name}/{recipe}"));
+    Some(agent)
 }
 
 fn prune_empty(dir: &Path, removed: &Path) {
@@ -583,6 +634,7 @@ fn install_repository(
         version: commit.clone(),
         files,
         removed: Vec::new(),
+        agent: repository_agent(dir, &name),
     });
     write_lock(dir, lock)?;
     add_to_spec(dir, &entry)?;
@@ -644,6 +696,7 @@ pub fn install(
         &fetched.payloads,
         &mut lock,
     )?;
+    keep_recipe(dir, &resolved, fetched.manifest.as_ref(), &file, &mut lock)?;
     write_lock(dir, &lock)?;
     add_to_spec(dir, &entry)?;
 
@@ -727,6 +780,7 @@ fn record_repository(lock: &mut ModLock, dir: &Path, entry: &ModEntry, url: &str
         version: commit.to_string(),
         files,
         removed: Vec::new(),
+        agent: repository_agent(dir, &repository_name(url).unwrap_or_default()),
     });
 }
 
@@ -762,6 +816,13 @@ pub fn sync(dir: &Path) -> Result<Vec<EntryReport>, String> {
             &resolved.at,
             &version,
             &fetched.payloads,
+            &mut lock,
+        )?;
+        keep_recipe(
+            dir,
+            &resolved,
+            fetched.manifest.as_ref(),
+            &entry.file,
             &mut lock,
         )?;
         reports.push(EntryReport {
@@ -859,6 +920,13 @@ pub fn update(dir: &Path, key: Option<&str>) -> Result<Vec<EntryReport>, String>
             &resolved.at,
             &version,
             &fetched.payloads,
+            &mut lock,
+        )?;
+        keep_recipe(
+            dir,
+            &resolved,
+            fetched.manifest.as_ref(),
+            &entry.file,
             &mut lock,
         )?;
         reports.push(EntryReport {

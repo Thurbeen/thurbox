@@ -9,7 +9,9 @@ pub use runtime_mux::{host_def, hyperlink, multiplexer, platform, route};
 pub use hook_status::{SessionState, WORKING_QUIET_MS};
 pub use host_def::{HostDef, HostKind, HostRegistry};
 pub use hyperlink::{HyperlinkRun, HyperlinkTable, VisibleRun};
-pub use mod_spec::{LockEntry, ModEntry, ModLock, ModSpec, PackageFile, PackageManifest};
+pub use mod_spec::{
+    AgentManifest, LockEntry, ModEntry, ModLock, ModSpec, PackageFile, PackageManifest,
+};
 pub use multiplexer::{BackendChoice, Multiplexer};
 pub use platform::Platform;
 pub use review::FileStatus;

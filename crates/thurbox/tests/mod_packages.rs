@@ -666,6 +666,7 @@ fn syncing_installs_what_the_spec_lists_and_the_directory_lacks() {
         fresh.record(thurbox::session::LockEntry {
             files: Default::default(),
             removed: Vec::new(),
+            agent: None,
             ..entry
         });
     }

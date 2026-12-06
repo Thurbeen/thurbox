@@ -2212,6 +2212,82 @@ notes. The contributing guide's
 [Mod gallery](https://github.com/Thurbeen/thurbox/blob/main/CONTRIBUTING.md#mod-gallery)
 section lists the fields.
 
+### A recipe for the user's agent
+
+A user often installs a mod by asking their coding agent. A mod tells that
+agent what it needs in a **recipe**: one Markdown file that `mod.toml` names
+under `[agent]`.
+
+```toml
+[agent]
+recipe = "RECIPE.md"
+provides = ["accounts"]
+accepts = ["hosts"]
+```
+
+| Field | What it holds |
+|---|---|
+| `recipe` | The recipe's path inside the package, a `.md` file |
+| `provides` | Topics of data this mod offers to other mods: a setting, a `user.*` event, a file |
+| `accepts` | Topics of data this mod can use when another mod offers it |
+
+A topic is one lowercase word such as `accounts`, `hosts` or `notes`. It names
+data, never a mod. **A mod never names another mod**, in its recipe, its code
+or its manifest. The recipe states what the mod offers and what it can use.
+thurbox matches topics across the installed mods. The user's agent decides
+whether to connect them, and does it.
+
+```text
+ mod A: provides = ["accounts"]       mod B: accepts = ["accounts"]
+              \                                /
+               └── thurbox-cli matches topics ─┘
+                              │
+         "topic accounts: provided by A" (printed at B's install)
+                              │
+       the agent reads both recipes' Integration sections,
+       asks the user, then fills B's setting from A's data
+```
+
+The recipe follows herdr-app's `RECIPE.md` idea, with the sections an
+installer needs instead of a rebuilder's:
+
+| Section | What it says |
+|---|---|
+| `# <name>` | One line: what the mod is |
+| What you see | The pane, its slot or float, the key that opens it |
+| Interface | What it reads (`thurbox.*` fields, files), what it runs, and what it exposes: each setting id with its type, each `user.*` event with its payload fields, its keys |
+| Setup | The numbered steps after install: a `layout.lua` line, a program to install, a setting to fill |
+| Integration | One hint per topic, in generic terms: "if an installed mod provides `accounts`, fill `quota.accounts` with their names" |
+| Watch out | What surprises: network use, programs it runs, files it reads |
+| Remove | What to undo that `mod remove` does not: a layout line, a setting filled in another mod |
+| Done when | The check that proves it works: `mod check`, a key, what appears |
+
+Interface, Setup, Integration and Remove are required. Write "none" in a
+section that has nothing to say. herdr-app's "Built from" section is left
+out: thurbox installs the files, so the agent does not rebuild the mod.
+
+thurbox-cli shows the recipe to the agent:
+
+| Command | Human output | JSON |
+|---|---|---|
+| `mod install` | the recipe's path, and one line per topic another mod shares | `agent: {name, recipe, text, provides, accepts, matches}` |
+| `mod update` | the same lines under each entry that moved | `entries[].agent` (no `text`) |
+| `mod remove` | the mods that accepted a topic of the removed mod, then the whole recipe | `agent`, read before the files go |
+| `mod guide [<name>]` | every installed mod's topics and matches; with a name, its recipe | `mods[]` |
+
+Each `matches` row is `{topic, provided_by, accepted_by}`: the other
+installed mods on each side of one of this mod's topics.
+
+A cloned mod's recipe stays in its working copy, at `<name>/RECIPE.md`. A
+package fetched file by file keeps a copy at `recipes/<name>.md` in the
+interface directory, and `mod remove` deletes it. `mods.lock` records each
+entry's `[agent]`, with `recipe` rewritten to that local path, so
+`mod guide` works offline.
+
+A mod's own `AGENTS.md` or `CLAUDE.md` holds the rules for its developers.
+The installing agent reads the recipe instead, and the interface's
+`AGENTS.md` tells it so.
+
 The lock records the **commit**, not the branch. `main` moves; a commit does not, so
 the same spec and lock reproduce the same bytes on another machine. That is also why
 there is no checksum field to maintain: the commit already identifies every byte, and

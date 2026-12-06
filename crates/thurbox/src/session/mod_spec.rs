@@ -232,6 +232,60 @@ pub struct PackageManifest {
     pub panes: Vec<PackageFile>,
     #[serde(default, rename = "module")]
     pub modules: Vec<PackageFile>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<AgentManifest>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentManifest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recipe: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub provides: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub accepts: Vec<String>,
+}
+
+pub const RECIPES_DIR: &str = "recipes";
+
+impl AgentManifest {
+    pub fn topics(&self) -> BTreeSet<&str> {
+        self.provides
+            .iter()
+            .chain(self.accepts.iter())
+            .map(String::as_str)
+            .collect()
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        if let Some(recipe) = &self.recipe {
+            if recipe.starts_with(['/', '\\'])
+                || recipe.contains(':')
+                || recipe
+                    .split(['/', '\\'])
+                    .any(|part| part.is_empty() || part == "." || part == "..")
+            {
+                return Err(format!(
+                    "agent.recipe {recipe:?} must be a path inside the package"
+                ));
+            }
+            if !recipe.ends_with(".md") {
+                return Err(format!("agent.recipe {recipe:?} must be a Markdown file"));
+            }
+        }
+        for topic in self.topics() {
+            let plain = !topic.is_empty()
+                && topic
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+            if !plain {
+                return Err(format!(
+                    "agent topic {topic:?} must be one lowercase word, like `accounts`"
+                ));
+            }
+        }
+        Ok(())
+    }
 }
 
 fn one_or_several_panes<'de, D>(deserializer: D) -> Result<Vec<PackageFile>, D::Error>
@@ -287,6 +341,9 @@ impl PackageManifest {
         if self.panes.is_empty() {
             return Err("declares no pane".to_string());
         }
+        if let Some(agent) = &self.agent {
+            agent.validate()?;
+        }
         for file in self.files() {
             validate_destination(&file.path)?;
             validate_destination(&file.source)?;
@@ -326,6 +383,8 @@ pub struct LockEntry {
     pub files: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub removed: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<AgentManifest>,
 }
 
 impl LockEntry {
@@ -743,6 +802,7 @@ file = "mods/80_notes.lua"
             version: "v0.3.1".into(),
             files,
             removed: Vec::new(),
+            agent: None,
         });
 
         let again = ModLock::parse(&lock.to_toml().expect("render")).expect("reparses");
@@ -766,6 +826,7 @@ file = "mods/80_notes.lua"
                 version: version.into(),
                 files: BTreeMap::new(),
                 removed: Vec::new(),
+                agent: None,
             });
         }
         assert_eq!(lock.mods.len(), 1);
@@ -784,6 +845,7 @@ file = "mods/80_notes.lua"
                 version: "v1".into(),
                 files: BTreeMap::new(),
                 removed: Vec::new(),
+                agent: None,
             });
         }
         let beyond: Vec<&str> = lock.beyond(&spec).iter().map(|e| e.file.as_str()).collect();
@@ -881,5 +943,32 @@ file = "mods/80_notes.lua"
         );
         assert!(pane_sources_of("name = \"x\"\n").is_empty());
         assert!(pane_sources_of("not toml [").is_empty());
+    }
+
+    #[test]
+    fn an_agent_table_takes_plain_topics_and_a_markdown_recipe_inside_the_package() {
+        let manifest = |agent: &str| {
+            PackageManifest::parse(&format!(
+                "name = \"x\"\npane = {{ source = \"x.lua\", path = \"mods/50_x.lua\" }}\n[agent]\n{agent}\n"
+            ))
+        };
+        let parsed = manifest(
+            "recipe = \"RECIPE.md\"\nprovides = [\"accounts\"]\naccepts = [\"host-list\"]",
+        )
+        .expect("a plain table parses");
+        let agent = parsed.agent.expect("agent");
+        assert_eq!(agent.provides, ["accounts"]);
+        assert_eq!(agent.accepts, ["host-list"]);
+
+        for refused in [
+            "provides = [\"Accounts\"]",
+            "accepts = [\"two words\"]",
+            "provides = [\"\"]",
+            "recipe = \"../RECIPE.md\"",
+            "recipe = \"/etc/RECIPE.md\"",
+            "recipe = \"RECIPE.txt\"",
+        ] {
+            assert!(manifest(refused).is_err(), "{refused} must be refused");
+        }
     }
 }
