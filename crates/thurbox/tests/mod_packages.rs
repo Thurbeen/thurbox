@@ -1976,3 +1976,18 @@ fn a_cloned_mod_with_a_bad_agent_table_is_refused_and_leaves_no_clone() {
         assert!(!ui.join("thurbox-quota").exists());
     }
 }
+
+#[test]
+fn a_recipe_reads_the_same_whatever_its_line_endings() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let _ui = interface(home.path());
+    let src = accounts_package(home.path());
+    std::fs::write(
+        src.join("RECIPE.md"),
+        recipe("ledger").replace('\n', "\r\n"),
+    )
+    .expect("recipe");
+
+    let installed = install_reporting(src.display().to_string());
+    assert_eq!(installed["agent"]["text"], recipe("ledger"));
+}

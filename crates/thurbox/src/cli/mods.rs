@@ -793,7 +793,8 @@ fn agent_view(
         .recipe
         .as_ref()
         .filter(|_| with_text)
-        .and_then(|recipe| std::fs::read_to_string(dir.join(recipe)).ok());
+        .and_then(|recipe| std::fs::read_to_string(dir.join(recipe)).ok())
+        .map(|text| text.replace("\r\n", "\n"));
     Some(json!({
         "name": entry_name(entry),
         "recipe": agent.recipe,
