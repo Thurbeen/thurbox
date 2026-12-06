@@ -27,7 +27,9 @@ modal.footer function
 modal.frame function
 order.move_block function
 order.sorted_within_groups function
+panels.cols function
 panels.hide function
+panels.set_cols function
 panels.show function
 panels.shown function
 panels.toggle function

@@ -46,7 +46,9 @@ return function(ctx)
   else
     local columns = {}
     if panels.shown("sessions") and filled_or_unknown(ctx, "sessions") then
-      columns[#columns + 1] = { slot = "sessions", pct = 25, min = 20 }
+      local cols = panels.cols("sessions")
+      columns[#columns + 1] = cols and { slot = "sessions", len = cols }
+        or { slot = "sessions", pct = 25, min = 20 }
     end
     columns[#columns + 1] = { slot = "center" }
     children[#children + 1] = { axis = "horizontal", children = columns }

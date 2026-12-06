@@ -663,6 +663,13 @@ panels.shown("sessions")   -- is the column open?
 panels.toggle("sessions")  -- flip it, returns the new state
 ```
 
+A mod can also ask for the session column's width in cells:
+`panels.set_cols("sessions", 5, "my_mod")` sets it, and
+`panels.set_cols("sessions", nil)` gives the column its usual 25% back. The
+shipped `layout.lua` reads `panels.cols("sessions")`, which returns the width
+only while the named mod is loaded. So removing or turning off that mod gives
+the column its usual width back. The `zen-rail` example uses this.
+
 ### Strips: a row of your own, with no layout edit
 
 A pane that wants a full-width row of its own — an indicator, a ticker — sits
