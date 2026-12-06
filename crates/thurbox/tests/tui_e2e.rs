@@ -3600,6 +3600,82 @@ fn shell_session_prepared_on_branch(
     Some((profile, tui))
 }
 
+const TWO_TERMINALS: &str = r#"return {
+  name = "two_terminals",
+  slot = "center",
+  focusable = true,
+  input = "session",
+  render = function()
+    local ids = {}
+    for _, session in ipairs(thurbox.sessions) do
+      ids[session.name] = session.id
+    end
+    if not (ids.probe and ids.second) then
+      return { type = "text", text = "waiting for two sessions" }
+    end
+    return {
+      type = "box",
+      axis = "horizontal",
+      fill = 1,
+      children = {
+        { type = "surface", session = ids.probe, fill = 1 },
+        { type = "text", text = " | " },
+        { type = "surface", session = ids.second, fill = 1, focused = FOCUSED },
+      },
+    }
+  end,
+  keys = {
+    { key = "ctrl+b", action = "two_terminals.focus", desc = "focus two terminals", scope = "global" },
+  },
+  on_action = function(action)
+    if action == "two_terminals.focus" then
+      command("focus", { text = "two_terminals" })
+      return true
+    end
+    return false
+  end,
+}"#;
+
+#[test]
+fn a_focused_surface_takes_the_keys_of_a_pane_that_draws_two_terminals() {
+    let interface = interface_plus("21_two.lua", &TWO_TERMINALS.replace("FOCUSED", "true"));
+    let ui = interface.path().to_path_buf();
+    let Some((_profile, mut tui)) = shell_session_prepared(
+        |profile| profile.fleet_session("second", &profile.path("repo")),
+        |cmd| {
+            cmd.env("THURBOX_UI_DIR", &ui);
+        },
+    ) else {
+        return;
+    };
+    tui.send(b"\x02");
+    tui.wait_gone("waiting for two sessions");
+    tui.wait_until("both terminals side by side", |frame| {
+        frame.lines().any(|line| line.matches("$ ").count() == 2)
+    });
+    let divider = column_of(&tui.frame(), " | ").expect("the divider");
+    tui.send(b"echo tb-to-\"\"second\r");
+    tui.wait_for("tb-to-second");
+    let frame = tui.frame();
+    assert_eq!(
+        frame.matches("tb-to-second").count(),
+        1,
+        "the keys reached more than one terminal:\n{frame}"
+    );
+    assert!(
+        column_of(&frame, "tb-to-second").is_some_and(|column| column > divider),
+        "the keys reached the first terminal, not the focused one:\n{frame}"
+    );
+    assert!(tui.quit().success());
+}
+
+fn column_of(frame: &str, needle: &str) -> Option<usize> {
+    frame.lines().find_map(|line| {
+        line.find(needle)
+            .map(|byte| unicode_width::UnicodeWidthStr::width(&line[..byte]))
+    })
+}
+
 #[test]
 fn the_interface_runs_a_fleet_session_with_no_database() {
     let Some((profile, mut tui)) = shell_session() else {
