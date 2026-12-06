@@ -90,6 +90,7 @@ jobs:
               - 'scripts/ci/*mods*.mjs'
               - 'scripts/ci/*gallery*.mjs'
               - 'scripts/ci/website.test.mjs'
+              - '.github/workflows/pages.yml'
               - 'scripts/docs/*.mjs'
               - 'crates/fleet-api/src/harness/bundled.rs'
               - 'package.json'

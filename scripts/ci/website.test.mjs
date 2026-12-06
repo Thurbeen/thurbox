@@ -425,6 +425,15 @@ test('the docs sidebar reaches the rendered Fleet reference from every depth', (
   assert.ok(forge.querySelector('.docs-content img[src="forge.svg"]'), 'the state diagram is beside the page');
 });
 
+test('a re-run deploys its own Pages artifact, not the one an earlier attempt left in the run', () => {
+  const workflow = readFileSync('.github/workflows/pages.yml', 'utf8');
+  const uploaded = workflow.match(/upload-pages-artifact@[^\n]+\n(?:\s+[^\n]+\n)*?\s+name: ([^\n]+)/)?.[1];
+  const deployed = [...workflow.matchAll(/artifact_name: ([^\n]+)/g)].map((m) => m[1]);
+  assert.match(uploaded ?? '', /github\.run_attempt/, 'the upload names its artifact after the run attempt');
+  assert.ok(deployed.length > 0, 'deploy-pages names the artifact it deploys');
+  for (const name of deployed) assert.equal(name, uploaded, 'deploy-pages deploys the artifact this attempt uploaded');
+});
+
 test('the site redeploys when a rendered doc changes', () => {
   const workflow = readFileSync('.github/workflows/pages.yml', 'utf8');
   const paths = [...workflow.matchAll(/^\s+- '([^']+)'$/gm)].map((m) => m[1]);

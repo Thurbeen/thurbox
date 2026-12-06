@@ -338,6 +338,10 @@ listings are not reviewed.
 | Install command | `thurbox-cli mod install git+<repository URL>`; `[gallery] install` replaces it for `Thurbeen` repositories only |
 | Platforms, setup notes | `[gallery] platforms` and `notes` |
 
+Every card in a row has the same height. A card shows the first three lines of
+the description, and the full text in its tooltip. The setup notes sit with the
+install command, under "Install and setup notes".
+
 The `[gallery]` table goes in the `mod.toml` at the repository root, beside the
 manifest fields `thurbox-cli mod install` reads. Every field is optional:
 
