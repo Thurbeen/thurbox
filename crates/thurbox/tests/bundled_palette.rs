@@ -460,6 +460,73 @@ fn an_at_sign_groups_sessions_by_the_place_they_run_on() {
     assert!(!narrowed.contains("rate-limit"), "{narrowed}");
 }
 
+fn band_edges(host: &LuaHost) -> Vec<u16> {
+    let (width, height) = (110, 30);
+    let rendered = host
+        .render(
+            palette_index(host),
+            RenderContext {
+                width,
+                height,
+                focused: false,
+                elapsed: 1.0,
+                frame: 1,
+            },
+        )
+        .expect("the palette renders");
+    let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("terminal");
+    terminal
+        .draw(|f| render(f, f.area(), &rendered.node, &PlaceholderSurfaces))
+        .expect("draw");
+    let buffer = terminal.backend().buffer().clone();
+    let (start, y) = (0..height)
+        .find_map(|y| {
+            (0..width)
+                .find(|&x| buffer[(x, y)].symbol() == "▌")
+                .map(|x| (x, y))
+        })
+        .expect("a selected row");
+    let mut edges = Vec::new();
+    let mut last = buffer[(start + 1, y)].bg;
+    for x in start + 2..width {
+        let cell = &buffer[(x, y)];
+        if cell.symbol() == "│" {
+            break;
+        }
+        if cell.bg != last {
+            edges.push(x);
+            last = cell.bg;
+        }
+    }
+    edges
+}
+
+fn selected_band_edges(name: &str) -> Vec<u16> {
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = interface(home.path());
+    let host = LuaHost::new(&ui);
+    let snapshot = Snapshot {
+        sessions: vec![row(name, "api", "idle")],
+        ..sessions()
+    };
+    publish_themed(&host, &snapshot, Some("tokyo-night"));
+    open(&host);
+    type_text(&host, "name");
+    band_edges(&host)
+}
+
+#[test]
+fn the_selection_band_spans_the_same_columns_for_wide_names() {
+    let plain = selected_band_edges("plain-name");
+    assert!(!plain.is_empty(), "the band is a gradient");
+    let wide = selected_band_edges("日本語-name");
+    assert_eq!(
+        wide[wide.len().saturating_sub(plain.len())..],
+        plain[..],
+        "{wide:?}"
+    );
+}
+
 #[test]
 fn a_narrow_window_still_shows_the_query() {
     let home = tempfile::tempdir().expect("tempdir");

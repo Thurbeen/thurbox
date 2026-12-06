@@ -726,8 +726,9 @@ local function graded(spans, width)
   end
   for _, span in ipairs(spans) do
     for _, code in utf8.codes(span.text) do
-      push(utf8.char(code), span.style, bg_at(col))
-      col = col + 1
+      local char = utf8.char(code)
+      push(char, span.style, bg_at(col))
+      col = col + widgets.len(char)
     end
   end
   while col < width do
