@@ -700,6 +700,15 @@ fn build_theme(lua: &Lua, themes: &Themes) -> Result<Value, String> {
     Ok(Value::Table(theme))
 }
 
+fn strings<'a>(lua: &Lua, items: impl Iterator<Item = &'a String>) -> Result<Table, String> {
+    let list = lua.create_table().map_err(|e| e.to_string())?;
+    for (index, item) in items.enumerate() {
+        list.raw_set(index + 1, item.as_str())
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(list)
+}
+
 fn build_registry(lua: &Lua, registry: &Registry) -> Result<Value, String> {
     let keys = lua.create_table().map_err(|e| e.to_string())?;
     for (index, binding) in registry.bindings().iter().enumerate() {
@@ -749,9 +758,29 @@ fn build_registry(lua: &Lua, registry: &Registry) -> Result<Value, String> {
             .raw_set(index + 1, item)
             .map_err(|e| e.to_string())?;
     }
+    let actions = lua.create_table().map_err(|e| e.to_string())?;
+    for (index, action) in registry.action_catalog().into_iter().enumerate() {
+        let item = lua.create_table().map_err(|e| e.to_string())?;
+        set(&item, "mod", action.owner)?;
+        set(&item, "action", action.name)?;
+        set(&item, "desc", action.description)?;
+        set(&item, "chords", strings(lua, action.chords.iter())?)?;
+        set(&item, "scope", action.scope)?;
+        set(&item, "available", action.available)?;
+        let required = action
+            .arguments
+            .iter()
+            .filter(|argument| argument.required)
+            .map(|argument| &argument.name);
+        set(&item, "required", strings(lua, required)?)?;
+        actions
+            .raw_set(index + 1, item)
+            .map_err(|e| e.to_string())?;
+    }
     let reg = lua.create_table().map_err(|e| e.to_string())?;
     set(&reg, "keys", keys)?;
     set(&reg, "commands", commands)?;
+    set(&reg, "actions", actions)?;
     set(&reg, "settings", settings)?;
     let sections = lua.create_table().map_err(|e| e.to_string())?;
     for (index, name) in crate::kernel::registry::HELP_SECTIONS.iter().enumerate() {

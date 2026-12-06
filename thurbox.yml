@@ -466,6 +466,8 @@ globals:
     property: read-only
   thurbox.registry.commands:
     property: read-only
+  thurbox.registry.actions:
+    property: read-only
   thurbox.registry.settings:
     property: read-only
   thurbox.registry.sections:

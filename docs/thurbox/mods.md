@@ -937,14 +937,17 @@ commands = {
 },
 ```
 
-`Ctrl+P` opens the command palette — every mod's declared keys, every
-`commands` entry, and the kernel's own modals, reload and quit — filtered as you
-type, with the chord beside each row that has one. `Enter` runs the chosen row
-through the same `on_action` a key press takes, **whether or not your pane is
-focused**, so an action must not assume it is (the bundled panes key off `state`
-and `store.selected`, never on focus). A command and a key for one action are
-one row; a user may later bind a chord to a command from `F1`, at which point it
-is a key like any other.
+`Ctrl+P` opens the command palette — every mod's declared keys, every `commands`
+entry, and the kernel's own modals, reload and quit — filtered as you type, with
+the chord beside each row that has one. The bundled interface's palette
+(`mods/66_palette.lua`) reads them from `thurbox.registry.actions`; `?` lists
+every bound chord by the mod that declares it. A float that declares
+`palette = true` replaces it: `Ctrl+P` then runs that mod's `palette.open`. `Enter` runs
+the chosen row through the same `on_action` a key press takes, **whether or not
+your pane is focused**, so an action must not assume it is (the bundled panes
+key off `state` and `store.selected`, never on focus). A command and a key for
+one action are one row; a user may later bind a chord to a command from `F1`, at
+which point it is a key like any other.
 
 The running interface publishes these declarations through `thurbox-cli ui
 actions` and `thurbox-cli schema`. A mod action keeps its existing

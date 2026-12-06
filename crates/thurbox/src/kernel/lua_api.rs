@@ -716,6 +716,21 @@ pub static REGISTRY_COMMAND: Class = Class {
     ],
 };
 
+pub static REGISTRY_ACTION: Class = Class {
+    name: "thurbox.RegistryAction",
+    doc: &["One action anything can run: the kernel's, a key's or a command's, as the palette lists them."],
+    exact: true,
+    fields: &[
+        leaf("mod", "string").doc("The owner: a mod's name, or `kernel`."),
+        leaf("action", "string"),
+        leaf("desc", "string"),
+        leaf("chords", "string[]").doc("Every chord bound to it, in the order help lists them; empty for a command."),
+        leaf("scope", "string"),
+        leaf("available", "boolean"),
+        leaf("required", "string[]").doc("The arguments it cannot run without."),
+    ],
+};
+
 pub static REGISTRY_SETTING: Class = Class {
     name: "thurbox.RegistrySetting",
     doc: &[],
@@ -741,6 +756,7 @@ pub static REGISTRY_SNAPSHOT: Class = Class {
     fields: &[
         field("keys", Ty::List(&REGISTRY_KEY)),
         field("commands", Ty::List(&REGISTRY_COMMAND)),
+        field("actions", Ty::List(&REGISTRY_ACTION)),
         field("settings", Ty::List(&REGISTRY_SETTING)),
         leaf("sections", "string[]").doc("The order help renders its sections in."),
     ],
@@ -882,6 +898,7 @@ pub static ITEMS: &[Item] = &[
     Item::Class(&THEME_SNAPSHOT),
     Item::Class(&REGISTRY_KEY),
     Item::Class(&REGISTRY_COMMAND),
+    Item::Class(&REGISTRY_ACTION),
     Item::Class(&REGISTRY_SETTING),
     Item::Class(&REGISTRY_SNAPSHOT),
     Item::Class(&MOD_ROW),

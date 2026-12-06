@@ -141,6 +141,7 @@ pub struct Mod {
     pub size: Size,
     pub decorates: Option<String>,
     pub floats: bool,
+    pub palette: bool,
     pub strip: bool,
     pub bindings: Vec<Binding>,
     pub settings: Vec<Setting>,
@@ -1030,6 +1031,12 @@ impl LuaHost {
 
     pub fn floating(&self) -> &[usize] {
         &self.index.floating
+    }
+
+    pub fn palette_provider(&self) -> Option<usize> {
+        self.mods
+            .iter()
+            .position(|loaded| loaded.palette && loaded.floats)
     }
 
     pub fn focusable(&self) -> &[usize] {

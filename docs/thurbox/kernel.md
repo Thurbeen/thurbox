@@ -323,6 +323,13 @@ direction: it lists the registry — keys, chord-less `commands` declarations, t
 kernel's own — and `Enter` hands the loop a `Dispatch` that runs through the
 same `on_action` a key press takes, after the modal has closed itself.
 
+`Ctrl+P` opens that kernel palette only when the interface has no palette of
+its own. A loaded float that declares `palette = true` gets the
+`palette.open` action instead: the bundled interface's `mods/66_palette.lua`
+is one. The kernel palette stays the fallback, so an interface that fails to
+load still has a palette. `palette.open` stays the kernel's action, so
+`ui.json` `bindings` rebinds `Ctrl+P` for either palette.
+
 The **file list** — settings' Interface tab (`kernel::modals::interface`) — is here
 for a second reason on top of those three. It is the recovery tool: it is where a
 file that failed to load is reported with its error, where a bundled file is

@@ -222,6 +222,7 @@
 ---@field focusable? boolean
 ---@field pure? boolean Cache the tree until an input changes.
 ---@field floats? boolean
+---@field palette? boolean With `floats`, `Ctrl+P` (`palette.open`) runs this mod's `palette.open` action instead of opening the kernel's own palette.
 ---@field strip? boolean A full-width row above the bars, `size.len` high, placed without editing `layout.lua`.
 ---@field input? "session"
 ---@field size? thurbox.Size
@@ -614,6 +615,16 @@
 ---@field action string
 ---@field desc string
 
+--- One action anything can run: the kernel's, a key's or a command's, as the palette lists them.
+---@class (exact) thurbox.RegistryAction
+---@field mod string The owner: a mod's name, or `kernel`.
+---@field action string
+---@field desc string
+---@field chords string[] Every chord bound to it, in the order help lists them; empty for a command.
+---@field scope string
+---@field available boolean
+---@field required string[] The arguments it cannot run without.
+
 ---@class (exact) thurbox.RegistrySetting
 ---@field mod string
 ---@field plugin string Deprecated: the same name as `mod`.
@@ -628,6 +639,7 @@
 ---@class (exact) thurbox.RegistrySnapshot
 ---@field keys thurbox.RegistryKey[]
 ---@field commands thurbox.RegistryCommand[]
+---@field actions thurbox.RegistryAction[]
 ---@field settings thurbox.RegistrySetting[]
 ---@field sections string[] The order help renders its sections in.
 

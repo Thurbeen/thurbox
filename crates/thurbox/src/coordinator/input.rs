@@ -422,6 +422,11 @@ impl App {
     }
 
     pub(crate) fn toggle_modal(&mut self, kind: ModalKind) {
+        if kind == ModalKind::Palette && self.modals.kind() != Some(kind) && self.open_mod_palette()
+        {
+            self.dirty = true;
+            return;
+        }
         self.with_modal_world(|modals, world| {
             if modals.kind() == Some(kind) {
                 modals.abandon(world);
@@ -429,6 +434,19 @@ impl App {
         });
         self.modals.toggle(kind);
         self.dirty = true;
+    }
+
+    fn open_mod_palette(&mut self) -> bool {
+        let Some(index) = self.host.palette_provider() else {
+            return false;
+        };
+        match self.host.on_action(index, ModalKind::Palette.action()) {
+            Ok(handled) => handled,
+            Err(e) => {
+                self.errors.push(e);
+                false
+            }
+        }
     }
 
     pub(crate) fn reload_by_key(&mut self) {

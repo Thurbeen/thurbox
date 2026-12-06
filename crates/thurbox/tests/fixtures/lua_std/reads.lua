@@ -117,6 +117,7 @@ return {
       tostring(thurbox.theme.choices),
       tostring(thurbox.registry.keys),
       tostring(thurbox.registry.commands),
+      tostring(thurbox.registry.actions),
       tostring(thurbox.registry.settings),
       tostring(thurbox.registry.sections),
       _VERSION,
