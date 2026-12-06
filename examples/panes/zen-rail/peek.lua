@@ -6,7 +6,7 @@ local zen = require("lib.zen-rail.zen")
 
 local PEEK = "zen_rail.peek"
 local CARD_COLS = 52
-local CARD_ROWS = 7
+local BORDER_ROWS = 2
 
 local function peeked()
   local id = store[PEEK]
@@ -20,43 +20,54 @@ local function line(spans)
   return { type = "text", len = 1, text = { spans } }
 end
 
+local function joined(parts)
+  local present = {}
+  for _, part in ipairs(parts) do
+    if part and part ~= "" then
+      present[#present + 1] = part
+    end
+  end
+  return table.concat(present, " · ")
+end
+
 local function card(session)
-  local inner = CARD_COLS - 4
+  local room = CARD_COLS - 4 - 3
   local status = theme.status(session.status)
-  local since = session.status_since_ms and widgets.time_ago(session.status_since_ms) or ""
-  local where = session.repo or session.cwd or ""
-  local what = session.notification or session.activity or session.state_why or ""
-  local rail = panels.cols("sessions")
-  local float = { cols = CARD_COLS, rows = CARD_ROWS }
+  local since = session.status_since_ms and widgets.time_ago(session.status_since_ms)
+  local children = {
+    line({
+      { text = " " .. status.glyph .. " ", style = { fg = status.color, bold = true } },
+      { text = widgets.truncate(session.name or session.id, room), style = { bold = true } },
+    }),
+    line({
+      {
+        text = "   " .. widgets.truncate(joined({ session.status, since, session.agent }), room),
+        style = { fg = status.color },
+      },
+    }),
+    line({
+      {
+        text = "   "
+          .. widgets.truncate(joined({ session.repo or session.cwd, session.branch }), room),
+        style = { fg = theme.secondary },
+      },
+    }),
+  }
+  local what = session.notification or session.activity or session.state_why
+  if what and what ~= "" then
+    children[#children + 1] =
+      line({ { text = "   " .. widgets.truncate(what, room), style = { fg = theme.text } } })
+  end
+  children[#children + 1] = modal.footer({ { "j/k", "other" } }, "Go", { cancel = "Close" })
   local node = modal.frame("peek", {
     cols = CARD_COLS,
-    rows = CARD_ROWS,
-    children = {
-      line({
-        { text = " " .. status.glyph .. " ", style = { fg = status.color, bold = true } },
-        { text = widgets.truncate(session.name or session.id, inner - 3), style = { bold = true } },
-      }),
-      line({
-        { text = "   " .. (session.status or "") .. " " .. since, style = { fg = status.color } },
-        { text = session.agent and ("  · " .. session.agent) or "", style = { fg = theme.muted } },
-      }),
-      line({
-        { text = "   " .. widgets.truncate(where, inner - 3), style = { fg = theme.secondary } },
-      }),
-      line({
-        {
-          text = "   " .. widgets.truncate(session.branch or "", inner - 3),
-          style = { fg = theme.branch },
-        },
-      }),
-      line({ { text = "   " .. widgets.truncate(what, inner - 3), style = { fg = theme.text } } }),
-      modal.footer({ { "j/k", "other" } }, "Go", { cancel = "Close" }),
-    },
+    rows = BORDER_ROWS + #children,
+    children = children,
   })
+  local rail = panels.cols("sessions")
   if rail then
-    float.at = { x = rail + 1, y = 2 }
+    node.float.at = { x = rail + 1, y = 2 }
   end
-  node.float = float
   return node
 end
 
