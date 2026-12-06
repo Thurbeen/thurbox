@@ -3,6 +3,7 @@ local theme = require("lib.theme")
 local ui = require("lib.ui")
 local widgets = require("lib.widgets")
 local textinput = require("lib.textinput")
+local hover = require("lib.hover")
 local session_model = require("lib.session_model")
 
 local NAME = "palette"
@@ -25,6 +26,9 @@ local PREVIEW_COLS = 34
 local PREVIEW_MIN_INNER = 76
 local MAX_COLS = 100
 local MIN_QUERY_COLS = 20
+local ROW_ID = "row:"
+local ACT_ID = "act:"
+local CHIP_ID = "chip:"
 local MAX_ROWS = 24
 local MIN_COLS = 30
 local MIN_ROWS = 10
@@ -741,6 +745,17 @@ local function graded(spans, width)
   return line(out)
 end
 
+local function pickable(id, spans, width, selected)
+  local node
+  if selected then
+    node = graded(spans, width)
+  else
+    node = line(spans, hover.id(id) and hover.row_style() or nil)
+  end
+  node.id = id
+  return node
+end
+
 local function heading_line(label)
   return line({ { text = "  " .. label, style = { fg = theme.secondary, bold = true } } })
 end
@@ -753,10 +768,9 @@ local function list_rows(rows, picks, cursor, width, height)
     local row = rows[index]
     if row.kind == "heading" then
       children[#children + 1] = heading_line(row.label)
-    elseif index == at then
-      children[#children + 1] = graded(spans_of(row, width, true), width)
     else
-      children[#children + 1] = line(spans_of(row, width, false))
+      children[#children + 1] =
+        pickable(ROW_ID .. index, spans_of(row, width, index == at), width, index == at)
     end
   end
   if #rows == 0 then
@@ -956,7 +970,7 @@ local function acts_panel(session, cursor, width)
       width,
       index == at
     )
-    rows[#rows + 1] = index == at and graded(spans, width) or line(spans)
+    rows[#rows + 1] = pickable(ACT_ID .. index, spans, width, index == at)
   end
   return rows
 end
@@ -986,7 +1000,11 @@ local function chips()
     HOST_SCOPE .. " hosts",
     THEME_SCOPE .. " themes",
   }) do
-    spans[#spans + 1] = { text = " " .. chip .. " ", style = { fg = theme.secondary, bg = fill } }
+    spans[#spans + 1] = {
+      text = " " .. chip .. " ",
+      style = { fg = theme.secondary, bg = fill },
+      id = CHIP_ID .. chip:sub(1, 1),
+    }
     spans[#spans + 1] = { text = " " }
   end
   return spans
@@ -1223,6 +1241,41 @@ return {
         open.acting = nil
       else
         close(open)
+      end
+    else
+      return false
+    end
+    state.palette = open
+    return true
+  end,
+
+  on_click = function(hit)
+    local open = state.palette
+    if not (open and open.open and hit.id) then
+      return false
+    end
+    local scope = hit.id:match("^" .. CHIP_ID .. "(.)$")
+    local row = tonumber(hit.id:match("^" .. ROW_ID .. "(%d+)$"))
+    local act = tonumber(hit.id:match("^" .. ACT_ID .. "(%d+)$"))
+    if scope then
+      open.acting = nil
+      set_query(open, scope)
+    elseif act and open.acting then
+      open.act_cursor = act
+      if hit.clicks == 2 then
+        run_act(open)
+      end
+    elseif row and not open.acting then
+      local _, _, picks = current(open)
+      for pick, index in ipairs(picks) do
+        if index == row then
+          open.cursor = pick
+          preview_theme(open)
+          if hit.clicks == 2 then
+            run_item(open, current(open))
+          end
+          break
+        end
       end
     else
       return false

@@ -96,6 +96,15 @@ fn publish(host: &LuaHost, snapshot: &Snapshot) {
 }
 
 fn publish_themed(host: &LuaHost, snapshot: &Snapshot, theme: Option<&str>) {
+    publish_with(host, snapshot, theme, None);
+}
+
+fn publish_with(
+    host: &LuaHost,
+    snapshot: &Snapshot,
+    theme: Option<&str>,
+    hovered: Option<&thurbox::kernel::node::Identity>,
+) {
     let themes = Themes::load(theme);
     let diffs = thurbox::kernel::diff::DiffStore::new();
     let repos = thurbox::kernel::repos::RepoStore::new();
@@ -121,7 +130,7 @@ fn publish_themed(host: &LuaHost, snapshot: &Snapshot, theme: Option<&str>) {
         wants: &Default::default(),
         focus: None,
         selection: None,
-        hovered: None,
+        hovered,
         printing: &Default::default(),
     })
     .expect("publish");
@@ -638,6 +647,164 @@ fn the_keys_view_lists_every_declared_key_by_group_and_runs_one_on_enter() {
         .expect("action"));
     let direct = frame(&host);
     assert!(direct.contains("scope: keys"), "{direct}");
+}
+
+fn targets(host: &LuaHost) -> Vec<(String, String)> {
+    let (width, height) = (110, 30);
+    let rendered = host
+        .render(
+            palette_index(host),
+            RenderContext {
+                width,
+                height,
+                focused: false,
+                elapsed: 1.0,
+                frame: 1,
+            },
+        )
+        .expect("the palette renders");
+    let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("terminal");
+    let mut hits = Vec::new();
+    terminal
+        .draw(|f| {
+            thurbox::kernel::paint::render_recording(
+                f,
+                f.area(),
+                &rendered.node,
+                &PlaceholderSurfaces,
+                &mut hits,
+            )
+        })
+        .expect("draw");
+    let buffer = terminal.backend().buffer().clone();
+    hits.into_iter()
+        .filter_map(|hit| {
+            let id = hit.identity.id?;
+            let text = (hit.rect.x..hit.rect.x + hit.rect.width)
+                .map(|x| buffer[(x, hit.rect.y)].symbol().to_string())
+                .collect::<String>();
+            Some((id, text))
+        })
+        .collect()
+}
+
+fn target_showing(host: &LuaHost, shown: &str) -> String {
+    let all = targets(host);
+    all.iter()
+        .find(|(_, text)| text.contains(shown))
+        .map(|(id, _)| id.clone())
+        .unwrap_or_else(|| panic!("nothing clickable shows {shown:?}: {all:?}"))
+}
+
+fn click(host: &LuaHost, id: &str, clicks: u8) {
+    let hit = thurbox::kernel::host::Click {
+        id: Some(id.to_string()),
+        clicks,
+        ..Default::default()
+    };
+    assert!(
+        host.on_click(palette_index(host), &hit).expect("click"),
+        "the palette ignored a click on {id}"
+    );
+}
+
+#[test]
+fn a_click_selects_a_row_and_a_double_click_runs_it() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = interface(home.path());
+    let host = LuaHost::new(&ui);
+    publish(&host, &sessions());
+    open(&host);
+    type_text(&host, "s");
+
+    let row = target_showing(&host, "docs-sweep");
+    click(&host, &row, 1);
+    assert!(
+        selected_row(&frame(&host)).contains("docs-sweep"),
+        "{}",
+        frame(&host)
+    );
+
+    host.drain_commands();
+    click(&host, &row, 2);
+    let issued = format!("{:?}", host.drain_commands());
+    assert!(issued.contains("sessions.open"), "{issued}");
+    assert!(
+        !frame(&host).contains("Command palette"),
+        "running a row closes"
+    );
+}
+
+#[test]
+fn a_click_on_a_scope_chip_switches_to_that_scope() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = interface(home.path());
+    let host = LuaHost::new(&ui);
+    publish(&host, &sessions());
+    open(&host);
+
+    click(&host, &target_showing(&host, "# themes"), 1);
+    assert!(frame(&host).contains("scope: themes"), "{}", frame(&host));
+}
+
+#[test]
+fn a_hovered_row_is_lit_apart_from_the_selection() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = interface(home.path());
+    let host = LuaHost::new(&ui);
+    publish_themed(&host, &sessions(), Some("tokyo-night"));
+    open(&host);
+    type_text(&host, "s");
+    let (row, text) = targets(&host)
+        .into_iter()
+        .find(|(id, text)| id.starts_with("row:") && !text.contains('▌'))
+        .expect("an unselected row");
+    let name = text.split_whitespace().nth(1).expect("a name").to_string();
+    let plain = row_bg(&host, &name);
+
+    let identity = thurbox::kernel::node::Identity {
+        id: Some(row),
+        ..Default::default()
+    };
+    publish_with(&host, &sessions(), Some("tokyo-night"), Some(&identity));
+    assert_ne!(row_bg(&host, &name), plain, "{}", frame(&host));
+    assert!(
+        !selected_row(&frame(&host)).contains(&name),
+        "hover does not move the selection"
+    );
+}
+
+fn row_bg(host: &LuaHost, shown: &str) -> ratatui::style::Color {
+    let (width, height) = (110, 30);
+    let rendered = host
+        .render(
+            palette_index(host),
+            RenderContext {
+                width,
+                height,
+                focused: false,
+                elapsed: 1.0,
+                frame: 1,
+            },
+        )
+        .expect("the palette renders");
+    let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("terminal");
+    terminal
+        .draw(|f| render(f, f.area(), &rendered.node, &PlaceholderSurfaces))
+        .expect("draw");
+    let buffer = terminal.backend().buffer().clone();
+    let y = (0..height)
+        .find(|&y| {
+            (0..width)
+                .map(|x| buffer[(x, y)].symbol().to_string())
+                .collect::<String>()
+                .contains(shown)
+        })
+        .expect("the row is drawn");
+    let x = (0..width)
+        .find(|&x| shown.starts_with(buffer[(x, y)].symbol()))
+        .expect("the row's text");
+    buffer[(x, y)].bg
 }
 
 fn selected_row(frame: &str) -> String {
