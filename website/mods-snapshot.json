@@ -181,33 +181,5 @@
       "url": "https://raw.githubusercontent.com/Thurbeen/thurbox-doom/main/media/demo.gif",
       "alt": "thurbox-doom in the Thurbox interface"
     }
-  },
-  {
-    "repo": "https://github.com/Thurbeen/thurbox-auto-continue",
-    "fullName": "Thurbeen/thurbox-auto-continue",
-    "owner": "Thurbeen",
-    "name": "thurbox-auto-continue",
-    "description": "Headless, LLM-free auto-continue extension for Claude sessions in Thurbox",
-    "stars": 0,
-    "pushedAt": "2026-11-25T08:20:15Z",
-    "createdAt": "2026-09-30T09:45:28Z",
-    "topics": [
-      "thurbox"
-    ],
-    "official": true,
-    "tagged": false,
-    "version": null,
-    "requiresThurbox": null,
-    "install": "git clone https://github.com/Thurbeen/thurbox-auto-continue\ncd thurbox-auto-continue\n./install.sh",
-    "platforms": [
-      "Linux",
-      "macOS",
-      "WSL (install on each host)"
-    ],
-    "notes": "Requires cargo or a prebuilt binary, Claude Code and Thurbox ≥ 2.36.2. Off by default. Follow the README to install both optional panes. Native Windows unsupported.",
-    "media": {
-      "url": "https://raw.githubusercontent.com/Thurbeen/thurbox-auto-continue/main/media/demo.gif",
-      "alt": "thurbox-auto-continue in the Thurbox interface"
-    }
   }
 ]
