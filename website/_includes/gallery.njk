@@ -16,7 +16,7 @@
         <img class="plugin-avatar" src="https://github.com/{{ item.owner | urlencode }}.png?size=64" alt="" width="32" height="32" loading="lazy" decoding="async" />
         <div class="plugin-title">
           <h2 title="{{ item.name | escape }}"><a href="{{ item.repo | escape }}">{{ item.name | escape }}</a></h2>
-          <p class="plugin-owner">by <a href="https://github.com/{{ item.owner | urlencode }}">{{ item.owner | escape }}</a> <span class="plugin-badge plugin-badge--{{ badge }}">{{ badge | capitalize }}</span></p>
+          <p class="plugin-owner"><span class="plugin-owner-name">by <a href="https://github.com/{{ item.owner | urlencode }}">{{ item.owner | escape }}</a></span> <span class="plugin-badge plugin-badge--{{ badge }}">{{ badge | capitalize }}</span></p>
         </div>
       </div>
       <p class="plugin-desc" title="{{ item.description | escape }}">{{ item.description | escape }}</p>

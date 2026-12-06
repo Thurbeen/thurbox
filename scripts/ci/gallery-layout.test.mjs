@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join, normalize } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -32,9 +32,9 @@ before(async () => {
   if (skip) return;
   assert.ok(executablePath, `no Chrome or Chromium found; set CHROME_BIN (looked in ${BROWSERS.join(', ')})`);
   server = createServer((req, res) => {
-    const path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^(\.\.[/\\])+/, '');
+    const path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname));
     const file = join(SITE, path.endsWith('/') ? `${path}index.html` : path);
-    if (!existsSync(file)) return res.writeHead(404).end();
+    if (!existsSync(file) || !statSync(file).isFile()) return res.writeHead(404).end();
     res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' });
     res.end(readFileSync(file));
   });
@@ -70,6 +70,7 @@ function addEdgeCases() {
   const model = grid.querySelector('[data-plugin]');
   const long = model.cloneNode(true);
   long.querySelector('h2 a').textContent = 'thurbox-a-mod-with-an-exceptionally-long-repository-name-that-keeps-going';
+  long.querySelector('.plugin-owner a').textContent = 'an-organization-with-a-very-long-name-indeed';
   long.querySelector('.plugin-desc').textContent = 'A very long description that goes on. '.repeat(30);
   const topics = long.querySelector('.plugin-topics') ?? document.createElement('ul');
   topics.className = 'plugin-topics';
@@ -103,6 +104,9 @@ function measure(page) {
         preview: box(card.querySelector('.plugin-preview')),
         footer: box(card.querySelector('.plugin-card-foot')),
         overflows: card.scrollWidth > card.clientWidth,
+        badgeClipped:
+          card.querySelector('.plugin-badge').getBoundingClientRect().right >
+          card.querySelector('.plugin-owner').getBoundingClientRect().right,
       };
     }),
   );
@@ -137,6 +141,7 @@ for (const path of PAGES) {
       for (const card of cards) {
         assert.equal(card.preview.height, cards[0].preview.height, `media frame height: ${card.name}`);
         assert.ok(!card.overflows, `${card.name} overflows its card`);
+        assert.ok(!card.badgeClipped, `${card.name}: the maintainer badge is cut off`);
         assert.equal(card.card.bottom - card.footer.bottom, cards[0].card.bottom - cards[0].footer.bottom, `${card.name}: footer sits at the card's bottom`);
       }
     });

@@ -106,7 +106,7 @@
 }
 
 .plugin-title h2,
-.plugin-owner {
+.plugin-owner-name {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -122,6 +122,8 @@
 }
 
 .plugin-owner {
+  display: flex;
+  align-items: baseline;
   margin: 0;
   font-family: var(--font-mono);
   font-size: 0.85rem;
@@ -139,7 +141,8 @@
 }
 
 .plugin-badge {
-  margin-left: var(--space-xs);
+  flex: none;
+  margin-left: var(--space-sm);
   padding: 0 var(--space-xs);
   border: 1px solid var(--border);
   font-family: var(--font-mono);
