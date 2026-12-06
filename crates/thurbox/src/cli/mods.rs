@@ -497,10 +497,12 @@ fn mouse_baseline(
     }
     let wheel_moves_it = handlers.contains(&"on_scroll")
         || handlers.contains(&"on_key")
-        || loaded
-            .bindings
-            .iter()
-            .any(|binding| matches!(binding.default_chord.as_str(), "up" | "down"));
+        || ["up", "down"].iter().all(|direction| {
+            loaded
+                .bindings
+                .iter()
+                .any(|binding| binding.default_chord == *direction)
+        });
     if !wheel_moves_it {
         missing.push(
             "draws a list the wheel cannot move: declare up/down keys, which the wheel arrives as, or an on_scroll",

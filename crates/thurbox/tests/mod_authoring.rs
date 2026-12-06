@@ -1557,3 +1557,21 @@ fn a_variable_named_hovered_is_not_a_hover_highlight() {
     .join("\n");
     assert!(warnings.contains("no hover highlight"), "{warnings}");
 }
+
+#[test]
+fn a_list_bound_in_one_wheel_direction_is_told_the_wheel_cannot_move_it() {
+    let warnings = warnings_for(
+        "local ui = require('lib.ui')\n\
+         return { name = 'cards', slot = 'center',\n\
+         keys = { { key = 'down', action = 'cards.next', desc = 'next' } },\n\
+         on_action = function() return true end,\n\
+         on_click = function() return true end,\n\
+         render = function()\n\
+           local items = thurbox.sessions or {}\n\
+           return ui.list({ items = items, cursor = ui.cursor('cards', items),\n\
+             row = function(s) return { { text = s.name } } end })\n\
+         end }",
+    )
+    .join("\n");
+    assert!(warnings.contains("wheel cannot move"), "{warnings}");
+}
