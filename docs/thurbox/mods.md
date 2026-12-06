@@ -97,10 +97,14 @@ changed — which is most of them, and is the single largest saving available in
 frame. But nothing checks the claim, and getting it wrong gives you a pane
 painted from a stale tree, with no error anywhere. Two things disqualify a pane:
 
-- **It writes `store` or `state` from inside `render`.** Those writes stop
-  happening on the frames the render is skipped. This is why the bundled search
-  strip is deliberately *not* pure — it leaves its content request in `store`
-  while rendering.
+- **It writes `store` or `state` from inside `render`, unless the value is one
+  the render recomputes from what it reads.** Other writes stop happening on the
+  frames the render is skipped. This is why the bundled search strip is
+  deliberately *not* pure — it leaves its content request in `store` while
+  rendering. A recomputed value, such as the row `ui.cursor` clamps its
+  selection to, is safe: writing an equal value changes nothing, and a changed
+  one invalidates the cached tree, so the next frame renders again. The session
+  list and the `mod new` starter are pure for that reason.
 - **It animates from `ctx.frame`, or from `ctx.elapsed` faster than the shared
   widgets do.** Animating at the shared rate is fine — the working spinner does,
   and the session list is pure — because the kernel keys a cached tree on that

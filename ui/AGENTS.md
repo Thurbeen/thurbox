@@ -195,8 +195,9 @@ pane from being the thing that makes the whole interface feel slow:
 
 - **Declare `pure = true` unless the render writes.** The kernel then reuses
   your last tree until something you read changes, and skips your Lua on every
-  other frame. It is only wrong if `render` writes `store`/`state` or calls
-  `command` — move those into
+  other frame. It is only wrong if `render` calls `command`, or writes
+  `store`/`state` with anything but a value it recomputes from what it reads
+  (`ui.cursor`'s clamped selection is fine) — move those into
   `on_key`/`on_action`/`on_click`/`on_context`/`on_outside`/`on_scroll`/`on_event`. Floats
   especially: a float renders every frame *even while closed*.
 - **Memoize on table identity.** The published groups (`thurbox.sessions`,
