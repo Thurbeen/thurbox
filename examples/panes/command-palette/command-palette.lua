@@ -42,6 +42,8 @@ local POSITION_WEIGHT = 100
 local THEME_SCOPE = "#"
 local ACTION_SCOPE = ">"
 local HOST_SCOPE = "@"
+local PROMPT = " ❯ "
+local PROMPT_COLS = 3
 local GRADIENT_STEPS = 6
 local GRADIENT_FROM = 0.42
 local GRADIENT_TO = 0.12
@@ -958,7 +960,11 @@ local function query_row(open, acting)
     axis = "horizontal",
     len = 1,
     children = {
-      line({ { text = " ❯ ", style = { fg = theme.accent, bold = true } } }),
+      {
+        type = "text",
+        len = PROMPT_COLS,
+        text = { { { text = PROMPT, style = { fg = theme.accent, bold = true } } } },
+      },
       {
         type = "input",
         fill = 1,
@@ -1025,7 +1031,7 @@ local function view(ctx, open)
       title = { { text = " Command palette ", style = { fg = theme.accent, bold = true } } },
       borders = "all",
       border_type = "rounded",
-      border_style = { fg = theme.accent },
+      border_style = { fg = theme.accent, bg = theme.role("modal_dim_bg") },
       style = { bg = theme.role("modal_bg") },
     },
     children = {

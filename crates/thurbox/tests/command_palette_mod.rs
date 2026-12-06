@@ -310,6 +310,7 @@ fn the_palette_opens_on_recent_items_and_acts_on_a_session_without_opening_it() 
         "the palette dims the screen and casts a shadow: {float:?}"
     );
     let recent = frame(&host);
+    assert!(recent.contains("❯ Jump, run or switch"), "{recent}");
     assert!(recent.contains("RECENT"), "{recent}");
     assert!(recent.contains("auth-refactor"), "{recent}");
     assert!(recent.contains("needs you"), "{recent}");
