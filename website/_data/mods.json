@@ -17,16 +17,6 @@
     "notes": "Requires Thurbox ≥ 2.51.7. Add the info slot to layout.lua, then press F2. Account quotas need quota-axi ≥ 0.1.58; install the optional refresh extension from the cloned mod directory. See README for setup."
   },
   {
-    "repo": "https://github.com/Thurbeen/thurbox-auto-continue",
-    "install": "git clone https://github.com/Thurbeen/thurbox-auto-continue\ncd thurbox-auto-continue\n./install.sh",
-    "platforms": [
-      "Linux",
-      "macOS",
-      "WSL (install on each host)"
-    ],
-    "notes": "Requires cargo or a prebuilt binary, Claude Code and Thurbox ≥ 2.36.2. Off by default. Follow the README to install both optional panes. Native Windows unsupported."
-  },
-  {
     "repo": "https://github.com/Thurbeen/thurbox-code-review",
     "platforms": [
       "Linux",

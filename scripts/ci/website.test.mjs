@@ -43,6 +43,15 @@ test('the site names no thurbox automations', () => {
   }
 });
 
+test('the site lists no retired mods', () => {
+  for (const path of pages()) {
+    const page = built(path);
+    for (const repo of ['thurbox-auto-continue']) {
+      assert.ok(!page.querySelector(`a[href*="${repo}"]`), `${path} links ${repo}`);
+    }
+  }
+});
+
 const retiredFleet = [
   /sync-registry\.sh|install-extension\.sh|update-from-template\.sh/,
   /use this template|is a template/i,
@@ -205,7 +214,7 @@ test('homepage presents Fleet and thurbox apart, links each official mod, and st
   assert.ok(home.querySelector('#thurbox video'), 'the demo is in the thurbox band');
 
   const section = home.querySelector('#plugins');
-  const mods = ['info-panel', 'code-review', 'auto-continue', 'fleetlens', 'doom'];
+  const mods = ['info-panel', 'code-review', 'fleetlens', 'doom'];
   for (const name of mods) {
     const repo = `https://github.com/Thurbeen/thurbox-${name}`;
     const link = section.querySelector(`a[href="${repo}"]`);
