@@ -2215,6 +2215,41 @@ fn ctrl_p_opens_the_bundled_palette_and_its_keys_view() {
 }
 
 #[test]
+fn ctrl_p_over_the_help_swaps_it_for_the_bundled_palette() {
+    let profile = Profile::new();
+    let mut tui = Tui::spawn(&profile, 40, 120);
+    tui.wait_for("No sessions yet");
+
+    tui.send(F1);
+    tui.wait_for("Keybindings");
+    tui.send(CTRL_P);
+    tui.wait_until("the palette in place of the help", |frame| {
+        frame.contains("Jump, run or switch") && !frame.contains("Keybindings")
+    });
+    tui.send(b"reload");
+    tui.wait_for("Reload the interface");
+    assert!(tui.quit().success());
+}
+
+#[test]
+fn f1_over_the_bundled_palette_goes_to_the_palette_and_opens_no_help_beneath_it() {
+    let profile = Profile::new();
+    let mut tui = Tui::spawn(&profile, 40, 120);
+    tui.wait_for("No sessions yet");
+
+    tui.send(CTRL_P);
+    tui.wait_for("Jump, run or switch");
+    tui.send(F1);
+    tui.send(b"reload");
+    tui.wait_for("Reload the interface");
+    assert!(!tui.frame().contains("Keybindings"), "{}", tui.frame());
+    tui.send(ESC);
+    tui.wait_gone("Command palette");
+    assert!(!tui.frame().contains("Keybindings"), "{}", tui.frame());
+    assert!(tui.quit().success());
+}
+
+#[test]
 fn an_interface_copied_before_the_palette_shipped_gets_it_on_ctrl_p() {
     let profile = Profile::new();
     let ui = profile.path("config/ui");
