@@ -87,10 +87,7 @@ fn sessions() -> Snapshot {
 
 fn registry(host: &LuaHost) -> Registry {
     let mut registry = Registry::default();
-    let (mut bindings, settings) = host.declarations();
-    bindings.extend(thurbox::kernel::modals::bindings());
-    registry.declare(bindings, settings);
-    registry.declare_commands(host.commands());
+    thurbox::kernel::declare_interface(&mut registry, host);
     registry
 }
 
@@ -458,6 +455,36 @@ fn an_at_sign_groups_sessions_by_the_place_they_run_on() {
     let narrowed = frame(&host);
     assert!(narrowed.contains("docs-sweep"), "{narrowed}");
     assert!(!narrowed.contains("rate-limit"), "{narrowed}");
+}
+
+#[test]
+fn paste_from_the_keys_view_issues_a_command_the_palette_may_run() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = interface(home.path());
+    let host = LuaHost::new(&ui);
+    publish(&host, &sessions());
+
+    open(&host);
+    type_text(&host, "?kernel.paste");
+    host.drain_commands();
+    press_while_open(&host, "enter");
+    let issued = host.drain_commands();
+    assert!(
+        issued.iter().any(|command| matches!(
+            command,
+            Command::Action { action, .. } if action == "kernel.paste"
+        )),
+        "{issued:?}"
+    );
+    let granted = &host.mods[palette_index(&host)].capabilities;
+    for command in &issued {
+        if let Some(needed) = command.requires() {
+            assert!(
+                granted.contains(&needed),
+                "{command:?} needs {needed:?}, the palette declares {granted:?}"
+            );
+        }
+    }
 }
 
 #[test]

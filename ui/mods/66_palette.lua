@@ -1134,6 +1134,7 @@ return {
   palette = true,
   pure = true,
   focusable = false,
+  capabilities = { "sessions" },
 
   ui_state = function()
     local open = state.palette
