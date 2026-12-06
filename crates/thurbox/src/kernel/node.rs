@@ -196,6 +196,7 @@ pub enum Node {
         source: SurfaceSource,
         scroll: u16,
         mark: Option<u16>,
+        focused: bool,
         frame: Option<Frame>,
         size: Size,
         identity: Identity,
@@ -272,6 +273,23 @@ impl Node {
                 ..
             } => Some(id),
             Node::Box { children, .. } => children.iter().find_map(Node::first_live_surface),
+            _ => None,
+        }
+    }
+
+    pub fn keyboard_surface(&self) -> Option<&str> {
+        self.focused_live_surface()
+            .or_else(|| self.first_live_surface())
+    }
+
+    fn focused_live_surface(&self) -> Option<&str> {
+        match self {
+            Node::Surface {
+                source: SurfaceSource::Session(id) | SurfaceSource::Program(id),
+                focused: true,
+                ..
+            } => Some(id),
+            Node::Box { children, .. } => children.iter().find_map(Node::focused_live_surface),
             _ => None,
         }
     }
@@ -685,6 +703,7 @@ mod tests {
             source: SurfaceSource::Session("s1".into()),
             scroll: 0,
             mark: None,
+            focused: false,
             frame: None,
             size: Size::default(),
             identity: Identity::default(),
@@ -693,6 +712,7 @@ mod tests {
             source: SurfaceSource::Program("program:mods/90_watch.lua#watch".into()),
             scroll: 0,
             mark: None,
+            focused: false,
             frame: None,
             size: Size::default(),
             identity: Identity::default(),
@@ -701,6 +721,7 @@ mod tests {
             source: SurfaceSource::Cells(vec![Vec::new()]),
             scroll: 0,
             mark: None,
+            focused: false,
             frame: None,
             size: Size::default(),
             identity: Identity::default(),
@@ -735,5 +756,28 @@ mod tests {
             Some("program:mods/90_watch.lua#watch"),
             "the mod-drawn cells are skipped rather than claiming the keys"
         );
+    }
+
+    #[test]
+    fn a_focused_surface_takes_the_keys_from_the_first_one() {
+        let surface = |id: &str, focused| Node::Surface {
+            source: SurfaceSource::Session(id.into()),
+            scroll: 0,
+            mark: None,
+            focused,
+            frame: None,
+            size: Size::default(),
+            identity: Identity::default(),
+        };
+        let tiles = |second_focused| Node::Box {
+            axis: Axis::Horizontal,
+            gap: 0,
+            children: vec![surface("s1", false), surface("s2", second_focused)],
+            frame: None,
+            size: Size::default(),
+            identity: Identity::default(),
+        };
+        assert_eq!(tiles(false).keyboard_surface(), Some("s1"));
+        assert_eq!(tiles(true).keyboard_surface(), Some("s2"));
     }
 }

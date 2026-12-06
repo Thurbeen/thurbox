@@ -191,6 +191,7 @@ fn every_field_survives_the_trip_out_and_back() {
                 frame: None,
                 scroll: 2,
                 mark: None,
+                focused: false,
                 source: SurfaceSource::Cells(vec![vec![
                     Run {
                         text: "+ added".into(),

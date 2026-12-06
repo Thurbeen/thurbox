@@ -368,6 +368,8 @@ globals:
     property: read-only
   thurbox.can_open_links:
     property: read-only
+  thurbox.focused_surfaces:
+    property: read-only
   thurbox.taken_at_ms:
     property: read-only
   thurbox.error:

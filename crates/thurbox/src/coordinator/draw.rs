@@ -471,7 +471,7 @@ impl App {
         }
         if focused {
             self.focused_session = rendered.node.first_session_surface().map(str::to_string);
-            self.focused_surface = rendered.node.first_live_surface().map(str::to_string);
+            self.focused_surface = rendered.node.keyboard_surface().map(str::to_string);
             self.focused_typing = rendered.node.has_focused_input();
         }
 
@@ -495,7 +495,7 @@ impl App {
         }
         let mut hits = Vec::new();
         let input = if focused {
-            node.first_live_surface()
+            node.keyboard_surface()
         } else {
             None
         };

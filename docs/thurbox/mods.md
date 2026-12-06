@@ -342,6 +342,7 @@ and takes no input, and the message band says why, once per failure.
 | `files.list/read` | Directory entries and file text, rooted at a session's directory. Needs the `files` capability |
 | `text.width/truncate/pad` | Display width in terminal COLUMNS, and the two cuts that spend a budget in it |
 | `thurbox.api` | The mod API contract number. It moves only when a published field is removed or changes meaning; `requires_api` in your declaration table names the one you need |
+| `thurbox.focused_surfaces` | `true` when a surface node's `focused` flag picks the surface that takes the pane's keys; nil on a thurbox that ignores the flag |
 | `session.meta` | On each `thurbox.sessions` row: the session's `ui.*` meta keys by full key (`meta["ui.note"]`). Absent when there are none, which is every row the Fleet engine publishes. Treat them as untrusted text: one line, control and invisible characters (bidi overrides, zero-width spaces, tag characters, Hangul fillers) stripped, at most 256 characters, 32 keys per session. Other keys are never published, nor is a `ui.*` key carrying such a character. The bundled list draws `ui.note` muted on the row and groups by `ui.group` |
 | `session.place` | On each `thurbox.sessions` row: the place its Fleet Task runs on, as Fleet names it (`local`, `herdr/local`, `mux/devbox`): the Task's own, else its TaskConfig's. Unlike `session.host`, which is set only off this machine, it names every runtime's `local` place too. Look it up in `thurbox.hosts` (or the Fleet's `places`) by `name` for the place's `detail`, the wording the place picker shows (`this machine (herdr)`). The default runtime's local place is listed once, as `local`: a Task may name it `<runtime>/local` (`mux/local`), so a `<runtime>/local` with no row of its own is the `local` row |
 | `thurbox.settings` | The settings in force: every `[features]` switch, plus the panel breakpoints and scrollback. Read your own switch and decline to draw when it is off — the kernel gates only what it owns |
@@ -595,7 +596,10 @@ content positioned by character measurement rather than by structure — a live
 terminal, or a diff body. You place and frame it; the kernel fills it. `scroll`
 sets how far back a terminal is scrolled, and `mark` names one row (from the top of
 the surface) the kernel draws reversed over whatever the cells are — how the
-terminal pane points at the line a search landed it on.
+terminal pane points at the line a search landed it on. A pane that declares
+`input = "session"` sends its unclaimed keys to its first live surface. A pane that
+draws several terminals marks one `focused = true`, and that one takes the keys and
+shows the caret instead.
 
 The cost of that split, which is easy to meet as a mystery rather than as a fact:
 **cells never become nodes, so a surface is invisible to anything that walks the node

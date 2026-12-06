@@ -82,6 +82,7 @@
 ---@field cells? thurbox.Line[]
 ---@field scroll? integer
 ---@field mark? integer A row to highlight, counted from the top of the surface — where a pane that scrolled a terminal to a line points at it.
+---@field focused? boolean Which surface takes the keys of a pane that declares `input = "session"` and draws several; without one, the first live surface does.
 
 ---@alias thurbox.Node thurbox.TextNode|thurbox.BoxNode|thurbox.InputNode|thurbox.SurfaceNode
 
@@ -691,6 +692,7 @@
 ---@field version string
 ---@field reloads integer
 ---@field can_open_links boolean
+---@field focused_surfaces boolean Whether a surface node's `focused` flag picks the surface that takes a pane's keys. Nil on a thurbox that ignores the flag.
 ---@field taken_at_ms integer When these rows were read.
 ---@field error? string
 ---@field focus string Which pane holds focus, by name.

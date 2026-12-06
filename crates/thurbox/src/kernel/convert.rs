@@ -218,6 +218,7 @@ fn convert_table(
                 source,
                 scroll: val_u16(fields.scroll.as_ref(), "scroll", path)?.unwrap_or(0),
                 mark: val_u16(fields.mark.as_ref(), "mark", path)?,
+                focused: val_bool(fields.focused.as_ref(), "focused", path)?.unwrap_or(false),
                 frame,
                 size,
                 identity,
@@ -856,9 +857,13 @@ pub fn to_lua(lua: &mlua::Lua, node: &Node) -> Result<Value, String> {
             source,
             scroll,
             mark,
+            focused,
             ..
         } => {
             table.set("scroll", *scroll).map_err(|e| e.to_string())?;
+            if *focused {
+                table.set("focused", true).map_err(|e| e.to_string())?;
+            }
             if let Some(mark) = mark {
                 table.set("mark", *mark).map_err(|e| e.to_string())?;
             }
@@ -1078,6 +1083,7 @@ mod tests {
             source,
             scroll: 0,
             mark: None,
+            focused: false,
             frame: None,
             size: Size::default(),
             identity: Identity::default(),

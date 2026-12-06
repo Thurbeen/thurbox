@@ -972,6 +972,7 @@ mod tests {
             source: SurfaceSource::Program(id.into()),
             scroll: 0,
             mark: None,
+            focused: false,
             frame: None,
             size: Size::default(),
             identity: Identity::default(),

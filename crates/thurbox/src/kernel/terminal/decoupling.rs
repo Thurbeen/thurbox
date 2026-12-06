@@ -426,6 +426,7 @@ impl Harness {
             source: SurfaceSource::Session(session),
             scroll: 0,
             mark: None,
+            focused: false,
             frame: None,
             size: Default::default(),
             identity: Default::default(),

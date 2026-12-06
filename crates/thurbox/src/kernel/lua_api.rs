@@ -846,6 +846,9 @@ pub static API_ROOT: Class = Class {
         leaf("version", "string"),
         leaf("reloads", "integer"),
         leaf("can_open_links", "boolean"),
+        leaf("focused_surfaces", "boolean").doc(
+            "Whether a surface node's `focused` flag picks the surface that takes a pane's keys. Nil on a thurbox that ignores the flag.",
+        ),
         leaf("taken_at_ms", "integer").doc("When these rows were read."),
         leaf("error", "string").opt(),
         leaf("focus", "string").doc("Which pane holds focus, by name."),

@@ -113,6 +113,7 @@ impl LuaHost {
         set(&table, "taken_at_ms", snapshot.taken_at_ms)?;
         set(&table, "version", env!("THURBOX_VERSION"))?;
         set(&table, "api", crate::kernel::lua_api::API)?;
+        set(&table, "focused_surfaces", true)?;
         let hover = match hovered {
             None => self.group("hover", [0, 0, 0, 0], || {
                 self.lua

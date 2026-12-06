@@ -68,6 +68,7 @@ return {
       tostring(thurbox.version),
       tostring(thurbox.reloads),
       tostring(thurbox.can_open_links),
+      tostring(thurbox.focused_surfaces),
       tostring(thurbox.taken_at_ms),
       tostring(thurbox.error),
       tostring(thurbox.focus),
