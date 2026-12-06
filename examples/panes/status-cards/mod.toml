@@ -1,0 +1,5 @@
+name = "status-cards"
+description = "The session column as cards grouped by what needs you, with the tree one key away"
+requires_thurbox = ">=2.0"
+
+pane = { source = "status_cards.lua", path = "mods/05_status-cards.lua" }

@@ -259,6 +259,10 @@ fn prune_empty(dir: &Path, removed: &Path) {
 pub const EXAMPLE_SET: &str = "examples/panes";
 
 pub const EXAMPLE_MODS: &[(&str, &str)] = &[
+    (
+        "status-cards",
+        "The session column as cards grouped by what needs you, with the tree one key away",
+    ),
     ("tasks", "A todo pane: read the snapshot, send or spawn"),
     ("top", "CPU, memory and load as gauges, parsed from `top`"),
 ];
