@@ -214,6 +214,14 @@ thurbox-cli mod install top    # a distributed pane, recorded in mods.toml
 thurbox-cli mod sync           # make the directory match the spec
 ```
 
+**Every pane with selectable items gets the mouse baseline unasked**: hover
+distinct from selection (`thurbox.hover`; `ui.list` does it), click selects,
+`hit.clicks == 2` opens, `up`/`down` keys so the wheel scrolls, pills and
+buttons on `role = "action:…"`, and each gesture also a declared key or
+`commands` entry. `ui/AGENTS.md` → **The mouse baseline** owns the checklist;
+`examples/lua/mod.lua` (what `mod new` writes) is the worked example, and
+`mod check` warns about a list pane that lacks a piece of it.
+
 Two panes are maintained **out of tree**, each its own repository, installed
 by clone:
 [`thurbox-code-review`](https://github.com/Thurbeen/thurbox-code-review) (the diff

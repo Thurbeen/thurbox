@@ -31,9 +31,10 @@ thurbox-cli mod list         # every file, where it came from, is it drawn
 ```
 
 `mod new` writes [`examples/lua/mod.lua`](../../examples/lua/mod.lua) under your
-chosen name — a pane that renders and declares a key and a setting. **Traps**
-lists the mistakes that only show at runtime. Edit it, run `check`, and it is
-live on the next save: the interface watches the directory.
+chosen name — a session list with the mouse baseline built in: hover, click to
+select, double-click to open, the wheel, an Open pill, and a key for each.
+**Traps** lists the mistakes that only show at runtime. Edit it, run `check`,
+and it is live on the next save: the interface watches the directory.
 
 **Which directory?** Two rules — `THURBOX_UI_DIR` if it is set, otherwise your own
 copy at `~/.config/thurbox/ui`. `mod dir` reports the one in force *and why*,
@@ -96,10 +97,14 @@ changed — which is most of them, and is the single largest saving available in
 frame. But nothing checks the claim, and getting it wrong gives you a pane
 painted from a stale tree, with no error anywhere. Two things disqualify a pane:
 
-- **It writes `store` or `state` from inside `render`.** Those writes stop
-  happening on the frames the render is skipped. This is why the bundled search
-  strip is deliberately *not* pure — it leaves its content request in `store`
-  while rendering.
+- **It writes `store` or `state` from inside `render`, unless the value is one
+  the render recomputes from what it reads.** Other writes stop happening on the
+  frames the render is skipped. This is why the bundled search strip is
+  deliberately *not* pure — it leaves its content request in `store` while
+  rendering. A recomputed value, such as the row `ui.cursor` clamps its
+  selection to, is safe: writing an equal value changes nothing, and a changed
+  one invalidates the cached tree, so the next frame renders again. The session
+  list and the `mod new` starter are pure for that reason.
 - **It animates from `ctx.frame`, or from `ctx.elapsed` faster than the shared
   widgets do.** Animating at the shared rate is fine — the working spinner does,
   and the session list is pure — because the kernel keys a cached tree on that
@@ -955,8 +960,9 @@ actions = { { name = "mine.search", effect = "ui-write", args = {
 
 Supported argument kinds are `string` and `uuid`; `required = true` refuses
 an omitted argument. Action IDs reserved by the kernel cannot be claimed by a
-mod. `thurbox-cli mod check` warns about raw `on_click` handlers and
-menu or click action names missing from the catalog. Key and scroll handlers
+mod. `thurbox-cli mod check` warns about an `on_click` in a mod that declares
+no catalog action, and about menu or click action names missing from the
+catalog. Key and scroll handlers
 remain available through addressed `ui input` for the active pane; give
 repeatable controls a declared semantic action.
 
@@ -965,6 +971,16 @@ repeatable controls a declared semantic action.
 The kernel hit-tests the tree it just painted, so a node becomes a click target
 by carrying identity — the same `id` / `class` / `role` a decorator matches on.
 Nothing else is declared, and there is no new node kind.
+
+A pane with selectable items gets the **mouse baseline** without being asked:
+hover distinct from selection, click selects, double-click opens, the wheel
+scrolls, pills and buttons click, and each gesture is also a key or a
+`commands` entry. [`ui/AGENTS.md`](../../ui/AGENTS.md) owns the checklist and
+its example; `mod new` writes a starter that has it. `mod check` warns about a
+pane that draws selectable items (it calls `ui.list` or `ui.cursor`, or a
+table sets `id = <item>.id`) with no `on_click`, no wheel route (`up`/`down`
+keys, `on_key` or `on_scroll`) or no hover highlight (`ui.list`, `thurbox.hover`,
+`lib.hover` or `hover_style`).
 
 For the cases where a click should do exactly what a key does, `role` names the
 verb and the kernel answers it without calling you at all:
@@ -1891,7 +1907,7 @@ below.
 
 | Example file | What it is |
 |---|---|
-| [`mod.lua`](../../examples/lua/mod.lua) | what `mod new` writes: a pane, a key, a setting |
+| [`mod.lua`](../../examples/lua/mod.lua) | what `mod new` writes: a session list with the mouse baseline |
 | [`composite.lua`](../../examples/lua/composite.lua) | the worked `run` example — git status and log, on the session's own host |
 | [`events.lua`](../../examples/lua/events.lua) | the worked `on_event` example — selects a session the moment it blocks, with a palette command to switch it off |
 | [`layout.lua`](../../examples/lua/layout.lua) | an arrangement putting the two panes above in a column beside the agent |

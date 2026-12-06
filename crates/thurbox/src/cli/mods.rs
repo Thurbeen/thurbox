@@ -293,6 +293,9 @@ fn check() -> Result<CommandOutput, String> {
 
     let mut warnings = Vec::new();
     let sources = crate::kernel::bundled::sources(&dir);
+    let registry = declared(&host);
+    let catalog = registry.action_catalog();
+    let owns_an_action = |name: &str| catalog.iter().any(|entry| entry.owner == name);
     for (index, loaded) in host.mods.iter().enumerate() {
         if let Some(reason) = host.undiscoverable(index) {
             warnings.push(json!({ "file": loaded.path, "warning": reason }));
@@ -312,8 +315,9 @@ fn check() -> Result<CommandOutput, String> {
         ) {
             continue;
         }
+        let advertised_any = owns_an_action(&loaded.name);
         for handler in host.raw_gesture_handlers(index) {
-            if handler == "on_key" || handler == "on_scroll" {
+            if handler == "on_key" || handler == "on_scroll" || advertised_any {
                 continue;
             }
             warnings.push(json!({
@@ -323,8 +327,6 @@ fn check() -> Result<CommandOutput, String> {
             }));
         }
     }
-    let registry = declared(&host);
-    let catalog = registry.action_catalog();
     for loaded in &host.mods {
         for action in loaded
             .bindings
@@ -359,10 +361,18 @@ fn check() -> Result<CommandOutput, String> {
     let literal_values =
         regex::Regex::new(r#"^\s*['"][^'"]+['"](?:\s*,\s*['"][^'"]+['"])*\s*(?:--.*)?$"#)
             .expect("literal assignments");
-    for loaded in &host.mods {
+    for (index, loaded) in host.mods.iter().enumerate() {
         let Ok(source) = std::fs::read_to_string(dir.join(&loaded.path)) else {
             continue;
         };
+        if !matches!(
+            sources.get(&loaded.path),
+            Some(crate::kernel::bundled::Source::Bundled)
+        ) {
+            for missing in mouse_baseline(&source, loaded, &host.raw_gesture_handlers(index)) {
+                warnings.push(json!({ "file": loaded.path, "warning": missing }));
+            }
+        }
         let mut constants = std::collections::BTreeMap::new();
         for line in source.lines() {
             let Some((names, values)) = line
@@ -462,6 +472,48 @@ fn check() -> Result<CommandOutput, String> {
         }),
         human,
     ))
+}
+
+const LIST_CALLS: [&str; 2] = ["ui.list(", "ui.cursor("];
+const HOVER_SOURCES: [&str; 4] = ["ui.list(", "thurbox.hover", "lib.hover", "hover_style"];
+
+static ITEM_IDENTITY: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(r"[{,]\s*id\s*=\s*[A-Za-z_][A-Za-z0-9_]*\.id\b").expect("item id pattern")
+});
+
+fn mouse_baseline(
+    source: &str,
+    loaded: &crate::kernel::host::Mod,
+    handlers: &[&str],
+) -> Vec<&'static str> {
+    if !LIST_CALLS.iter().any(|call| source.contains(call)) && !ITEM_IDENTITY.is_match(source) {
+        return Vec::new();
+    }
+    let mut missing = Vec::new();
+    if !handlers.contains(&"on_click") {
+        missing.push(
+            "draws a list but has no on_click, so a click on a row does nothing: select the row on a click, open it when hit.clicks == 2",
+        );
+    }
+    let wheel_moves_it = handlers.contains(&"on_scroll")
+        || handlers.contains(&"on_key")
+        || ["up", "down"].iter().all(|direction| {
+            loaded
+                .bindings
+                .iter()
+                .any(|binding| binding.default_chord == *direction)
+        });
+    if !wheel_moves_it {
+        missing.push(
+            "draws a list the wheel cannot move: declare up/down keys, which the wheel arrives as, or an on_scroll",
+        );
+    }
+    if !HOVER_SOURCES.iter().any(|hover| source.contains(hover)) {
+        missing.push(
+            "draws a list with no hover highlight: draw it with ui.list, or light the row thurbox.hover names (lib/hover.lua)",
+        );
+    }
+    missing
 }
 
 fn declared(host: &crate::kernel::host::LuaHost) -> crate::kernel::registry::Registry {
@@ -832,7 +884,7 @@ mod tests {
     fn the_starter_answers_to_the_name_it_was_given() {
         let body = STARTER.replace("example", "notes");
         assert!(body.contains("name = \"notes\""));
-        assert!(body.contains("notes.refresh"));
+        assert!(body.contains("notes.open"));
         assert!(!body.contains("example"), "no stale name is left behind");
     }
 
