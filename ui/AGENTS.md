@@ -45,13 +45,13 @@ thurbox-cli mod sync               # after editing mods.toml by hand
 
 **Asked for a different look, reach for a mod before a setting.** A request to
 change how thurbox looks or behaves on screen, such as a session view, a palette, a
-status line or an overview, may exist as an opt-in look. Run
-`thurbox-cli mod available` first. If one fits, read its recipe (the `README.md` in
-its folder, or else its `mod.toml` and Lua). Tell the person which keys it claims
-and which capabilities it declares. Then `thurbox-cli mod install <name>` turns
-it on and `thurbox-cli mod remove <name>` turns it off. A look places itself, so
-do not edit `layout.lua` for it. Do not add a settings row or a config key to
-switch it either: installing is the switch.
+status line or an overview, may exist as a look in its own repository. The
+repository docs list them (`docs/thurbox/mods.md` → Looks kept in their own
+repositories). Read the look's `README.md` and tell the person which keys it claims
+and which capabilities it declares. Then `thurbox-cli mod install git+<url>` turns
+it on and `thurbox-cli mod remove <name>` turns it off. A look places itself, so do
+not edit `layout.lua` for it. Do not add a settings row or a config key to switch
+it either: installing is the switch.
 
 A mod that carries a program or a data file is a **repository**, and `git+<url>`
 (or a `.git` suffix, or `git@host:path`) clones it into `<interface dir>/<name>/`,

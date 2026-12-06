@@ -1910,33 +1910,14 @@ want to undo, undo it in the Interface tab.
 
 ## Examples you can install
 
-The panes under `examples/panes/` install by bare name, and none of them is
-bundled. `thurbox-cli mod available` lists them, each with the description from its
-`mod.toml`. Four more files under `examples/lua/` are copied by hand. They exist
-because "every pane is a file" is easier to believe from a pane you added yourself
-than from prose.
+Two example panes under `examples/panes/`, neither of them bundled, plus four files
+under `examples/lua/` you copy by hand. They exist because "every pane is a file" is
+easier to believe from a pane you added yourself than from prose.
 
-A pane here can also be an **opt-in look**. A look changes how thurbox looks or
-behaves. thurbox does not ship it in the default interface. Installing a look turns
-it on, and removing it turns it off. Each takes one command, so an agent can run
-it for you:
-
-```bash
-thurbox-cli mod install <name>   # on
-thurbox-cli mod remove <name>    # off: the pane, its spec entry and its record
-```
-
-A look has no settings row and no screen to find it on, by design. A look places
-itself, as a strip, a float or a `switch` slot occupant with a pill. The install is
-then the only step: it needs no `layout.lua` edit, and an interface that installs
-nothing keeps the default arrangement. A look's folder carries a `README.md` as its
-recipe. The recipe says what the look draws, which keys it claims and which
-capabilities it declares, so the agent can tell you before it installs.
-
-The `tasks` and `top` panes are not looks. They are examples to read and copy
-from, and each needs its `layout.lua` line. Installing one is a convenience over
-`cp`, and it becomes yours the moment you edit it. For panes kept elsewhere, see
-[Panes kept in their own repositories](#panes-kept-in-their-own-repositories)
+**They are examples, not a catalogue.** They are here to be read and copied from,
+not a set thurbox maintains on your behalf — installing one is a convenience over
+`cp`, and it becomes yours the moment you edit it. For panes meant to be *used*
+rather than read, see [Panes kept in their own repositories](#panes-kept-in-their-own-repositories)
 below.
 
 | Example | What it is |
@@ -1979,8 +1960,8 @@ that session's host — so moving the cursor onto a session over SSH shows the r
 box's load, with nothing in the mod knowing what SSH is.
 
 `layout.lua` is the half people forget: adding a pane is two edits, the mod and
-the slot. The `tasks` and `top` panes each name a slot of their own, and a slot no
-arrangement places is a pane that loads and never draws. `mod check` **fails** on exactly that and
+the slot. Both panes name a slot of their own, and a slot no arrangement places is
+a pane that loads and never draws. `mod check` **fails** on exactly that and
 prints the line to add, so it is caught rather than puzzled over:
 
 ```console
@@ -2107,6 +2088,35 @@ reading:
 
 No pane ships a file viewer, though nothing withholds one: `files.list/read` is
 published, rooted at a session's directory, to a pane that declares `files`.
+
+### Looks kept in their own repositories
+
+A **look** is a pane set that changes how thurbox looks or behaves. thurbox does
+not ship it. Installing a look turns it on, and removing it turns it off. Each is
+one command, so an agent can run it for you. A look has no settings row, by design.
+
+| Look | What it draws | Keys |
+|---|---|---|
+| [`thurbox-status-cards`](https://github.com/Thurbeen/thurbox-status-cards) | the session column as cards grouped by state: needs you, working, ready, idle | `Alt+V` |
+| [`thurbox-command-palette`](https://github.com/Thurbeen/thurbox-command-palette) | one fuzzy search over sessions, actions, transcripts and themes; `?` lists every key | `Ctrl+Space` |
+| [`thurbox-zen-rail`](https://github.com/Thurbeen/thurbox-zen-rail) | a rail of status dots in place of the hidden session list | `F9`, `Alt+J` |
+| [`thurbox-mission-control`](https://github.com/Thurbeen/thurbox-mission-control) | every session as a live tile, in three layouts | `Alt+O` |
+| [`thurbox-modeline`](https://github.com/Thurbeen/thurbox-modeline) | one status row above the footer | none |
+
+```bash
+thurbox-cli mod install git+https://github.com/Thurbeen/thurbox-<look>   # on
+thurbox-cli mod remove <name>       # off: the name `mod list` shows
+```
+
+A look places itself, as a strip, a float or a `switch` slot occupant with a pill.
+So the install is the only step: it needs no `layout.lua` edit, and an interface
+that installs nothing keeps the default arrangement. The five share one keymap. Its
+chords are free in the shipped interface and reachable from a focused agent pane.
+Inside a look the same letters mean the same thing: `j`/`k` move, `enter` opens,
+`v` changes the view, `n` goes to the next session that needs you, and `esc`
+leaves. Each repository's `README.md` is the look's recipe. It names the keys the
+look claims and the capabilities it declares, so the agent can tell you before it
+installs.
 
 ## Managing panes
 
