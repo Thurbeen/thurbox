@@ -2215,6 +2215,40 @@ fn ctrl_p_opens_the_bundled_palette_and_its_keys_view() {
 }
 
 #[test]
+fn an_interface_copied_before_the_palette_shipped_gets_it_on_ctrl_p() {
+    let profile = Profile::new();
+    let ui = profile.path("config/ui");
+    let mut tui = Tui::spawn(&profile, 40, 120);
+    tui.wait_for("No sessions yet");
+    assert!(tui.quit().success());
+
+    let palette = ui.join("mods/66_palette.lua");
+    match std::fs::remove_file(&palette) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        removed => removed.expect("an interface copied before the palette shipped"),
+    }
+    let manifest = ui.join(".bundled.json");
+    let mut delivered: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_str(&std::fs::read_to_string(&manifest).expect("manifest"))
+            .expect("manifest json");
+    delivered.remove("mods/66_palette.lua");
+    std::fs::write(&manifest, serde_json::Value::Object(delivered).to_string())
+        .expect("older manifest");
+
+    let mut tui = Tui::spawn(&profile, 40, 120);
+    tui.wait_for("No sessions yet");
+    tui.send(CTRL_P);
+    tui.wait_until("the bundled palette, not the kernel's", |frame| {
+        frame.contains("Jump, run or switch") && !frame.contains("type to filter commands")
+    });
+    assert!(
+        palette.is_file(),
+        "the palette was not delivered to the existing interface"
+    );
+    assert!(tui.quit().success());
+}
+
+#[test]
 fn the_palette_lists_the_kernels_clipboard_actions() {
     let profile = Profile::new();
     let mut tui = Tui::spawn(&profile, 40, 120);
