@@ -174,7 +174,7 @@ sandbox as ui/ applies: no os, io, debug, package or print, four node kinds
 only, snapshot-read and command-write, and theme roles rather than colours. A
 look must place itself: after `mod install`, `mod check` passes with no
 `layout.lua` edit, and an interface without the look keeps the default
-arrangement. Its README names every key and capability it declares.
+arrangement. A look's README names every key and capability it declares.
 
 Hold them to the same structure and coherence rubric as ui/, and more strictly
 for being examples: intention-revealing names, one thing per function, no

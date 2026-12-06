@@ -1916,24 +1916,25 @@ bundled. `thurbox-cli mod available` lists them, each with the description from 
 because "every pane is a file" is easier to believe from a pane you added yourself
 than from prose.
 
-Some of them are **opt-in looks**: a pane that changes how thurbox looks or
-behaves for whoever wants it, kept out of the interface thurbox ships. A look is
-turned on by installing it and off by removing it. Each one is one command, so
-an agent can do it for you:
+A pane here can also be an **opt-in look**. A look changes how thurbox looks or
+behaves. thurbox does not ship it in the default interface. Installing a look turns
+it on, and removing it turns it off. Each takes one command, so an agent can run
+it for you:
 
 ```bash
 thurbox-cli mod install <name>   # on
-thurbox-cli mod remove <name>    # off: file, spec entry and record
+thurbox-cli mod remove <name>    # off: the pane, its spec entry and its record
 ```
 
-There is no settings row for a look and no screen to find it on, by design. A look
-places itself, as a strip, a float or a `switch` slot occupant with a pill. The
-install is then the only step: it needs no `layout.lua` edit, and an interface
-that installs nothing keeps the default arrangement. The folder's `README.md` is
-its recipe. It says what the look draws, which keys it claims and which
+A look has no settings row and no screen to find it on, by design. A look places
+itself, as a strip, a float or a `switch` slot occupant with a pill. The install is
+then the only step: it needs no `layout.lua` edit, and an interface that installs
+nothing keeps the default arrangement. A look's folder carries a `README.md` as its
+recipe. The recipe says what the look draws, which keys it claims and which
 capabilities it declares, so the agent can tell you before it installs.
 
-The rest are examples to read and copy from. Installing one is a convenience over
+The `tasks` and `top` panes are not looks. They are examples to read and copy
+from, and each needs its `layout.lua` line. Installing one is a convenience over
 `cp`, and it becomes yours the moment you edit it. For panes kept elsewhere, see
 [Panes kept in their own repositories](#panes-kept-in-their-own-repositories)
 below.
@@ -1978,8 +1979,8 @@ that session's host — so moving the cursor onto a session over SSH shows the r
 box's load, with nothing in the mod knowing what SSH is.
 
 `layout.lua` is the half people forget: adding a pane is two edits, the mod and
-the slot. Both panes name a slot of their own, and a slot no arrangement places is
-a pane that loads and never draws. `mod check` **fails** on exactly that and
+the slot. The `tasks` and `top` panes each name a slot of their own, and a slot no
+arrangement places is a pane that loads and never draws. `mod check` **fails** on exactly that and
 prints the line to add, so it is caught rather than puzzled over:
 
 ```console
