@@ -6,11 +6,11 @@ use serde_json::Value;
 use crate::change_request::ChangeRequestStatus;
 use crate::condition::{Condition, ConditionStatus, condition};
 use crate::follow::{declared_changes, marked_by};
-use crate::forge::{ChangeState, Checks, ReviewDecision};
+use crate::forge::{ChangeState, Checks, ReviewDecision, ReviewState};
 use crate::meta::{Millis, Object};
 use crate::result::Outcome;
-use crate::session::AgentState;
-use crate::talk::{DECLARED_QUESTION, PARENT_LABEL};
+use crate::session::{AgentState, SessionState};
+use crate::talk::{DECLARED_QUESTION, PARENT_LABEL, PARENT_UID_LABEL};
 use crate::task::TaskStatus;
 
 pub const NEEDS_ATTENTION: &str = "NeedsAttention";
@@ -55,7 +55,9 @@ pub struct Attention {
 
 impl Attention {
     pub fn holds(&self, id: &str) -> bool {
-        self.held.iter().any(|prefix| id.starts_with(prefix))
+        self.held
+            .iter()
+            .any(|h| h == id || (h.ends_with('/') && id.starts_with(h.as_str())))
     }
 }
 
@@ -70,6 +72,11 @@ pub fn attention(tasks: &[Object], change_requests: &[Object]) -> Attention {
         .iter()
         .map(|o| (o.metadata.name.as_str(), o))
         .collect();
+    let live: Vec<(&str, &str)> = tasks
+        .iter()
+        .filter(|t| !t.is_deleting())
+        .map(|t| (t.metadata.name.as_str(), t.metadata.uid.as_str()))
+        .collect();
     let mut out = Attention::default();
     for task in tasks.iter().filter(|t| !t.is_deleting()) {
         let name = task.metadata.name.as_str();
@@ -79,6 +86,7 @@ pub fn attention(tasks: &[Object], change_requests: &[Object]) -> Attention {
                 name,
                 st: &st,
                 changes: &changes,
+                live: &live,
                 out: &mut out,
             }
             .collect(),
@@ -115,6 +123,20 @@ pub fn advance(before: &BTreeMap<String, Item>, now: &Attention) -> BTreeMap<Str
     next
 }
 
+fn approved(cr: &ChangeRequestStatus) -> bool {
+    match cr.review_decision.as_ref().map(|d| d.value) {
+        Some(ReviewDecision::Approved) => true,
+        Some(ReviewDecision::None) => {
+            cr.reviews.iter().any(|r| r.state == ReviewState::Approved)
+                && !cr
+                    .reviews
+                    .iter()
+                    .any(|r| r.state == ReviewState::ChangesRequested)
+        }
+        _ => false,
+    }
+}
+
 fn status_or_empty(status: &Value) -> Value {
     if status.is_null() {
         Value::Object(Default::default())
@@ -128,7 +150,16 @@ struct Facts<'a> {
     name: &'a str,
     st: &'a TaskStatus,
     changes: &'a BTreeMap<&'a str, &'a Object>,
+    live: &'a [(&'a str, &'a str)],
     out: &'a mut Attention,
+}
+
+enum Worker {
+    Working,
+    Blocked,
+    Idle,
+    Absent,
+    Unknown,
 }
 
 enum Busy {
@@ -183,9 +214,38 @@ impl Facts<'_> {
         self.change_requests();
     }
 
-    fn blocked(&mut self) {
+    fn worker(&self) -> Worker {
         match self.st.agent_state {
-            Some(AgentState::Attention) => {
+            Some(AgentState::Working) => Worker::Working,
+            Some(AgentState::Attention) => Worker::Blocked,
+            Some(AgentState::Idle) => Worker::Idle,
+            Some(AgentState::Unknown) => Worker::Unknown,
+            None if self.st.session.is_none()
+                || matches!(
+                    self.st.session_state,
+                    Some(SessionState::Lost | SessionState::Gone)
+                ) =>
+            {
+                Worker::Absent
+            }
+            None => Worker::Unknown,
+        }
+    }
+
+    fn parent_will_act(&self) -> bool {
+        let labels = &self.task.metadata.labels;
+        let Some(parent) = labels.get(PARENT_LABEL) else {
+            return false;
+        };
+        let uid = labels.get(PARENT_UID_LABEL);
+        self.live
+            .iter()
+            .any(|(name, live_uid)| name == parent && uid.is_none_or(|u| u == live_uid))
+    }
+
+    fn blocked(&mut self) {
+        match self.worker() {
+            Worker::Blocked => {
                 let act = self.commands(&["fleet attach TASK"]);
                 let since = self.st.activity.as_ref().map(|a| a.at);
                 self.raise(
@@ -196,13 +256,13 @@ impl Facts<'_> {
                     since,
                 );
             }
-            Some(AgentState::Unknown) => self.hold("Blocked"),
+            Worker::Unknown => self.hold("Blocked"),
             _ => {}
         }
     }
 
     fn questions(&mut self) {
-        if self.task.metadata.labels.contains_key(PARENT_LABEL) {
+        if self.parent_will_act() {
             return;
         }
         let open: Vec<(String, String)> = self
@@ -235,6 +295,9 @@ impl Facts<'_> {
     }
 
     fn outcome(&mut self) {
+        if self.parent_will_act() {
+            return;
+        }
         let Some(result) = &self.st.result else {
             return;
         };
@@ -373,10 +436,7 @@ impl Facts<'_> {
         if state != ChangeState::Open {
             return;
         }
-        let approved = cr
-            .review_decision
-            .as_ref()
-            .is_some_and(|d| d.value == ReviewDecision::Approved);
+        let approved = approved(cr);
         let busy = self.busy(cr);
         let act = Act {
             commands: Vec::new(),
@@ -426,10 +486,10 @@ impl Facts<'_> {
         if !reached {
             return;
         }
-        match self.st.agent_state {
-            Some(AgentState::Idle) => {}
-            Some(AgentState::Unknown) | None => return self.hold(rest),
-            _ => return,
+        match self.worker() {
+            Worker::Idle | Worker::Absent => {}
+            Worker::Unknown => return self.hold(rest),
+            Worker::Working | Worker::Blocked => return,
         }
         let names: Vec<&str> = head.failing.iter().map(|f| f.name.as_str()).collect();
         let summary = if names.is_empty() {
@@ -476,10 +536,10 @@ impl Facts<'_> {
         if self.undelivered() || self.thread_waits_on_worker(cr) {
             return Busy::Yes;
         }
-        match self.st.agent_state {
-            Some(AgentState::Working) => Busy::Yes,
-            Some(AgentState::Idle | AgentState::Attention) => Busy::No,
-            Some(AgentState::Unknown) | None => Busy::Unknown,
+        match self.worker() {
+            Worker::Working => Busy::Yes,
+            Worker::Idle | Worker::Blocked | Worker::Absent => Busy::No,
+            Worker::Unknown => Busy::Unknown,
         }
     }
 
@@ -734,16 +794,6 @@ mod tests {
     }
 
     #[test]
-    fn a_childs_question_goes_to_its_parent() {
-        let mut t = task(
-            "t",
-            json!({"declared": [{"kind": "Question", "id": "q1", "text": "?"}]}),
-        );
-        t.metadata.labels.insert(PARENT_LABEL.into(), "p".into());
-        assert!(attention(&[t], &[]).items.is_empty());
-    }
-
-    #[test]
     fn every_item_names_where_to_act() {
         let t = task(
             "t",
@@ -872,5 +922,167 @@ mod tests {
                 .items
                 .is_empty()
         );
+    }
+}
+
+#[cfg(test)]
+mod worker_parent_and_review_edges {
+    use super::*;
+    use serde_json::json;
+
+    const URL: &str = "https://forge.test/acme/widgets/pull/7";
+
+    fn object(
+        kind: &str,
+        name: &str,
+        uid: &str,
+        labels: Value,
+        spec: Value,
+        status: Value,
+    ) -> Object {
+        serde_json::from_value(json!({
+            "apiVersion": "fleet/v1alpha1", "kind": kind,
+            "metadata": {"name": name, "uid": uid, "labels": labels},
+            "spec": spec, "status": status
+        }))
+        .unwrap()
+    }
+
+    fn task(name: &str, status: Value) -> Object {
+        object("Task", name, "u1", json!({}), json!({}), status)
+    }
+
+    fn change(name: &str, uid: &str, status: Value) -> Object {
+        object(
+            "ChangeRequest",
+            name,
+            uid,
+            json!({}),
+            json!({"url": URL}),
+            status,
+        )
+    }
+
+    fn open(decision: &str, reviews: Value) -> Value {
+        json!({
+            "state": {"value": "open", "seq": 1},
+            "head": {"id": "h1", "checks": "passed", "seq": 1, "firstSeenAt": 1},
+            "reviewDecision": {"value": decision, "seq": 1},
+            "mergeable": {"value": true, "reason": null},
+            "reviews": reviews,
+            "branches": {"base": "main", "default": "main"}
+        })
+    }
+
+    fn following(extra: Value) -> Value {
+        let mut st = json!({
+            "declared": [{"kind": "ChangeRequest", "url": URL, "name": "cr"}],
+            "forge": {"changes": {"cr": {"uid": "c1", "cursor": 1}}}
+        });
+        for (k, v) in extra.as_object().unwrap() {
+            st[k] = v.clone();
+        }
+        st
+    }
+
+    fn ids(a: &Attention) -> Vec<&str> {
+        a.items.iter().map(|i| i.id.as_str()).collect()
+    }
+
+    #[test]
+    fn an_approving_review_approves_where_the_forge_requires_none() {
+        let approved = json!([{"id": "r1", "author": "ann", "state": "approved", "head": "h1"}]);
+        let t = task("t", following(json!({"agentState": "idle"})));
+        assert_eq!(
+            ids(&attention(
+                std::slice::from_ref(&t),
+                &[change("cr", "c1", open("none", approved))]
+            )),
+            vec!["task/t/Merge/cr"]
+        );
+        let disputed = json!([
+            {"id": "r1", "author": "ann", "state": "approved", "head": "h1"},
+            {"id": "r2", "author": "bob", "state": "changes-requested", "head": "h1"}
+        ]);
+        assert_eq!(
+            ids(&attention(
+                &[t],
+                &[change("cr", "c1", open("none", disputed))]
+            )),
+            vec!["task/t/Review/cr"]
+        );
+    }
+
+    #[test]
+    fn a_gone_session_is_a_worker_that_will_not_act() {
+        for st in [
+            json!({"sessionState": "Gone"}),
+            json!({"sessionState": "Lost"}),
+            json!({}),
+        ] {
+            let a = attention(
+                &[task("t", following(st.clone()))],
+                &[change("cr", "c1", open("approved", json!([])))],
+            );
+            assert_eq!(ids(&a), vec!["task/t/Merge/cr"], "{st}");
+            assert!(!a.holds("task/t/Blocked"), "{st}");
+        }
+        let starting = attention(
+            &[task(
+                "t",
+                following(json!({"sessionState": "Running",
+                    "session": {"id": "s1", "host": "local", "key": "k1"}})),
+            )],
+            &[change("cr", "c1", open("approved", json!([])))],
+        );
+        assert!(starting.items.is_empty());
+        assert!(starting.holds("task/t/Merge/cr"));
+        assert!(starting.holds("task/t/Blocked"));
+    }
+
+    #[test]
+    fn a_childs_outcome_goes_to_a_parent_that_exists() {
+        let parent = object("Task", "p", "up", json!({}), json!({}), json!({}));
+        let child = |status: Value| {
+            object(
+                "Task",
+                "c",
+                "uc",
+                json!({"gateway.fleet.dev/parent": "p", "gateway.fleet.dev/parent-uid": "up"}),
+                json!({}),
+                status,
+            )
+        };
+        let stuck = json!({"sessionState": "Gone",
+            "result": {"outcome": "stuck", "generation": 1},
+            "declared": [{"kind": "Question", "id": "q1", "text": "?"}]});
+        assert!(
+            attention(&[parent, child(stuck.clone())], &[])
+                .items
+                .is_empty()
+        );
+        assert_eq!(
+            ids(&attention(&[child(stuck)], &[])),
+            vec!["task/c/Outcome/1", "task/c/Question/q1"],
+            "an orphan's parent will not act"
+        );
+    }
+
+    #[test]
+    fn a_held_change_holds_no_other_change() {
+        let t = task(
+            "t",
+            json!({
+                "agentState": "idle",
+                "declared": [
+                    {"kind": "ChangeRequest", "url": URL, "name": "cr"},
+                    {"kind": "ChangeRequest", "url": URL, "name": "cr-2"}
+                ],
+                "forge": {"changes": {"cr": {"uid": "c1", "cursor": 1}, "cr-2": {"uid": "c2", "cursor": 1}}}
+            }),
+        );
+        let a = attention(&[t], &[change("cr-2", "c2", open("approved", json!([])))]);
+        assert!(a.holds("task/t/Merge/cr"));
+        assert!(!a.holds("task/t/Merge/cr-2"));
     }
 }

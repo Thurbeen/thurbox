@@ -16,7 +16,7 @@ it. Each fact has one owner already, and a stored copy can drift
 3. An item clears when its facts change. Nothing marks an item read.
    Nothing snoozes an item.
 4. An item appears only when no agent and no controller will act. A child
-   Task's Question goes to its parent, so it is not an item.
+   Task's Question and result go to its parent, so they are not items.
 5. An Unknown observation raises no item and clears no item.
 6. Every item has a stable id. A view notifies once per id.
 7. Everyone who reads the Fleet sees every item.
@@ -27,7 +27,7 @@ it. Each fact has one owner already, and a stored copy can drift
 | --- | --- | --- |
 | Blocked | The agent waits on a permission or on input (`agentState: attention`). | `fleet attach TASK` |
 | Question | A declared Question has no answer in `status.answered`, and the Task has no parent. | `fleet send TASK --answers ID` |
-| Outcome | The result's outcome is `stuck` or `failed`, for the delivered brief's generation. | The summary; then `fleet amend TASK`, `fleet restart TASK` or `fleet delete task TASK` |
+| Outcome | The result's outcome is `stuck` or `failed`, for the delivered brief's generation, and the Task has no parent. | The summary; then `fleet amend TASK`, `fleet restart TASK` or `fleet delete task TASK` |
 | Repair | The Task or its forge status has a `NeedsAttention` reason. | The fix for that reason |
 | Review | A counted PR is ready (not a draft), not approved, and the worker is not busy. | The PR URL |
 | Checks | Checks failed on a counted PR's current head (draft or ready), the failure reached the worker, and the worker is idle. | The PR URL and the failing checks' URLs |
@@ -42,6 +42,14 @@ Each item has an id:
 | Outcome | `task/TASK/Outcome/GENERATION` |
 | Repair | `task/TASK/Repair/Task/REASON` or `task/TASK/Repair/Forge/REASON` |
 | Review, Checks, Merge | `task/TASK/Review/CHANGE`, `task/TASK/Checks/CHANGE`, `task/TASK/Merge/CHANGE` |
+
+A Task has a parent when its `gateway.fleet.dev/parent` label names a Task
+that exists, with the uid in `gateway.fleet.dev/parent-uid`. A child whose
+parent is gone raises its Questions and its result as items.
+
+A PR is approved when its `reviewDecision` is `approved`. A forge that
+requires no review reports `none`. Then a PR is approved when a review on
+the current head approves it and no review on that head requests changes.
 
 `CHANGE` is the name of the ChangeRequest that the Task declared. A new
 generation, a new reason or a new change is a new place to act, so it gets a
@@ -81,7 +89,12 @@ PR:
   unresolved and its newest note does not carry the worker mark
   (`<!-- fleet:worker UID -->`).
 
-An `unknown` agent state makes the worker's state Unknown.
+The worker is absent when the Task has no session, or the session is `Lost`
+or `Gone`. Fleet then clears `agentState`. An absent worker is not busy and
+counts as idle, because it will not act.
+
+An `unknown` agent state makes the worker's state Unknown. An absent
+`agentState` on a session that is still there is Unknown too.
 
 ### The failure reached the worker
 
@@ -95,8 +108,8 @@ A check failure reached the worker when both are true:
 `fleet_api::attention::attention` returns the items and the *held* id
 prefixes. A held prefix names items whose facts are Unknown:
 
-- An `unknown` or absent agent state holds Blocked. It also holds each
-  Review, Checks and Merge item that depends on the worker's state.
+- An Unknown worker state holds Blocked. It also holds each Review, Checks
+  and Merge item that depends on the worker's state.
 - A declared change with no mirror yet, or a mirror with no `state` or no
   `branches`, holds that change's items.
 - A `mergeable` value of `null` holds Merge.
@@ -104,7 +117,9 @@ prefixes. A held prefix names items whose facts are Unknown:
   items of its source.
 - A Task status that does not parse holds every item of the Task.
 
-A watcher keeps an item whose id is held. A watcher never raises a held item.
+A held id ends with `/` when it holds every id below it. Any other held id
+holds itself only. A watcher keeps an item whose id is held. A watcher never
+raises a held item.
 
 ## The command
 
@@ -116,7 +131,9 @@ fleet attention --watch --json --poll-ms 500
 
 Each item has `id`, `task`, `kind`, `summary`, `act` and an optional
 `since`. `act` holds `commands` and `urls`. `--watch` streams `raised`,
-`cleared` and `synced` events by item id; the events are in
+`cleared` and `synced` events by item id. A list reads each object on its
+own, so `--watch` reports a read only when the next read gives the same
+items. The events are in
 [the command line](contracts.md#the-command-line). The command reads the
 store and takes no lease.
 
