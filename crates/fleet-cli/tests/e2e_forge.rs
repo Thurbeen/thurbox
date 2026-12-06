@@ -69,6 +69,7 @@ fn open_change(notes: Vec<Note>) -> ChangeSnapshot {
         },
         reviews: Vec::new(),
         notes,
+        branches: None,
     }
 }
 

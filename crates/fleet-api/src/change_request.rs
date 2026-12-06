@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::condition::Condition;
 use crate::forge::{
-    ChangeRef, ChangeState, Checks, FailingCheck, Mergeable, Note, NoteKind, Review,
+    Branches, ChangeRef, ChangeState, Checks, FailingCheck, Mergeable, Note, NoteKind, Review,
     ReviewDecision, Threads,
 };
 use crate::meta::Millis;
@@ -196,6 +196,8 @@ pub struct ChangeRequestStatus {
     pub notes: Vec<StoredNote>,
     #[serde(default)]
     pub dropped_before: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branches: Option<Branches>,
 }
 
 #[cfg(test)]

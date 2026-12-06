@@ -190,6 +190,7 @@ fn change(state: ChangeState) -> ChangeSnapshot {
         threads: Threads { unresolved: 0 },
         reviews: Vec::new(),
         notes: Vec::new(),
+        branches: None,
     }
 }
 

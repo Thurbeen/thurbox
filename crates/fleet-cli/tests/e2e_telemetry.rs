@@ -408,6 +408,7 @@ fn open_change() -> ChangeSnapshot {
         threads: Threads { unresolved: 0 },
         reviews: Vec::new(),
         notes: Vec::new(),
+        branches: None,
     }
 }
 

@@ -541,6 +541,7 @@ pub fn snapshot(
         threads: Threads { unresolved },
         reviews,
         notes,
+        branches: None,
     })
 }
 
