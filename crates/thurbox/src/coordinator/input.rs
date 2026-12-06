@@ -427,8 +427,11 @@ impl App {
             && self.modals.kind() != Some(kind)
             && self.host.palette_provider().is_some()
         {
-            self.with_modal_world(|modals, world| modals.abandon(world));
-            self.modals.close();
+            if self.modals.is_open() {
+                self.with_modal_world(|modals, world| modals.abandon(world));
+                self.modals.close();
+                self.republish();
+            }
             if self.open_mod_palette() {
                 return;
             }

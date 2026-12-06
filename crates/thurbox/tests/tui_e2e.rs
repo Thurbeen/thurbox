@@ -2232,6 +2232,28 @@ fn ctrl_p_over_the_help_swaps_it_for_the_bundled_palette() {
 }
 
 #[test]
+fn ctrl_p_over_a_theme_preview_restores_the_saved_theme_on_esc() {
+    let profile = Profile::new();
+    let mut tui = Tui::spawn(&profile, 40, 120);
+    tui.wait_for("◐ Default");
+
+    tui.send(CTRL_Y);
+    tui.wait_for("/ filter themes");
+    tui.send(b"\x1b[B");
+    tui.wait_until("the picker to preview another theme", |frame| {
+        !frame.contains("◐ Default")
+    });
+    tui.send(CTRL_P);
+    tui.wait_for("Jump, run or switch");
+    tui.send(b"#tokyo");
+    tui.wait_for("◐ Tokyo Night");
+    tui.send(ESC);
+    tui.wait_gone("Command palette");
+    tui.wait_for("◐ Default");
+    assert!(tui.quit().success());
+}
+
+#[test]
 fn f1_over_the_bundled_palette_goes_to_the_palette_and_opens_no_help_beneath_it() {
     let profile = Profile::new();
     let mut tui = Tui::spawn(&profile, 40, 120);
