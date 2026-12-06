@@ -95,7 +95,11 @@ fn registry(host: &LuaHost) -> Registry {
 }
 
 fn publish(host: &LuaHost, snapshot: &Snapshot) {
-    let themes = Themes::load(None);
+    publish_themed(host, snapshot, None);
+}
+
+fn publish_themed(host: &LuaHost, snapshot: &Snapshot, theme: Option<&str>) {
+    let themes = Themes::load(theme);
     let diffs = thurbox::kernel::diff::DiffStore::new();
     let repos = thurbox::kernel::repos::RepoStore::new();
     host.publish(&Published {
@@ -363,6 +367,74 @@ fn a_hash_previews_themes_without_saving_and_only_enter_keeps_one() {
         themes_asked(&host),
         vec![("tokyo-night".to_string(), false)],
         "enter keeps the theme, and is the one command that saves it"
+    );
+}
+
+#[test]
+fn enter_keeps_the_previewed_theme_after_the_preview_becomes_current() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = interface(home.path());
+    let host = LuaHost::new(&ui);
+    publish(&host, &sessions());
+    open(&host);
+    type_text(&host, "#");
+    press_while_open(&host, "down");
+    let (second, _) = themes_asked(&host)
+        .pop()
+        .expect("down previews the next theme");
+
+    publish_themed(&host, &sessions(), Some(&second));
+    press_while_open(&host, "enter");
+    assert_eq!(
+        themes_asked(&host),
+        vec![(second, false)],
+        "the row under the cursor stays the theme it previewed"
+    );
+}
+
+#[test]
+fn local_sorts_first_among_hosts_whatever_their_names() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = interface(home.path());
+    let host = LuaHost::new(&ui);
+    let places = [
+        "mike", "alpha", "zulu", "bravo", "yankee", "charlie", "xray",
+    ];
+    let mut snapshot = Snapshot {
+        sessions: places
+            .iter()
+            .map(|place| {
+                let mut session = row(&format!("on-{place}"), "api", "idle");
+                session.place = Some(format!("{place}/box"));
+                session
+            })
+            .collect(),
+        ..sessions()
+    };
+    snapshot.sessions.push(row("at-home", "api", "idle"));
+    publish(&host, &snapshot);
+
+    open(&host);
+    type_text(&host, "@");
+    let grouped = frame(&host);
+    let headings: Vec<&str> = grouped
+        .lines()
+        .filter_map(|line| line.split_once("│  @ "))
+        .filter_map(|(_, rest)| rest.split_whitespace().next())
+        .collect();
+    assert_eq!(
+        headings,
+        [
+            "local",
+            "alpha/box",
+            "bravo/box",
+            "charlie/box",
+            "mike/box",
+            "xray/box",
+            "yankee/box",
+            "zulu/box"
+        ],
+        "{grouped}"
     );
 }
 

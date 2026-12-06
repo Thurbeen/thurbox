@@ -349,9 +349,8 @@ local function action_rows(needle)
   return sorted(found)
 end
 
-local function theme_rows(needle)
+local function theme_rows(needle, kept)
   local found = {}
-  local current = thurbox.theme and thurbox.theme.name
   for _, choice in ipairs((thurbox.theme and thurbox.theme.choices) or {}) do
     local label = THEME_PREFIX .. choice.display_name
     local score = best_of(needle, { choice.display_name, choice.name })
@@ -365,7 +364,7 @@ local function theme_rows(needle)
         end
         item.positions = shifted
       end
-      item.score = score + (choice.name == current and 1 or 0)
+      item.score = score + (choice.name == kept and 1 or 0)
       found[#found + 1] = item
     end
   end
@@ -393,7 +392,10 @@ local function host_rows(needle)
     end
   end
   table.sort(places, function(a, b)
-    return (a == "local") ~= (b == "local") and a == "local" or a < b
+    if (a == "local") ~= (b == "local") then
+      return a == "local"
+    end
+    return a < b
   end)
   local rows = {}
   for _, place in ipairs(places) do
@@ -476,11 +478,11 @@ local function transcript_rows(needle)
   return found
 end
 
-local function build(query, recent)
+local function build(query, recent, kept_theme)
   local scope, needle = scope_of(query)
   local rows = {}
   if scope == "themes" then
-    local themes = theme_rows(needle)
+    local themes = theme_rows(needle, kept_theme)
     append(rows, "THEMES · " .. #themes, themes)
   elseif scope == "actions" then
     append(rows, "ACTIONS", action_rows(needle))
@@ -516,7 +518,7 @@ local function rows_for(open)
   memo.query, memo.sessions, memo.registry = query, t.sessions, t.registry
   memo.theme, memo.search, memo.selected = t.theme, t.search, selected
   memo.recent = open.recent_serial
-  memo.rows, memo.scope = build(query, open.recent)
+  memo.rows, memo.scope = build(query, open.recent, open.theme_before)
   return memo.rows, memo.scope
 end
 
