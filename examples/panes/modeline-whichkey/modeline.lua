@@ -2,8 +2,19 @@ local theme = require("lib.theme")
 local ui = require("lib.ui")
 
 local LEADER_ACTION = "whichkey.open"
-local STATE_ORDER =
-  { "working", "running", "blocked", "done", "background", "idle", "error", "unreachable" }
+local STATE_ORDER = {
+  "working",
+  "running",
+  "blocked",
+  "done",
+  "background",
+  "idle",
+  "stopped",
+  "failed",
+  "unreachable",
+  "uncovered",
+  "unreported",
+}
 local GAP = "  "
 
 local function selected_session()
@@ -75,7 +86,7 @@ local function state_spans()
     if counts[status] then
       local spec = theme.status(status)
       spans[#spans + 1] = {
-        text = spec.glyph .. " " .. counts[status] .. GAP,
+        text = GAP .. spec.glyph .. " " .. counts[status],
         style = { fg = spec.color, bold = true },
       }
     end
@@ -90,7 +101,10 @@ local function context_spans(session)
     return {}
   end
   return {
-    { text = string.format("ctx %d%% ", math.floor(percent + 0.5)), style = { fg = theme.info } },
+    {
+      text = string.format("%sctx %d%%", GAP, math.floor(percent + 0.5)),
+      style = { fg = theme.info },
+    },
   }
 end
 
@@ -125,6 +139,7 @@ end
 local function right_spans(session)
   local spans = state_spans()
   append(spans, context_spans(session))
+  spans[#spans + 1] = { text = " " }
   return spans
 end
 
@@ -141,7 +156,7 @@ return {
     local spare = ctx.width - width_of(left) - width_of(right)
     local line = {}
     append(line, left)
-    if spare > 0 then
+    if spare >= 0 then
       line[#line + 1] = { text = string.rep(" ", spare) }
       append(line, right)
     end

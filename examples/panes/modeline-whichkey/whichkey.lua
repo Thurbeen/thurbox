@@ -5,9 +5,11 @@ local LEADER_ACTION = "whichkey.open"
 local CHORD = "whichkey.chord"
 local SPARE_LETTERS = "abcdefghijklmnopqrstuvwxyz0123456789"
 local MAX_COLUMNS = 4
-local KEY_CHIP_WIDTH = 6
-local FRAME_ROWS = 4
-local ROWS_BELOW_SHEET = 2
+local MIN_CELL_WIDTH = 26
+local ARROW = " → "
+local CELL_GAP = "  "
+local BORDER_ROWS = 2
+local MODELINE_AND_FOOTER_ROWS = 2
 local HINT = "esc close · ⌫ up a level · from the key registry, so rebinds show here"
 
 local function letter_candidates(label)
@@ -162,17 +164,19 @@ end
 local function entry_cell(entry, width)
   local chord_of = not entry.children and ui.chord(entry.action)
   local hint = chord_of and (" " .. ui.short_chord(chord_of)) or ""
-  local label_width = math.max(1, width - KEY_CHIP_WIDTH - text.width(hint) - 2)
+  local chip = " " .. entry.letter .. " "
+  local fixed = text.width(chip) + text.width(ARROW) + text.width(hint) + text.width(CELL_GAP)
+  local label_width = math.max(1, width - fixed)
   local label = text.pad(text.truncate(entry_label(entry), label_width), label_width)
   local label_style = entry.children and { fg = theme.info, bold = true } or { fg = theme.text }
   return {
     {
-      text = " " .. entry.letter .. " ",
+      text = chip,
       style = { fg = theme.warn, bg = theme.role("selection_bg"), bold = true },
     },
-    { text = " → ", style = { fg = theme.muted } },
+    { text = ARROW, style = { fg = theme.muted } },
     { text = label, style = label_style },
-    { text = hint .. "  ", style = { fg = theme.hint } },
+    { text = hint .. CELL_GAP, style = { fg = theme.hint } },
   }
 end
 
@@ -226,14 +230,19 @@ return {
     end
     local level, path = level_at(typed)
     local inner = ctx.width - 2
-    local columns = math.max(1, math.min(MAX_COLUMNS, #level.children))
+    local fitting = math.floor((inner - 1) / MIN_CELL_WIDTH)
+    local columns = math.max(1, math.min(MAX_COLUMNS, fitting, #level.children))
     local cell_width = math.floor((inner - 1) / columns)
     local lines = grid(level.children, columns, cell_width)
     lines[#lines + 1] = {}
-    lines[#lines + 1] =
-      { { text = text.pad(HINT, inner - 1, "right"), style = { fg = theme.muted } } }
-    local rows = #lines + FRAME_ROWS - 2
-    local reserved = ROWS_BELOW_SHEET + (thurbox.chrome.status_rows or 0)
+    lines[#lines + 1] = {
+      {
+        text = text.pad(text.truncate(HINT, inner - 1), inner - 1, "right"),
+        style = { fg = theme.muted },
+      },
+    }
+    local rows = #lines + BORDER_ROWS
+    local reserved = MODELINE_AND_FOOTER_ROWS + (thurbox.chrome.status_rows or 0)
     return {
       float = {
         at = { x = 0, y = math.max(0, ctx.height - rows - reserved) },

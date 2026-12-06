@@ -1016,6 +1016,7 @@ fn the_modeline_example_names_the_selected_place_branch_diff_and_state_counts() 
         selected,
         row("auth-refactor", "api-server", "blocked"),
         row("docs-sweep", "thurbox", "idle"),
+        failed_row("crashed", "thurbox"),
     ]);
     publish(&host, &world);
     paint(&host, "sessions", 40, 10, true);
@@ -1029,10 +1030,83 @@ fn the_modeline_example_names_the_selected_place_branch_diff_and_state_counts() 
         "◐ 1",
         "◆ 1",
         "○ 1",
+        "✗ 1",
     ] {
         assert!(
             line.contains(expected),
             "{expected:?} missing from {line:?}"
         );
     }
+}
+
+fn failed_row(name: &str, repo: &str) -> SessionRow {
+    SessionRow {
+        status: SessionState::Failed,
+        ..row(name, repo, "idle")
+    }
+}
+
+fn whichkey_key(host: &LuaHost, name: &str, ch: Option<char>) {
+    let key = KeyPress {
+        name: name.to_string(),
+        ch,
+        ..KeyPress::default()
+    };
+    host.on_key(index_of(host, "whichkey"), &key).expect("key");
+}
+
+fn sheet_entries(host: &LuaHost, width: u16, height: u16) -> usize {
+    text(&paint(host, "whichkey", width, height, false))
+        .iter()
+        .map(|line| line.matches('→').count())
+        .sum()
+}
+
+#[test]
+fn the_whichkey_sheet_shows_every_entry_at_any_width_and_closes_on_its_keys() {
+    let (_ui, host) = host_with_the_modeline_example();
+    publish(&host, &sample());
+    let whichkey = index_of(&host, "whichkey");
+
+    host.on_action(whichkey, "whichkey.open").expect("open");
+    let wide = sheet_entries(&host, 160, 40);
+    assert!(wide > 1, "the sheet lists the registry's groups");
+
+    whichkey_key(&host, "p", Some('p'));
+    let panels = sheet_entries(&host, 160, 40);
+    assert!(text(&paint(&host, "whichkey", 160, 40, false))
+        .join("\n")
+        .contains("Panels"));
+    for (width, height) in [(80, 24), (40, 30)] {
+        let sheet = text(&paint(&host, "whichkey", width, height, false)).join("\n");
+        assert!(
+            sheet.contains("open settings") && sheet.contains("esc close"),
+            "labels and the hint stay readable at {width}x{height}:\n{sheet}"
+        );
+        assert_eq!(
+            sheet_entries(&host, width, height),
+            panels,
+            "every entry stays visible at {width}x{height}"
+        );
+    }
+    whichkey_key(&host, "backspace", None);
+    assert_eq!(
+        sheet_entries(&host, 160, 40),
+        wide,
+        "backspace goes up a level"
+    );
+    whichkey_key(&host, "backspace", None);
+    assert_eq!(
+        sheet_entries(&host, 160, 40),
+        0,
+        "backspace at the top closes"
+    );
+
+    host.on_action(whichkey, "whichkey.open").expect("open");
+    whichkey_key(&host, "esc", None);
+    assert_eq!(sheet_entries(&host, 160, 40), 0, "esc closes");
+
+    host.on_action(whichkey, "whichkey.open").expect("open");
+    host.on_action(whichkey, "whichkey.open").expect("close");
+    assert_eq!(sheet_entries(&host, 160, 40), 0, "the leader again closes");
 }

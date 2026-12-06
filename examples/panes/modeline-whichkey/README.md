@@ -8,9 +8,11 @@ Two panes in one mod:
   the agent reports it.
 - **A which-key sheet**: a leader chord opens a sheet of next keys at the bottom
   of the screen. The sheet is built from the key registry, so a rebound key and
-  another mod's action appear in it. Its first level lists the groups of the
-  help overlay; each group lists its actions. The chord typed so far shows in
-  the modeline. Choosing an entry runs the action, as the command palette does.
+  another mod's action appear in it. Its first level lists the groups that
+  the registry gives each key; a palette command without a key is listed under
+  its mod's name. Each group lists its actions. The chord typed so far shows in
+  the modeline. Choosing an entry runs the action with
+  `command("action", …)` and passes it no arguments.
 
 The kernel footer stays. The modeline adds one row and replaces nothing.
 
@@ -40,6 +42,14 @@ While the sheet is open:
 
 A click outside the sheet closes it.
 Rebind `whichkey.open` in the help overlay (`F1`) like any other key.
+
+Some terminals do not send `alt+space`. On Windows the console can open the
+window menu instead. macOS Terminal sends a non-breaking space unless "Use
+Option as Meta key" is on. Rebind the leader there.
+
+Each level gives one letter or digit per entry, so a group shows at most 36
+actions. An action past that is not in the sheet; the command palette still
+lists it.
 
 ## Capabilities
 
