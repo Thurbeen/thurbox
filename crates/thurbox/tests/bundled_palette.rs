@@ -189,7 +189,10 @@ fn type_text(host: &LuaHost, text: &str) {
 }
 
 fn frame(host: &LuaHost) -> String {
-    let (width, height) = (110, 30);
+    frame_at(host, 110, 30)
+}
+
+fn frame_at(host: &LuaHost, width: u16, height: u16) -> String {
     let rendered = host
         .render(
             palette_index(host),
@@ -455,6 +458,29 @@ fn an_at_sign_groups_sessions_by_the_place_they_run_on() {
     let narrowed = frame(&host);
     assert!(narrowed.contains("docs-sweep"), "{narrowed}");
     assert!(!narrowed.contains("rate-limit"), "{narrowed}");
+}
+
+#[test]
+fn a_narrow_window_still_shows_the_query() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = interface(home.path());
+    let host = LuaHost::new(&ui);
+    publish(&host, &sessions());
+
+    open(&host);
+    type_text(&host, "auth");
+    let narrow = frame_at(&host, 40, 20);
+    assert!(
+        narrow
+            .lines()
+            .any(|line| line.contains("auth") && line.contains('❯')),
+        "{narrow}"
+    );
+    let wide = frame(&host);
+    assert!(
+        wide.contains("# themes"),
+        "the chips stay when there is room: {wide}"
+    );
 }
 
 #[test]

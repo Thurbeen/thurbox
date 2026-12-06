@@ -24,6 +24,7 @@ local NEEDS_YOU_SHOWN = 3
 local PREVIEW_COLS = 34
 local PREVIEW_MIN_INNER = 76
 local MAX_COLS = 100
+local MIN_QUERY_COLS = 20
 local MAX_ROWS = 24
 local MIN_COLS = 30
 local MIN_ROWS = 10
@@ -1012,11 +1013,14 @@ local function footer(scope, acting)
   return spans, "scope: " .. scope .. " "
 end
 
-local function query_row(open, acting)
+local function query_row(open, acting, inner)
   local chip_spans = chips()
   local chip_cols = 0
   for _, span in ipairs(chip_spans) do
     chip_cols = chip_cols + widgets.len(span.text)
+  end
+  if inner - PROMPT_COLS - chip_cols < MIN_QUERY_COLS then
+    chip_spans, chip_cols = {}, 0
   end
   return {
     type = "box",
@@ -1098,7 +1102,7 @@ local function view(ctx, open)
       style = { bg = theme.role("modal_bg") },
     },
     children = {
-      query_row(open, acting),
+      query_row(open, acting, inner),
       rule,
       body_row(open, acting, list_cols, preview_cols, rows - BORDER - CHROME_ROWS),
       rule,
