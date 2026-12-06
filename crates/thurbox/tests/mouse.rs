@@ -810,6 +810,40 @@ fn a_float_may_ask_to_open_at_a_point() {
     assert_eq!((float.cols, float.rows), (Some(10), Some(4)));
 }
 
+const BACKDROPPED: &str = r#"
+return {
+  name = "backdropped",
+  slot = "float",
+  floats = true,
+  render = function()
+    return { float = { cols = 10, rows = 4, dim = true, shadow = true }, type = "text", text = "x" }
+  end,
+}
+"#;
+
+#[test]
+fn a_float_may_dim_the_screen_behind_it_and_cast_a_shadow() {
+    let (_home, host) = host_with(&[
+        ("90_anchored.lua", ANCHORED),
+        ("91_backdropped.lua", BACKDROPPED),
+    ]);
+    let asked = host
+        .render(index_of(&host, "backdropped"), float_ctx())
+        .expect("render")
+        .float
+        .expect("it floats");
+    assert!(asked.dim && asked.shadow, "{asked:?}");
+    let plain = host
+        .render(index_of(&host, "anchored"), float_ctx())
+        .expect("render")
+        .float
+        .expect("it floats");
+    assert!(
+        !plain.dim && !plain.shadow,
+        "a float dims nothing unless it asks: {plain:?}"
+    );
+}
+
 #[test]
 fn a_malformed_anchor_is_reported_by_name() {
     let (_home, host) = host_with(&[("91_misanchored.lua", MISANCHORED)]);
