@@ -50,17 +50,17 @@ by a **relative symlink** from that CLI's own directory (`.claude/skills/<name>`
 `.agents/skills/` and symlinked, never the other way round. opencode
 auto-discovers `.claude/skills/`, so those symlinks serve it too — don't mirror
 anything under `.opencode/skills/`, which would double-register it.
-
-`skills/` is different: it holds the skills thurbox's **users** install, not
-references for working on this repository. `skills/thurbox-ui` teaches any
-coding agent to edit a running interface. A user installs it with
-`npx skills add Thurbeen/thurbox --skill thurbox-ui`.
 [thurview](https://github.com/Thurbeen/thurview), the guided-review publisher,
 is maintained in its own repository and is not vendored here. Slash
 commands are the one kind opencode does **not** auto-discover, so a new one goes
 in both `.claude/commands/` and `.opencode/commands/`, kept in sync by hand.
 A minimal [`opencode.json`](opencode.json) declares the `$schema` for editor
 validation.
+
+`skills/` is different: it holds the skills thurbox's **users** install, not
+references for working on this repository. `skills/thurbox-ui` teaches any
+coding agent to edit a running interface. A user installs it with
+`npx skills add Thurbeen/thurbox --skill thurbox-ui`.
 
 ### The publish gate
 

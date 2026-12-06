@@ -25,7 +25,8 @@ mistakes that look like success. `README.md` is the API reference.
 thurbox-cli mod new <name>   # mods/90_<name>.lua, which loads and checks clean
 ```
 
-Add its slot to `layout.lua` when the slot is new. Build on `lib/ui.lua`
+A pane in a slot the layout already places needs no other edit. A new slot
+needs one line in `layout.lua`: `mod check` prints it. Build on `lib/ui.lua`
 (`ui.panel`, `ui.list`, `ui.cursor`, `ui.row`), not on raw nodes.
 
 ## 3. Give every pane with selectable items the mouse baseline
@@ -68,10 +69,10 @@ end,
 thurbox-cli mod check
 ```
 
-It loads the interface as thurbox does and exits non-zero on failure. Do not
-report an edit as done without it. Read its warnings too: a pane no layout
-places, a pill the band drops, a chord another mod holds, and a list pane that
-lacks a piece of the mouse baseline.
+It loads the interface as thurbox does. It exits non-zero when a file does not
+load and when a pane loads but no layout places it. Do not report an edit as
+done without it. Read its warnings too: a pill the band drops, a chord another
+mod holds, and a list pane that lacks a piece of the mouse baseline.
 
 ## 5. Install, do not copy
 
@@ -88,7 +89,8 @@ working copy: a dirty tree stops `mod update`.
 
 ## Do not break the way back
 
-`layout.lua` and `lib/` are shared by every pane. Add a file instead of editing
-them; put helpers of your own in a module such as `lib/mine.lua`. A shipped file
+`layout.lua` and `lib/` are shared by every pane. Never edit a `lib/` file; put
+helpers of your own in a module such as `lib/mine.lua`. In `layout.lua`, add
+only the line `mod check` prints. A shipped file
 is restored from `Ctrl+,` → `]` → `r`. A file you added is turned off with
 `space` on its row in that tab. Always tell the user which files you changed.
