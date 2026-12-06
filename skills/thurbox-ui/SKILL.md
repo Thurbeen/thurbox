@@ -16,8 +16,11 @@ thurbox-cli mod dir     # the live directory, and the rule that chose it
 ```
 
 The directory holds `AGENTS.md` and `README.md`. thurbox writes both, and they
-match the installed binary. Read `AGENTS.md` before the first edit: it lists the
-mistakes that look like success. `README.md` is the API reference.
+match the installed binary. `mod dir` only reports the path. If the directory or
+its `AGENTS.md` is missing, thurbox has not set it up yet: run step 2's
+`thurbox-cli mod new <name>` first, which creates it. Read `AGENTS.md` before
+the first edit: it lists the mistakes that look like success. `README.md` is
+the API reference.
 
 ## 2. Start from the starter
 
