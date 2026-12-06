@@ -5,7 +5,7 @@ local zen = {}
 zen.OWNER = "zen-rail"
 zen.RAIL_COLS = 5
 
-local NEEDS_YOU = { blocked = true, done = true, error = true, failed = true, unreachable = true }
+local NEEDS_YOU = { blocked = true, done = true, failed = true, unreachable = true }
 
 local ordered_cache = {}
 
@@ -27,17 +27,18 @@ function zen.ordered()
     list[index] = session
   end
   table.sort(list, before)
-  ordered_cache.src, ordered_cache.list = sessions, list
+  local at = {}
+  for index, session in ipairs(list) do
+    at[session.id] = index
+  end
+  ordered_cache.src, ordered_cache.list, ordered_cache.at = sessions, list, at
   return list
 end
 
 function zen.find(id)
-  for index, session in ipairs(zen.ordered()) do
-    if session.id == id then
-      return session, index
-    end
-  end
-  return nil
+  local list = zen.ordered()
+  local index = ordered_cache.at[id]
+  return index and list[index] or nil, index
 end
 
 function zen.after(id, step, wanted)

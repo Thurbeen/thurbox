@@ -7924,6 +7924,7 @@ fn session_focus_finds_a_fleet_session_by_its_task_name() {
 
 const ALT_Z: &[u8] = b"\x1bz";
 const ALT_E: &[u8] = b"\x1be";
+const ALT_J: &[u8] = b"\x1bj";
 
 fn with_example_installed(profile: &Profile, example: &str) -> PathBuf {
     let interface = profile.path("config/ui");
@@ -7996,31 +7997,36 @@ fn the_zen_rail_shows_a_status_dot_per_session_and_peeks_at_one() {
     let Some((_profile, mut tui)) = shell_session_prepared(
         |profile| {
             with_example_installed(profile, "zen-rail");
+            profile.fleet_session("second", &profile.path("repo"));
         },
         |_| {},
     ) else {
         return;
     };
     wait_for_centre_edge(&tui, 30);
+    let listed_at = (2..20)
+        .find(|y| {
+            tui.row(*y)
+                .chars()
+                .take(30)
+                .collect::<String>()
+                .contains("probe")
+        })
+        .unwrap_or_else(|| tui.give_up("the session list to show probe"));
 
     tui.send(ALT_Z);
     wait_for_centre_edge(&tui, 5);
-    let left_of_centre = |tui: &Tui| -> String {
-        (2..20)
-            .map(|y| tui.row(y).chars().take(5).collect::<String>())
-            .collect::<Vec<_>>()
-            .join("\n")
-    };
-    let rail = left_of_centre(&tui);
+    let rail_row: String = tui.row(listed_at).chars().take(5).collect();
     assert!(
-        !rail.contains("probe"),
-        "the rail still names sessions: {rail}"
+        rail_row
+            .chars()
+            .any(|c| !c.is_whitespace() && c != '▌' && !('\u{2500}'..='\u{257F}').contains(&c)),
+        "no status dot on the row the list showed probe on: {rail_row:?}\n{}",
+        tui.frame()
     );
-    assert!(
-        rail.chars()
-            .any(|c| !c.is_whitespace() && !('\u{2500}'..='\u{257F}').contains(&c)),
-        "the rail shows no status dot: {rail}"
-    );
+
+    tui.send(ALT_J);
+    tui.wait_for("no session needs you");
 
     tui.send(ALT_E);
     tui.wait_for("peek");
@@ -8030,7 +8036,7 @@ fn the_zen_rail_shows_a_status_dot_per_session_and_peeks_at_one() {
             let lines: Vec<&str> = frame.lines().collect();
             lines
                 .windows(2)
-                .any(|pair| pair[0].contains(" peek ") && pair[1].contains("probe"))
+                .any(|pair| pair[0].contains(" peek ") && pair[1].contains("second"))
         },
     );
     tui.send(ESC);

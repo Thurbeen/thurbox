@@ -77,10 +77,13 @@ end
 
 local function show(step)
   local from = store[PEEK] or store.selected
-  local session = zen.after(from, step)
+  local current = store.selected
+  local session = zen.after(from, step, function(candidate)
+    return candidate.id ~= current
+  end)
   store[PEEK] = session and session.id or nil
   if not session then
-    command("message", { text = "no session to peek at" })
+    command("message", { text = "no other session to peek at" })
   end
 end
 
@@ -118,7 +121,7 @@ return {
     if not session then
       return false
     end
-    if key.key == "esc" or (key.alt and key.key == "e") then
+    if key.key == "esc" then
       close()
     elseif key.key == "j" or key.key == "down" then
       show(1)

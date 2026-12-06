@@ -8,32 +8,39 @@ local function level_of(tree)
   return frame and frame.border_type == "thick" and "focused" or "inactive"
 end
 
-local function dot(session, selected, inner)
-  local status = theme.status(session.status)
+local function list_rows(node, out)
+  if node.role == "row" and node.id then
+    out[#out + 1] = node.id
+    return out
+  end
+  for _, child in ipairs(node.children or {}) do
+    list_rows(child, out)
+  end
+  return out
+end
+
+local function dot(id, session, selected, inner)
   local bar = selected and theme.role("selection_bg") or nil
+  local glyph, colour = "·", theme.muted
+  if session then
+    local status = theme.status(session.status)
+    glyph, colour = status.glyph, status.color
+  end
   return {
-    { text = selected and "▌" or " ", style = { fg = theme.accent, bg = bar }, id = session.id },
-    { text = status.glyph, style = { fg = status.color, bg = bar, bold = true }, id = session.id },
-    { text = string.rep(" ", math.max(0, inner - 2)), style = { bg = bar }, id = session.id },
+    { text = selected and "▌" or " ", style = { fg = theme.accent, bg = bar }, id = id },
+    { text = glyph, style = { fg = colour, bg = bar, bold = session ~= nil }, id = id },
+    { text = string.rep(" ", math.max(0, inner - 2)), style = { bg = bar }, id = id },
   }
 end
 
 local function rail(tree, ctx)
   local level = level_of(tree)
   local inner = math.max(1, (ctx.width or zen.RAIL_COLS) - 2)
-  local rows = math.max(0, (ctx.height or 0) - 2)
-  local list = zen.ordered()
-  local spacing = #list * 2 <= rows and 2 or 1
   local selected = store.selected
   local lines = {}
-  for _, session in ipairs(list) do
-    if #lines >= rows then
-      break
-    end
-    lines[#lines + 1] = dot(session, session.id == selected, inner)
-    if spacing == 2 then
-      lines[#lines + 1] = { { text = "" } }
-    end
+  for _, id in ipairs(list_rows(tree, {})) do
+    local session = zen.find(id)
+    lines[#lines + 1] = dot(id, session, session ~= nil and id == selected, inner)
   end
   return {
     type = "box",
@@ -95,14 +102,14 @@ return {
       group = "Panels",
     },
     {
-      key = "alt+n",
+      key = "alt+j",
       action = "zen_rail.jump",
       desc = "jump to the next session that needs you",
       scope = "global",
       group = "Navigation",
     },
     {
-      key = "alt+b",
+      key = "alt+h",
       action = "zen_rail.back",
       desc = "go back to the session you jumped from",
       scope = "global",
