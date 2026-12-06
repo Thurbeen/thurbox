@@ -2271,7 +2271,7 @@ thurbox-cli shows the recipe to the agent:
 | Command | Human output | JSON |
 |---|---|---|
 | `mod install` | the recipe's path, and one line per topic another mod shares | `agent: {name, recipe, text, provides, accepts, matches}` |
-| `mod update` | the same lines under each entry that moved | `entries[].agent` (no `text`) |
+| `mod update`, `mod sync` | the same lines under each entry that moved | `entries[].agent` (no `text`) |
 | `mod remove` | the mods that accepted a topic of the removed mod, then the whole recipe | `agent`, read before the files go |
 | `mod guide [<name>]` | every installed mod's topics and matches; with a name, its recipe | `mods[]` |
 
@@ -2279,8 +2279,12 @@ Each `matches` row is `{topic, provided_by, accepted_by}`: the other
 installed mods on each side of one of this mod's topics.
 
 A cloned mod's recipe stays in its working copy, at `<name>/RECIPE.md`. A
-package fetched file by file keeps a copy at `recipes/<name>.md` in the
-interface directory, and `mod remove` deletes it. `mods.lock` records each
+package fetched file by file keeps a copy in the interface directory's
+`recipes/`, named after the entry's pane (`mods/70_ledger.lua` keeps
+`recipes/mods-70_ledger.md`). `install` fetches the recipe before it writes
+anything, so a package that names a recipe it does not ship installs nothing.
+An update that drops or renames the recipe deletes the old copy, and
+`mod remove` deletes the copy with the mod. `mods.lock` records each
 entry's `[agent]`, with `recipe` rewritten to that local path, so
 `mod guide` works offline.
 

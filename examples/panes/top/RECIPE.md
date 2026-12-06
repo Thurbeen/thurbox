@@ -9,7 +9,8 @@ six busiest processes. `F7` opens it from anywhere.
 
 ## Interface
 
-- Reads: `thurbox.sessions` (the selected session's id) and `thurbox.runs`.
+- Reads: `store.selected` and `thurbox.sessions` (the selected session),
+  and `thurbox.runs`.
 - Runs: `top -bn1` (Linux) or `top -l 1` (macOS) in the selected session's
   host, every 2 seconds while the pane draws. It declares the `run`
   capability for that.

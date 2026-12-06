@@ -180,7 +180,7 @@ fn new(name: &str) -> Result<CommandOutput, String> {
     }
     human.push_str(
         "\n  to share it: a repository with a mod.toml, and a RECIPE.md for the agent \
-         that installs it (docs/thurbox/mods.md, \"A recipe for the user's agent\")",
+         that installs it:\n    https://github.com/Thurbeen/thurbox/blob/main/docs/thurbox/mods.md#a-recipe-for-the-users-agent",
     );
     Ok(CommandOutput::new(
         json!({
