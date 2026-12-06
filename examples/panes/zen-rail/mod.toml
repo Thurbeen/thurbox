@@ -1,0 +1,15 @@
+name = "zen-rail"
+description = "Collapse the session list to a rail of status dots, peek at a session, jump to the one that needs you"
+requires_thurbox = ">=2.0"
+
+[[pane]]
+source = "rail.lua"
+path = "mods/56_zen_rail.lua"
+
+[[pane]]
+source = "peek.lua"
+path = "mods/57_zen_peek.lua"
+
+[[module]]
+source = "zen.lua"
+path = "lib/zen-rail/zen.lua"

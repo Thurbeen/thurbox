@@ -261,6 +261,10 @@ pub const EXAMPLE_SET: &str = "examples/panes";
 pub const EXAMPLE_MODS: &[(&str, &str)] = &[
     ("tasks", "A todo pane: read the snapshot, send or spawn"),
     ("top", "CPU, memory and load as gauges, parsed from `top`"),
+    (
+        "zen-rail",
+        "Collapse the session list to a rail of status dots, peek at a session, jump to the one that needs you",
+    ),
 ];
 
 pub struct Resolved {

@@ -7921,3 +7921,156 @@ fn session_focus_finds_a_fleet_session_by_its_task_name() {
     );
     assert!(tui.quit().success());
 }
+
+const ALT_Z: &[u8] = b"\x1bz";
+const ALT_E: &[u8] = b"\x1be";
+
+fn with_example_installed(profile: &Profile, example: &str) -> PathBuf {
+    let interface = profile.path("config/ui");
+    copy_tree(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui"),
+        &interface,
+    );
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/panes")
+        .join(example);
+    for verb in [
+        vec!["mod", "install", source.to_str().expect("utf-8 path")],
+        vec!["mod", "check"],
+    ] {
+        let mut cli = Command::new(env!("CARGO_BIN_EXE_thurbox-cli"));
+        profile.apply(&mut cli);
+        let output = cli
+            .env("THURBOX_UI_DIR", &interface)
+            .args(&verb)
+            .output()
+            .expect("run thurbox-cli");
+        assert!(
+            output.status.success(),
+            "thurbox-cli {verb:?} failed:\n{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    interface
+}
+
+fn centre_left_edge(tui: &Tui) -> Option<usize> {
+    let corners = ['╭', '┏', '┌'];
+    tui.row(1)
+        .chars()
+        .enumerate()
+        .filter(|(_, c)| corners.contains(c))
+        .map(|(x, _)| x)
+        .find(|x| *x > 0)
+}
+
+fn wait_for_centre_edge(tui: &Tui, x: usize) {
+    tui.wait_until(&format!("the centre pane to start at column {x}"), |_| {
+        centre_left_edge(tui) == Some(x)
+    });
+}
+
+#[test]
+fn the_zen_rail_mod_narrows_the_session_column_to_a_rail_and_gives_it_back() {
+    let profile = Profile::new();
+    with_example_installed(&profile, "zen-rail");
+    let mut tui = Tui::spawn(&profile, 30, 120);
+    tui.wait_for("No sessions yet");
+    wait_for_centre_edge(&tui, 30);
+
+    tui.send(ALT_Z);
+    tui.wait_gone("No sessions yet");
+    wait_for_centre_edge(&tui, 5);
+    let top = tui.row(1);
+    assert!(top.contains('≡'), "the rail has no title mark: {top:?}");
+
+    tui.send(ALT_Z);
+    tui.wait_for("No sessions yet");
+    wait_for_centre_edge(&tui, 30);
+    assert!(tui.quit().success());
+}
+
+#[test]
+fn the_zen_rail_shows_a_status_dot_per_session_and_peeks_at_one() {
+    let Some((_profile, mut tui)) = shell_session_prepared(
+        |profile| {
+            with_example_installed(profile, "zen-rail");
+        },
+        |_| {},
+    ) else {
+        return;
+    };
+    wait_for_centre_edge(&tui, 30);
+
+    tui.send(ALT_Z);
+    wait_for_centre_edge(&tui, 5);
+    let left_of_centre = |tui: &Tui| -> String {
+        (2..20)
+            .map(|y| tui.row(y).chars().take(5).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let rail = left_of_centre(&tui);
+    assert!(
+        !rail.contains("probe"),
+        "the rail still names sessions: {rail}"
+    );
+    assert!(
+        rail.chars()
+            .any(|c| !c.is_whitespace() && !('\u{2500}'..='\u{257F}').contains(&c)),
+        "the rail shows no status dot: {rail}"
+    );
+
+    tui.send(ALT_E);
+    tui.wait_for("peek");
+    tui.wait_until(
+        "the peek card to name the session under its title",
+        |frame| {
+            let lines: Vec<&str> = frame.lines().collect();
+            lines
+                .windows(2)
+                .any(|pair| pair[0].contains(" peek ") && pair[1].contains("probe"))
+        },
+    );
+    tui.send(ESC);
+    tui.wait_gone("peek");
+
+    tui.send(ALT_Z);
+    wait_for_centre_edge(&tui, 30);
+    assert!(tui.quit().success());
+}
+
+#[test]
+fn removing_the_zen_rail_mod_while_the_rail_is_open_gives_the_column_its_width_back() {
+    let profile = Profile::new();
+    let interface = with_example_installed(&profile, "zen-rail");
+    let mut tui = Tui::spawn(&profile, 30, 120);
+    tui.wait_for("No sessions yet");
+    tui.send(ALT_Z);
+    wait_for_centre_edge(&tui, 5);
+
+    let mut cli = Command::new(env!("CARGO_BIN_EXE_thurbox-cli"));
+    profile.apply(&mut cli);
+    let output = cli
+        .env("THURBOX_UI_DIR", &interface)
+        .args([
+            "mod",
+            "remove",
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../examples/panes/zen-rail")
+                .to_str()
+                .expect("utf-8 path"),
+        ])
+        .output()
+        .expect("run thurbox-cli");
+    assert!(
+        output.status.success(),
+        "mod remove failed:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    tui.wait_for("No sessions yet");
+    wait_for_centre_edge(&tui, 30);
+    assert!(tui.quit().success());
+}
