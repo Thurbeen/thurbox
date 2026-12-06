@@ -1830,3 +1830,29 @@ fn a_pure_file_reader_keeps_demand_on_cache_hits_and_retires_it_when_hidden() {
         std::thread::sleep(Duration::from_millis(5));
     }
 }
+
+#[test]
+fn a_mod_may_preview_a_theme_without_saving_it() {
+    let source = r#"return { name = "picker", slot = "sessions", render = function()
+  command("theme", { text = "nord", preview = true })
+  command("theme", { text = "nord" })
+  return { type = "text", text = "" }
+end }"#;
+    let (home, ui) = interface(&[("91_picker.lua", source)]);
+    let _config = configure(home.path());
+    let host = LuaHost::new(&ui);
+    assert!(host.error.is_none(), "{:?}", host.error);
+    render(&host, "picker");
+    let themes: Vec<(String, bool)> = host
+        .drain_issued()
+        .into_iter()
+        .filter_map(|(_, command)| match command {
+            thurbox::kernel::command::Command::Theme { name, preview } => Some((name, preview)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        themes,
+        vec![("nord".to_string(), true), ("nord".to_string(), false)]
+    );
+}

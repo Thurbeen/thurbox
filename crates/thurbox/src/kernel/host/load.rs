@@ -173,6 +173,11 @@ pub(super) fn load_mod(
         .map_err(|e| format!("{file}.floats: {e}"))?
         .unwrap_or(false);
 
+    let palette = def
+        .get::<Option<bool>>("palette")
+        .map_err(|e| format!("{file}.palette: {e}"))?
+        .unwrap_or(false);
+
     let strip = def
         .get::<Option<bool>>("strip")
         .map_err(|e| format!("{file}.strip: {e}"))?
@@ -207,6 +212,7 @@ pub(super) fn load_mod(
         order,
         decorates,
         floats,
+        palette,
         strip,
         bindings,
         settings,
@@ -418,6 +424,14 @@ pub(super) fn read_float(value: &Value) -> Result<Option<Float>, String> {
                         ))
                     }
                 },
+                dim: spec
+                    .get::<Option<bool>>("dim")
+                    .map_err(|e| format!("float.dim: {e}"))?
+                    .unwrap_or(default.dim),
+                shadow: spec
+                    .get::<Option<bool>>("shadow")
+                    .map_err(|e| format!("float.shadow: {e}"))?
+                    .unwrap_or(default.shadow),
             }))
         }
         Ok(_) => Ok(None),

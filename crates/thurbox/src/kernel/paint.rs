@@ -96,6 +96,40 @@ fn short_id(id: &str) -> String {
     id.split('-').next().unwrap_or(id).to_string()
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Backdrop {
+    pub dim: Option<Color>,
+    pub shadow: bool,
+}
+
+const SHADOW_SHARE_KEPT: u16 = 55;
+
+pub fn darker(colour: Color) -> Color {
+    let scale = |channel: u8| (u16::from(channel) * SHADOW_SHARE_KEPT / 100) as u8;
+    match colour {
+        Color::Rgb(r, g, b) => Color::Rgb(scale(r), scale(g), scale(b)),
+        _ => Color::Black,
+    }
+}
+
+pub fn backdrop(buffer: &mut Buffer, float: Rect, wanted: Backdrop) {
+    let Some(dim) = wanted.dim.filter(|colour| *colour != Color::Reset) else {
+        return;
+    };
+    let area = buffer.area;
+    buffer.set_style(area, Style::default().bg(dim));
+    if !wanted.shadow {
+        return;
+    }
+    let shade = Style::default().bg(darker(dim));
+    let right =
+        Rect::new(float.right(), float.y.saturating_add(1), 1, float.height).intersection(area);
+    let below =
+        Rect::new(float.x.saturating_add(1), float.bottom(), float.width, 1).intersection(area);
+    buffer.set_style(right, shade);
+    buffer.set_style(below, shade);
+}
+
 pub fn render(frame: &mut Frame, area: Rect, node: &Node, surfaces: &dyn SurfaceProvider) {
     render_recording(frame, area, node, surfaces, &mut Vec::new());
 }
@@ -627,6 +661,87 @@ mod tests {
 
     use crate::kernel::convert::to_node;
     use mlua::{Lua, Value};
+
+    fn screen_of(text: &str) -> Buffer {
+        let mut buffer = Buffer::empty(Rect::new(0, 0, 8, 4));
+        for y in 0..4 {
+            buffer.set_string(0, y, text, Style::default().bg(Color::Rgb(40, 40, 40)));
+        }
+        buffer
+    }
+
+    #[test]
+    fn a_dim_backdrop_keeps_the_glyphs_beneath_and_tints_their_background() {
+        let mut buffer = screen_of("abcdefgh");
+        let float = Rect::new(2, 1, 3, 2);
+        let dim = Color::Rgb(20, 20, 30);
+
+        backdrop(
+            &mut buffer,
+            float,
+            Backdrop {
+                dim: Some(dim),
+                shadow: false,
+            },
+        );
+
+        assert_eq!(buffer[(0, 0)].symbol(), "a");
+        assert_eq!(buffer[(0, 0)].bg, dim);
+        assert_eq!(buffer[(7, 3)].bg, dim);
+    }
+
+    #[test]
+    fn a_shadow_darkens_one_column_right_and_one_row_below_the_float() {
+        let mut buffer = screen_of("abcdefgh");
+        let float = Rect::new(2, 0, 3, 2);
+        let dim = Color::Rgb(20, 20, 30);
+
+        backdrop(
+            &mut buffer,
+            float,
+            Backdrop {
+                dim: Some(dim),
+                shadow: true,
+            },
+        );
+
+        let shade = darker(dim);
+        assert_ne!(shade, dim);
+        assert_eq!(
+            buffer[(5, 1)].bg,
+            shade,
+            "right of the float, below its top row"
+        );
+        assert_eq!(
+            buffer[(3, 2)].bg,
+            shade,
+            "below the float, past its left column"
+        );
+        assert_eq!(buffer[(5, 0)].bg, dim, "the top row casts no shadow");
+        assert_eq!(buffer[(2, 2)].bg, dim, "the left column casts no shadow");
+        assert_eq!(
+            buffer[(5, 1)].symbol(),
+            "f",
+            "a shadow keeps the glyph beneath"
+        );
+    }
+
+    #[test]
+    fn a_palette_without_a_dim_colour_leaves_the_screen_alone() {
+        let mut buffer = screen_of("abcdefgh");
+        let before = buffer.clone();
+
+        backdrop(
+            &mut buffer,
+            Rect::new(2, 1, 3, 2),
+            Backdrop {
+                dim: None,
+                shadow: true,
+            },
+        );
+
+        assert_eq!(buffer, before);
+    }
 
     #[test]
     fn variation_selector_is_stripped_from_painted_cells() {

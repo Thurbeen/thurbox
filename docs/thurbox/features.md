@@ -640,7 +640,7 @@ applicable: `h/j/k/l` for navigation, semantic letters for actions
 | `Ctrl+N` | Global | New session (opens repo picker) | **N**ew |
 | `Ctrl+C` | Terminal | SIGINT; copies the selection only when `copy_on_select` is off | **C**opy |
 | `Ctrl+V` | Terminal | Paste from clipboard into PTY | Paste |
-| `Ctrl+P` | Global | Command palette — every action, filtered as you type | **P**alette |
+| `Ctrl+P` | Global | Command palette — sessions, every action, every key (`?`), hosts (`@`), transcript lines and themes (`#`), filtered as you type | **P**alette |
 | `Ctrl+/` | Global | Search session names and terminal text | **/** = search |
 | `Ctrl+T` / `F8` | Global | Toggle shell pane alongside the agent session | **T**erminal |
 | `Ctrl+H` | Global | Focus previous pane (cycle backward) | Vim: **h** = left |

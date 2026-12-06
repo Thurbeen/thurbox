@@ -2190,6 +2190,122 @@ fn the_search_field_edits_by_word_as_a_shell_line_does() {
 }
 
 #[test]
+fn ctrl_p_opens_the_bundled_palette_and_its_keys_view() {
+    let profile = Profile::new();
+    let mut tui = Tui::spawn(&profile, 40, 120);
+    tui.wait_for("No sessions yet");
+
+    tui.send(CTRL_P);
+    tui.wait_for("Jump, run or switch");
+    tui.wait_for("SUGGESTED");
+
+    tui.send(b"?");
+    tui.wait_for("scope: keys");
+    tui.send(b"reload");
+    tui.wait_for("Reload the interface");
+    tui.wait_for("f10");
+
+    tui.send(ESC);
+    tui.wait_gone("Command palette");
+    tui.send(CTRL_P);
+    tui.wait_for("Jump, run or switch");
+    tui.send(CTRL_P);
+    tui.wait_gone("Command palette");
+    assert!(tui.quit().success());
+}
+
+#[test]
+fn ctrl_p_over_the_help_swaps_it_for_the_bundled_palette() {
+    let profile = Profile::new();
+    let mut tui = Tui::spawn(&profile, 40, 120);
+    tui.wait_for("No sessions yet");
+
+    tui.send(F1);
+    tui.wait_for("Keybindings");
+    tui.send(CTRL_P);
+    tui.wait_until("the palette in place of the help", |frame| {
+        frame.contains("Jump, run or switch") && !frame.contains("Keybindings")
+    });
+    tui.send(b"reload");
+    tui.wait_for("Reload the interface");
+    assert!(tui.quit().success());
+}
+
+#[test]
+fn ctrl_p_over_a_theme_preview_restores_the_saved_theme_on_esc() {
+    let profile = Profile::new();
+    let mut tui = Tui::spawn(&profile, 40, 120);
+    tui.wait_for("◐ Default");
+
+    tui.send(CTRL_Y);
+    tui.wait_for("/ filter themes");
+    tui.send(b"\x1b[B");
+    tui.wait_until("the picker to preview another theme", |frame| {
+        !frame.contains("◐ Default")
+    });
+    tui.send(CTRL_P);
+    tui.wait_for("Jump, run or switch");
+    tui.send(b"#tokyo");
+    tui.wait_for("◐ Tokyo Night");
+    tui.send(ESC);
+    tui.wait_gone("Command palette");
+    tui.wait_for("◐ Default");
+    assert!(tui.quit().success());
+}
+
+#[test]
+fn f1_over_the_bundled_palette_goes_to_the_palette_and_opens_no_help_beneath_it() {
+    let profile = Profile::new();
+    let mut tui = Tui::spawn(&profile, 40, 120);
+    tui.wait_for("No sessions yet");
+
+    tui.send(CTRL_P);
+    tui.wait_for("Jump, run or switch");
+    tui.send(F1);
+    tui.send(b"reload");
+    tui.wait_for("Reload the interface");
+    assert!(!tui.frame().contains("Keybindings"), "{}", tui.frame());
+    tui.send(ESC);
+    tui.wait_gone("Command palette");
+    assert!(!tui.frame().contains("Keybindings"), "{}", tui.frame());
+    assert!(tui.quit().success());
+}
+
+#[test]
+fn an_interface_copied_before_the_palette_shipped_gets_it_on_ctrl_p() {
+    let profile = Profile::new();
+    let ui = profile.path("config/ui");
+    let mut tui = Tui::spawn(&profile, 40, 120);
+    tui.wait_for("No sessions yet");
+    assert!(tui.quit().success());
+
+    let palette = ui.join("mods/66_palette.lua");
+    match std::fs::remove_file(&palette) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        removed => removed.expect("an interface copied before the palette shipped"),
+    }
+    let manifest = ui.join(".bundled.json");
+    let mut delivered: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_str(&std::fs::read_to_string(&manifest).expect("manifest"))
+            .expect("manifest json");
+    delivered.remove("mods/66_palette.lua");
+    std::fs::write(&manifest, serde_json::Value::Object(delivered).to_string())
+        .expect("older manifest");
+
+    let mut tui = Tui::spawn(&profile, 40, 120);
+    tui.wait_for("No sessions yet");
+    tui.send(CTRL_P);
+    tui.wait_until("the bundled palette, not the kernel's", |frame| {
+        frame.contains("Jump, run or switch") && !frame.contains("type to filter commands")
+    });
+    assert!(
+        palette.is_file(),
+        "the palette was not delivered to the existing interface"
+    );
+    assert!(tui.quit().success());
+}
+
+#[test]
 fn the_palette_lists_the_kernels_clipboard_actions() {
     let profile = Profile::new();
     let mut tui = Tui::spawn(&profile, 40, 120);
@@ -4758,18 +4874,38 @@ return {
   end,
 }"#;
 
+fn shows_a_palette(frame: &str) -> bool {
+    frame.contains("type to filter commands") || frame.contains("Command palette")
+}
+
+fn shows_no_match(frame: &str) -> bool {
+    frame.contains("no matching command") || frame.contains("nothing matches")
+}
+
+impl Tui {
+    fn wait_for_palette(&self) {
+        self.wait_until("a command palette", shows_a_palette);
+    }
+
+    fn wait_palette_gone(&self) {
+        self.wait_until("the command palette to close", |frame| {
+            !shows_a_palette(frame)
+        });
+    }
+}
+
 fn fill_the_vm_and_keep_answering(tui: &mut Tui) {
     tui.send(b"\x07");
     tui.send(CTRL_P);
-    tui.wait_for("type to filter commands");
+    tui.wait_for_palette();
     tui.send(ESC);
-    tui.wait_gone("type to filter commands");
+    tui.wait_palette_gone();
     let started = Instant::now();
     for _ in 0..8 {
         tui.send(CTRL_P);
-        tui.wait_for("type to filter commands");
+        tui.wait_for_palette();
         tui.send(ESC);
-        tui.wait_gone("type to filter commands");
+        tui.wait_palette_gone();
     }
     let took = started.elapsed();
     assert!(
@@ -4889,7 +5025,7 @@ fn an_interface_that_refills_a_fresh_vm_falls_back_to_the_bundled_one() {
     tui.wait_within(
         RESPONSIVE,
         "the palette on the bundled interface",
-        |frame| frame.contains("type to filter commands"),
+        shows_a_palette,
     );
     assert!(tui.quit().success());
 }
@@ -4980,7 +5116,7 @@ fn a_call_whose_instruction_budget_cannot_be_armed_does_not_freeze_the_interface
     tui.wait_within(
         RESPONSIVE,
         "the palette on the bundled interface",
-        |frame| frame.contains("type to filter commands"),
+        shows_a_palette,
     );
     assert!(tui.quit().success());
 }
@@ -5098,9 +5234,9 @@ fn full_vm_with_unbuildable_interface(explicit: bool) {
         let started = Instant::now();
         for _ in 0..8 {
             tui.send(CTRL_P);
-            tui.wait_for("type to filter commands");
+            tui.wait_for_palette();
             tui.send(ESC);
-            tui.wait_gone("type to filter commands");
+            tui.wait_palette_gone();
         }
         assert!(
             started.elapsed() < RESPONSIVE,
@@ -5151,11 +5287,11 @@ fn memory_fallback_keeps_disabled_bundled_mods_disabled() {
     });
     tui.wait_for("hog-idle");
     tui.send(CTRL_P);
-    tui.wait_for("type to filter commands");
+    tui.wait_for_palette();
     tui.send(b"focus the agent terminal");
-    tui.wait_for("no matching command");
+    tui.wait_until("no command to match", shows_no_match);
     tui.send(ESC);
-    tui.wait_gone("no matching command");
+    tui.wait_palette_gone();
 
     std::fs::write(
         interface.path().join("layout.lua"),
@@ -5167,9 +5303,9 @@ fn memory_fallback_keeps_disabled_bundled_mods_disabled() {
     tui.send(b"\x07");
     tui.wait_for("using the bundled interface");
     tui.send(CTRL_P);
-    tui.wait_for("type to filter commands");
+    tui.wait_for_palette();
     tui.send(b"focus the agent terminal");
-    tui.wait_for("no matching command");
+    tui.wait_until("no command to match", shows_no_match);
     tui.send(ESC);
     assert!(tui.quit().success());
 }
@@ -5225,7 +5361,7 @@ fn memory_fallback_reaps_programs_owned_by_panes_it_removed() {
         program_windows() == 0
     });
     tui.send(CTRL_P);
-    tui.wait_for("type to filter commands");
+    tui.wait_for_palette();
     tui.send(ESC);
     assert!(tui.quit().success());
 }

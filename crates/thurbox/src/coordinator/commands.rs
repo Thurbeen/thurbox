@@ -44,7 +44,18 @@ impl App {
     ) -> bool {
         use thurbox::kernel::command::Command;
         match command {
-            Command::Theme { name } => {
+            Command::Theme {
+                name,
+                preview: true,
+            } => {
+                if let Err(e) = self.themes.preview(name) {
+                    self.report(e, Level::Error);
+                }
+            }
+            Command::Theme {
+                name,
+                preview: false,
+            } => {
                 if let Err(e) = self.themes.select(name) {
                     self.report(e, Level::Error);
                 }

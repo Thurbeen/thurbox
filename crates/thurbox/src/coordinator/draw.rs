@@ -414,6 +414,16 @@ impl App {
                 continue;
             };
             let rect = Self::float_rect(area, float);
+            if float.dim {
+                paint::backdrop(
+                    frame.buffer_mut(),
+                    rect,
+                    paint::Backdrop {
+                        dim: Some(self.themes.active().palette.modal_dim_bg),
+                        shadow: float.shadow,
+                    },
+                );
+            }
             frame.render_widget(ratatui::widgets::Clear, rect);
             let mut hits = Vec::new();
             let surfaces = self.terminals.cursor_on(None);

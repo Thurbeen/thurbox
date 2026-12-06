@@ -594,6 +594,40 @@ local function model_items(searching)
   )
 end
 
+local function reveal(wanted)
+  local all = session_model.build(sessions(), "", false, true, "")
+  for _, item in ipairs(all) do
+    if item.kind == "session" and item.target == wanted and repo_is_folded(item.repo_target) then
+      set_repo_folded(item.repo_target, false)
+      break
+    end
+  end
+  local parent_of, wanted_session = {}, nil
+  for _, session in ipairs(sessions()) do
+    parent_of[session.id] = session.parent
+    if session.id == wanted then
+      wanted_session = session
+    end
+  end
+  if wanted_session then
+    local host = wanted_session.host or LOCAL_HOST_KEY
+    if host_is_folded(host) then
+      set_host_folded(host, false)
+    end
+    local shown_even_when_folded = wanted_session.status == "blocked"
+    if not shown_even_when_folded then
+      local ancestor, seen = parent_of[wanted], { [wanted] = true }
+      while ancestor and not seen[ancestor] do
+        seen[ancestor] = true
+        if parent_is_folded(ancestor) then
+          set_parent_folded(ancestor, false)
+        end
+        ancestor = parent_of[ancestor]
+      end
+    end
+  end
+end
+
 ---@param reveal_selected? boolean
 local function model(reveal_selected)
   local has_sessions = #sessions() > 0
@@ -630,37 +664,7 @@ local function model(reveal_selected)
     end
   end
   if type(wanted) == "string" then
-    local all = session_model.build(sessions(), "", false, true, "")
-    for _, item in ipairs(all) do
-      if item.kind == "session" and item.target == wanted and repo_is_folded(item.repo_target) then
-        set_repo_folded(item.repo_target, false)
-        break
-      end
-    end
-    local parent_of, wanted_session = {}, nil
-    for _, session in ipairs(sessions()) do
-      parent_of[session.id] = session.parent
-      if session.id == wanted then
-        wanted_session = session
-      end
-    end
-    if wanted_session then
-      local host = wanted_session.host or LOCAL_HOST_KEY
-      if host_is_folded(host) then
-        set_host_folded(host, false)
-      end
-      local shown_even_when_folded = wanted_session.status == "blocked"
-      if not shown_even_when_folded then
-        local ancestor, seen = parent_of[wanted], { [wanted] = true }
-        while ancestor and not seen[ancestor] do
-          seen[ancestor] = true
-          if parent_is_folded(ancestor) then
-            set_parent_folded(ancestor, false)
-          end
-          ancestor = parent_of[ancestor]
-        end
-      end
-    end
+    reveal(wanted)
   end
   return model_items(searching)
 end
@@ -1234,7 +1238,10 @@ pane = {
       store["menu.chosen"] = nil
       target = target or chosen.target
     end
-    if target then
+    if target and cursor:select_by_id(target) == nil then
+      reveal(target)
+      items = model_items(search_query() ~= nil)
+      cursor = ui.cursor("sessions", items, CURSOR_OPTS)
       if cursor:select_by_id(target) == nil then
         command("message", { text = "that session is gone", level = "error" })
         return true

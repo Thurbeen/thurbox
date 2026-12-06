@@ -940,14 +940,18 @@ commands = {
 },
 ```
 
-`Ctrl+P` opens the command palette — every mod's declared keys, every
-`commands` entry, and the kernel's own modals, reload and quit — filtered as you
-type, with the chord beside each row that has one. `Enter` runs the chosen row
-through the same `on_action` a key press takes, **whether or not your pane is
-focused**, so an action must not assume it is (the bundled panes key off `state`
-and `store.selected`, never on focus). A command and a key for one action are
-one row; a user may later bind a chord to a command from `F1`, at which point it
-is a key like any other.
+`Ctrl+P` opens the command palette — every mod's declared keys, every `commands`
+entry, and the kernel's own modals, reload and quit — filtered as you type, with
+the chord beside each row that has one. The bundled interface's palette
+(`mods/66_palette.lua`) reads them from `thurbox.registry.actions`; `?` lists
+every bound chord by the mod that declares it. A float that declares
+`palette = true` replaces it: `Ctrl+P` then runs that mod's `palette.open`.
+When several do, the one loaded last (the highest `order`) wins. `Enter` runs
+the chosen row through the same `on_action` a key press takes, **whether or not
+your pane is focused**, so an action must not assume it is (the bundled panes
+key off `state` and `store.selected`, never on focus). A command and a key for
+one action are one row; a user may later bind a chord to a command from `F1`, at
+which point it is a key like any other.
 
 The running interface publishes these declarations through `thurbox-cli ui
 actions` and `thurbox-cli schema`. A mod action keeps its existing
@@ -1291,7 +1295,9 @@ attaches, its row reads `starting = true`; a start Fleet refused, or one that
 did not attach in 90 s, leaves its reason in `start_error`. A `create` names
 the repository and may name further ones (`extras`), whether each gets a worktree (`worktree`), its
 `branch` and the `base` a new branch starts from; the runtime makes each
-worktree. A refusal is
+worktree. `theme` saves the theme it applies as the one thurbox starts with;
+add `preview = true` to show a theme without saving it, the way a picker
+previews the row under its cursor. A refusal is
 `command.failed`, whose `subject` names what was asked, so a pane can show it
 where it was made.
 
@@ -1370,6 +1376,17 @@ A float is centred unless it names a point to open at:
 It opens with its top-left corner on that cell. Where that would run off the
 screen it opens the other way — to the left of the point, or above it — and is
 then held on screen, so a menu opened in the bottom-right corner is whole.
+
+A float can set the screen behind it back, the way the kernel's own modals do:
+
+```lua
+{ float = { cols = 100, rows = 24, dim = true, shadow = true }, ... }
+```
+
+`dim` tints the background of every cell under the float with the theme's
+`modal_dim_bg` and keeps the text. `shadow` adds a darker column to the right of
+the float and a darker row below it. `shadow` needs `dim`. A theme whose
+`modal_dim_bg` is `reset` dims nothing.
 
 A float also owns the pointer: a press that misses it is swallowed rather than
 reaching the pane it covers. Declare `on_outside(hit)` to be told about that

@@ -422,13 +422,39 @@ impl App {
     }
 
     pub(crate) fn toggle_modal(&mut self, kind: ModalKind) {
+        self.dirty = true;
+        if kind == ModalKind::Palette
+            && self.modals.kind() != Some(kind)
+            && self.host.palette_provider().is_some()
+        {
+            if self.modals.is_open() {
+                self.with_modal_world(|modals, world| modals.abandon(world));
+                self.modals.close();
+                self.republish();
+            }
+            if self.open_mod_palette() {
+                return;
+            }
+        }
         self.with_modal_world(|modals, world| {
             if modals.kind() == Some(kind) {
                 modals.abandon(world);
             }
         });
         self.modals.toggle(kind);
-        self.dirty = true;
+    }
+
+    fn open_mod_palette(&mut self) -> bool {
+        let Some(index) = self.host.palette_provider() else {
+            return false;
+        };
+        match self.host.on_action(index, ModalKind::Palette.action()) {
+            Ok(handled) => handled,
+            Err(e) => {
+                self.errors.push(e);
+                false
+            }
+        }
     }
 
     pub(crate) fn reload_by_key(&mut self) {

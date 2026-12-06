@@ -282,6 +282,7 @@ fn the_bundled_mods_load_and_claim_their_slots() {
             "rename",
             "menu",
             "search",
+            "palette",
             "new_session"
         ],
         "the bundled set changed"
@@ -317,7 +318,7 @@ fn the_bundled_mods_load_and_claim_their_slots() {
         .collect();
     assert_eq!(
         floating,
-        ["confirm", "rename", "menu", "new_session"],
+        ["confirm", "rename", "menu", "palette", "new_session"],
         "a float must also be excluded from the focus ring, or Tab would land on \
          a pane that draws nothing"
     );

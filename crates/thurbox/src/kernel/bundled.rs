@@ -94,6 +94,10 @@ pub const BUNDLED: &[(&str, &str)] = &[
         include_str!("../../../../ui/mods/65_search.lua"),
     ),
     (
+        "mods/66_palette.lua",
+        include_str!("../../../../ui/mods/66_palette.lua"),
+    ),
+    (
         "mods/70_new_session.lua",
         include_str!("../../../../ui/mods/70_new_session.lua"),
     ),
