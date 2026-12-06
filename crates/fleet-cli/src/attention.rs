@@ -27,9 +27,15 @@ pub fn cmd_attention(
     }
     let mut seen: BTreeMap<String, Item> = BTreeMap::new();
     let mut synced = false;
+    let mut last: Option<Attention> = None;
     let mut out = std::io::stdout().lock();
     loop {
         match read(store) {
+            Ok(now) if last.as_ref() != Some(&now) => {
+                last = Some(now);
+                std::thread::sleep(Duration::from_millis(5));
+                continue;
+            }
             Ok(now) => {
                 let mut events: Vec<Value> = changes(&seen, &now)
                     .into_iter()
@@ -51,9 +57,12 @@ pub fn cmd_attention(
                     }
                 }
             }
-            Err(why) => warn(&format!(
-                "could not read the store; nothing raised or cleared: {why}"
-            )),
+            Err(why) => {
+                last = None;
+                warn(&format!(
+                    "could not read the store; nothing raised or cleared: {why}"
+                ));
+            }
         }
         std::thread::sleep(Duration::from_millis(poll_ms));
     }
