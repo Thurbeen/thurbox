@@ -2845,3 +2845,44 @@ fn a_lost_session_of_a_harness_no_profile_names_keeps_its_revive_backoff() {
     assert_eq!(cond(&st, "NeedsAttention").reason, "HarnessUnknown");
     assert_eq!(st.not_before, Some(NOW + RETRY_DELAY_MS));
 }
+
+#[test]
+fn a_paused_session_of_a_harness_no_profile_names_is_never_resumed() {
+    let obj = interactive(|st| st.pause_requested_at = Some(NOW - 5));
+    let (_, mut st) = run(&obj, pause_obs(working(), Observation::Known(false)));
+    st.receipts.insert(
+        "task/t/u7/pause/1".into(),
+        Receipt {
+            action: "pause".into(),
+            at: NOW,
+            outcome: Observation::Known(EffectOutcome::Paused),
+        },
+    );
+    let (_, mut st) = run(
+        &with_status(&obj, &st),
+        pause_obs(not_asked(), Observation::Known(true)),
+    );
+    st.wake_requested_at = Some(NOW + 1);
+    let mut unprofiled = with_status(&obj, &st);
+    unprofiled.spec["harness"] = json!("claude-work");
+    let (plan, st) = run_at(
+        &unprofiled,
+        pause_obs(not_asked(), Observation::Known(true)),
+        NOW + 2,
+    );
+    assert!(plan.effects.is_empty(), "{plan:#?}");
+    assert_eq!(cond(&st, "NeedsAttention").reason, "HarnessUnknown");
+    assert_eq!(st.resumes, 0);
+    assert_eq!(st.resume_attempts, 0);
+}
+
+#[test]
+fn a_restart_of_a_harness_no_profile_names_is_held() {
+    let mut obj = restart_requested(false, |_| {});
+    obj.spec["harness"] = json!("claude-work");
+    let (plan, st) = run(&obj, pause_obs(working(), Observation::Known(false)));
+    assert!(plan.effects.is_empty(), "{plan:#?}");
+    assert_eq!(cond(&st, "NeedsAttention").reason, "HarnessUnknown");
+    assert_eq!(st.restarts, 0);
+    assert_eq!(st.restart_request_answered, None);
+}
