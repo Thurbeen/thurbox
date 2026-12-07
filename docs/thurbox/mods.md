@@ -2107,6 +2107,10 @@ thurbox-cli mod install git+https://github.com/Thurbeen/thurbox-<look>   # on
 thurbox-cli mod remove git+https://github.com/Thurbeen/thurbox-<look>    # off
 ```
 
+`mod remove` deletes the look's cloned directory, with every edit in it. To keep an
+edited look and turn it off, press `space` on it in the Interface tab
+([Turning a mod off](#turning-a-mod-off)).
+
 A look places itself, as a strip, a float or a `switch` slot occupant with a pill.
 So the install is the only step: it needs no `layout.lua` edit, and an interface
 that installs nothing keeps the default arrangement. Each look stands alone: it
@@ -2115,8 +2119,9 @@ not clash with each other or with the shipped interface, and each is reachable f
 a focused agent pane. Every action a look binds to a key is also in the `Ctrl+P` palette.
 Inside a look the same letters mean the same thing: `j`/`k` move, `enter` opens,
 `n` goes to the next session that needs you, and `esc` leaves. Each repository's
-`README.md` names the keys the look claims and the capabilities it declares, so the
-agent can tell you before it installs. Each repository carries the `thurbox-mods`
+`README.md` names the keys the look claims and the capabilities it declares. The
+agent tells you these, with the repository URL and owner, and installs only after
+you agree. Each repository carries the `thurbox-mods`
 topic, which is how the [mods gallery](https://thurbox.thurbeen.eu/mods.html)
 finds it, and keeps its demo as release assets, not in the repository.
 

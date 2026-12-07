@@ -232,7 +232,7 @@ vendored; both are downstream consumers of the published `thurbox.*` shape.
 Four **looks** live out of tree the same way (`thurbox-status-cards`,
 `thurbox-zen-rail`, `thurbox-mission-control`, `thurbox-modeline`): `mod install git+<url>`
 turns one on and `mod remove git+<url>` turns it
-off, with no settings row, and each places itself with no `layout.lua` edit
+off and deletes its clone, with no settings row, and each places itself with no `layout.lua` edit
 (`docs/thurbox/mods.md` → Looks kept in their own repositories).
 
 Two **example** panes live in `examples/panes/` (`tasks`, `top`) and install by bare
