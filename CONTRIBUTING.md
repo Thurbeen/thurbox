@@ -383,12 +383,11 @@ mods published before the topic existed on the page.
 
 - The site build reads the GitHub API with the workflow's token (`GITHUB_TOKEN`
   or `GH_TOKEN`). The Deploy Website workflow is scheduled every 10 minutes,
-  off the top of the hour. GitHub drops most scheduled runs under load (14 of
-  168 hourly runs ran in the week to 2026-12-07), so the schedule asks often:
-  a new or updated mod or Fleet plugin can still take a few hours to appear. A
-  scheduled run deploys only when `_site/galleries.sha256`, a digest of the
-  commit and both galleries' data, differs from the published one. Each run
-  makes two topic searches and a few other API calls, well inside the search
+  off the top of the hour. GitHub starts only some scheduled runs, so a new or
+  updated mod or Fleet plugin can take up to a day to appear. A scheduled run
+  deploys only when `_site/galleries.sha256`, a digest of the commit and both
+  galleries' data, differs from the published one. Each run makes two topic
+  searches and a few other API calls, well inside the search
   limit of 30 a minute and the workflow token's 1,000 calls an hour; standard
   runners are free for a public repository, and the Pages limit of 10 builds an
   hour does not apply to a site deployed from a workflow.

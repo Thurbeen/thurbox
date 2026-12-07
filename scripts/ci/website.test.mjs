@@ -177,13 +177,13 @@ test('the site looks for gallery changes every 10 minutes and skips a scheduled 
   const cron = workflow.match(/- cron: '([^']+)'/)[1].split(' ');
   assert.equal(cron[1], '*', 'every hour');
   const minutes = cron[0].split(',').map(Number);
-  assert.ok(minutes.length >= 6, 'GitHub drops most scheduled runs, so the schedule asks every 10 minutes');
+  assert.ok(minutes.length >= 6, 'every 10 minutes');
   assert.ok(!minutes.includes(0), 'off the top of the hour, when GitHub delays schedules');
   assert.match(workflow, /galleries\.sha256/);
   assert.match(workflow, /github\.event_name != 'schedule'/);
   assert.match(readFileSync('_site/galleries.sha256', 'utf8'), /^[0-9a-f]{64}\n$/);
   for (const page of ['mods.html', 'fleet-plugins.html'])
-    assert.match(text(built(page)), /looks for changes every 10 minutes/, page);
+    assert.match(text(built(page)), /can take up to a day to appear/, page);
 });
 
 test('homepage presents Fleet and thurbox apart, links each official mod, and stays light on commands', () => {
