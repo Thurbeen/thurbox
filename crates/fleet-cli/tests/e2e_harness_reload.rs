@@ -172,6 +172,9 @@ fn a_profile_written_after_fleet_up_started_launches_checks_and_is_doctored() {
 #[test]
 fn a_task_naming_no_profile_waits_and_starts_once_the_profile_appears() {
     let up = Up::start("reload-missing");
+    up.env
+        .apply(support::object("TaskConfig", "default", json!({})))
+        .ok();
     up.apply_work_task("t1");
 
     let c = up.attention("t1");
@@ -185,6 +188,7 @@ fn a_task_naming_no_profile_waits_and_starts_once_the_profile_appears() {
     up.write_profile("/accounts/work");
     let s = up.session("t1");
     assert_eq!(s.argv[0], "claude", "{:?}", s.argv);
+    assert_eq!(config_dir(&s), Some("/accounts/work"), "{:?}", s.env);
     up.until("the attention to settle", || {
         let st = up.env.status("t1");
         let open = st["conditions"]
@@ -236,4 +240,27 @@ fn a_changed_profile_starts_new_sessions_and_a_removed_one_holds_every_launch() 
         "{:?}",
         revived.restarts
     );
+}
+
+#[test]
+fn a_harness_named_by_the_task_config_waits_for_its_profile_too() {
+    let up = Up::start("reload-config-harness");
+    up.env
+        .apply(support::object(
+            "TaskConfig",
+            "default",
+            json!({"harness": "claude-work"}),
+        ))
+        .ok();
+    let mut t = task("t1", true);
+    t["spec"].as_object_mut().unwrap().remove("harness");
+    up.env.apply(t).ok();
+
+    assert_eq!(up.attention("t1")["reason"], "HarnessUnknown");
+    up.no_session("t1");
+
+    up.write_profile("/accounts/work");
+    let s = up.session("t1");
+    assert_eq!(s.argv[0], "claude", "{:?}", s.argv);
+    assert_eq!(config_dir(&s), Some("/accounts/work"), "{:?}", s.env);
 }

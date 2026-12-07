@@ -438,15 +438,20 @@ impl Pass<'_, '_> {
     }
 
     fn harness_missing(&mut self) -> bool {
-        if fleet_api::harness::find(&self.spec.harness).is_some() {
+        let harness = self
+            .st
+            .execution
+            .as_ref()
+            .map_or(&self.spec.harness, |e| &e.harness)
+            .clone();
+        if fleet_api::harness::find(&harness).is_some() {
             self.settle_attention(HARNESS_UNKNOWN);
             return false;
         }
-        self.needs_attention(
-            HARNESS_UNKNOWN,
-            fleet_api::harness::unknown(&self.spec.harness),
-        );
-        self.wait_for(self.now(), HARNESS_WAIT_MS);
+        self.needs_attention(HARNESS_UNKNOWN, fleet_api::harness::unknown(&harness));
+        if !self.st.not_before.is_some_and(|t| t > self.now()) {
+            self.wait_for(self.now(), HARNESS_WAIT_MS);
+        }
         true
     }
 

@@ -766,7 +766,12 @@ profiles `fleet up` read before, and `fleet up` prints its path. A user
 profile replaces the bundled profile of the same `name`, or adds a harness.
 Each start of a session (a spawn, a revive, a resume or a restart) uses
 the profile that `fleet up` holds at that time. A running agent keeps the
-argv and the environment that it started with. A Task whose launch
+argv and the environment that it started with. Fleet reads the running
+session with the current profile: its authority, screen rules, inbox,
+resume and login plug. Change a profile that a running agent uses only to
+a profile that the agent's hooks still match, or restart the Task.
+A Task whose harness no profile names gets no launch snapshot until a
+profile names it. A Task whose launch
 is frozen (it names a TaskConfig or an `env`) keeps the profile's
 `[launch] env` as it was when the launch was resolved.
 

@@ -2042,9 +2042,9 @@ impl Manager<'_> {
                 && spec.dispatch
                 && execution::default_config(self.store)?);
         let mut effective = None;
-        if needs_launch && !obj.is_deleting() && spec.dispatch {
-            let snapshot = match self.store.launch(obj)? {
-                Some(e) => e,
+        let saved = if needs_launch && !obj.is_deleting() && spec.dispatch {
+            match self.store.launch(obj)? {
+                Some(e) => Some(e),
                 None if st.execution.is_some()
                     || !st.intents.is_empty()
                     || st.session.is_some() =>
@@ -2056,10 +2056,16 @@ impl Manager<'_> {
                 }
                 None => {
                     *lease = self.store.renew_lease(lease, ttl)?;
-                    let e = execution::resolve(self.store, self.runtime, obj, lease, ttl)?;
-                    self.store.freeze_launch(obj, &e, lease)?
+                    match execution::resolve(self.store, self.runtime, obj, lease, ttl)? {
+                        Some(e) => Some(self.store.freeze_launch(obj, &e, lease)?),
+                        None => None,
+                    }
                 }
-            };
+            }
+        } else {
+            None
+        };
+        if let Some(snapshot) = saved {
             if st.execution.is_none() {
                 let mut status = st;
                 status.execution = Some(snapshot.identity());

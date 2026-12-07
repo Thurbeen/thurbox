@@ -2813,3 +2813,35 @@ fn a_restart_with_no_conversation_whose_answer_was_lost_briefs_the_one_that_repo
     assert_eq!(cond(&st, "Restarted").reason, "Fresh");
     assert_eq!(st.catch_up.as_deref(), Some("task/t/u7/rebrief/1"));
 }
+
+#[test]
+fn a_harness_no_profile_names_is_never_spawned_and_waits_a_second() {
+    let mut obj = task(true, None);
+    obj.spec["harness"] = json!("claude-work");
+    let obs = Observations {
+        host: Some(Observation::Known(true)),
+        ..Default::default()
+    };
+    let (plan, st) = run(&obj, obs);
+    assert!(plan.effects.is_empty(), "{plan:#?}");
+    assert_eq!(st.phase, Phase::Pending);
+    let attention = cond(&st, "NeedsAttention");
+    assert_eq!(attention.status, ConditionStatus::True);
+    assert_eq!(attention.reason, "HarnessUnknown");
+    assert!(attention.message.contains("claude-work"), "{attention:?}");
+    assert_eq!(st.not_before, Some(NOW + 1_000));
+}
+
+#[test]
+fn a_lost_session_of_a_harness_no_profile_names_keeps_its_revive_backoff() {
+    let mut obj = briefed_with(&["task/t/u7/send/1"], |st| {
+        st.revive_attempts = 2;
+        st.revivals = 2;
+        st.not_before = Some(NOW + RETRY_DELAY_MS);
+    });
+    obj.spec["harness"] = json!("claude-work");
+    let (plan, st) = run(&obj, lost_obs(true));
+    assert!(plan.effects.is_empty(), "{plan:#?}");
+    assert_eq!(cond(&st, "NeedsAttention").reason, "HarnessUnknown");
+    assert_eq!(st.not_before, Some(NOW + RETRY_DELAY_MS));
+}
