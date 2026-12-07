@@ -176,8 +176,9 @@ test('the site looks for gallery changes every 10 minutes and skips a scheduled 
   const workflow = readFileSync('.github/workflows/pages.yml', 'utf8');
   const cron = workflow.match(/- cron: '([^']+)'/)[1].split(' ');
   assert.equal(cron[1], '*', 'every hour');
-  const minutes = cron[0].split(',').map(Number);
-  assert.ok(minutes.length >= 6, 'every 10 minutes');
+  const minutes = [...new Set(cron[0].split(',').map(Number))].sort((a, b) => a - b);
+  const gaps = minutes.map((m, i) => (minutes[(i + 1) % minutes.length] - m + 60) % 60 || 60);
+  assert.ok(Math.max(...gaps) <= 10, `every 10 minutes, across the hour too: gaps ${gaps}`);
   assert.ok(!minutes.includes(0), 'off the top of the hour, when GitHub delays schedules');
   assert.match(workflow, /galleries\.sha256/);
   assert.match(workflow, /github\.event_name != 'schedule'/);
