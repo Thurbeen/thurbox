@@ -1362,9 +1362,9 @@ palette, where two border colours alone would leave only a bold title to tell
 the panes apart. Every unfocused pane is quiet on purpose: one accented frame
 on screen is the one with the keys. A live terminal adds a fourth cue —
 `PseudoTerminal` paints its cursor block only on the surface the keys go to,
-the focused pane's first live one (`Terminals::cursor_on`), so a terminal
-nothing can type into — in an unfocused pane, second in a pane, or in a float
-— shows no cursor.
+the focused pane's keyboard surface: the one marked `focused`, else its first
+live one (`Terminals::cursor_on`). A terminal nothing can type into — in an
+unfocused pane, a pane's other terminals, or in a float — shows no cursor.
 
 ---
 
