@@ -43,6 +43,20 @@ thurbox-cli mod install git+<url>  # a repository: cloned, payload and all
 thurbox-cli mod sync               # after editing mods.toml by hand
 ```
 
+**Asked for a different look, reach for a mod before a setting.** A request to
+change how thurbox looks or behaves on screen, such as a session view, a status
+line or an overview, may exist as a look in its own repository. The mods
+gallery lists them (<https://thurbox.thurbeen.eu/mods.html>, every repository with
+the `thurbox-mods` topic). The gallery also lists repositories that other people
+own. Read the look's `README.md`. Tell the person its repository URL, its owner, the
+keys it claims and the capabilities it declares. Install it only after the person
+agrees: `thurbox-cli mod install git+<url>` turns it on.
+`thurbox-cli mod remove git+<url>`, with the same URL, turns it off. It also deletes
+the look's cloned directory, with every edit in it. If the person edited the look,
+tell them, and offer `space` in the Interface tab: that turns the look off and keeps
+the files. A look places itself, so do not edit `layout.lua` for it. Do not add a
+settings row or a config key to switch it either: installing is the switch.
+
 A mod that carries a program or a data file is a **repository**, and `git+<url>`
 (or a `.git` suffix, or `git@host:path`) clones it into `<interface dir>/<name>/`,
 keeping its `.git`. Say plainly what that does before running it: **it puts that

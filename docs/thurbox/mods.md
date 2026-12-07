@@ -2089,6 +2089,42 @@ reading:
 No pane ships a file viewer, though nothing withholds one: `files.list/read` is
 published, rooted at a session's directory, to a pane that declares `files`.
 
+### Looks kept in their own repositories
+
+A **look** is a pane that changes how thurbox looks or behaves. thurbox does
+not ship it. Installing a look turns it on, and removing it turns it off. Each is
+one command, so an agent can run it for you. A look has no settings row, by design.
+
+| Look | What it draws | Keys |
+|---|---|---|
+| [`thurbox-status-cards`](https://github.com/Thurbeen/thurbox-status-cards) | the session column grouped by state (needs you, working, ready, idle), one row per session | `Alt+V` |
+| [`thurbox-zen-rail`](https://github.com/Thurbeen/thurbox-zen-rail) | a rail of status dots in place of the session list that `F9` hides | `Alt+J` |
+| [`thurbox-mission-control`](https://github.com/Thurbeen/thurbox-mission-control) | every session as a live tile, in three layouts | `Alt+O` |
+| [`thurbox-modeline`](https://github.com/Thurbeen/thurbox-modeline) | one status row above the footer | none |
+
+```bash
+thurbox-cli mod install git+https://github.com/Thurbeen/thurbox-<look>   # on
+thurbox-cli mod remove git+https://github.com/Thurbeen/thurbox-<look>    # off
+```
+
+`mod remove` deletes the look's cloned directory, with every edit in it. To keep an
+edited look and turn it off, press `space` on it in the Interface tab
+([Turning a mod off](#turning-a-mod-off)).
+
+A look places itself, as a strip, a float or a `switch` slot occupant with a pill.
+So the install is the only step: it needs no `layout.lua` edit, and an interface
+that installs nothing keeps the default arrangement. Each look stands alone: it
+needs no other look, and any of them can be installed together. Their chords do
+not clash with each other or with the shipped interface, and each is reachable from
+a focused agent pane. Every action a look binds to a key is also in the `Ctrl+P` palette.
+Inside a look the same letters mean the same thing: `j`/`k` move, `enter` opens,
+`n` goes to the next session that needs you, and `esc` leaves. Each repository's
+`README.md` names the keys the look claims and the capabilities it declares. The
+agent tells you these, with the repository URL and owner, and installs only after
+you agree. Each repository carries the `thurbox-mods`
+topic, which is how the [mods gallery](https://thurbox.thurbeen.eu/mods.html)
+finds it, and keeps its demo as release assets, not in the repository.
+
 ## Managing panes
 
 Composition is written down, in `mods.toml` beside your panes:
