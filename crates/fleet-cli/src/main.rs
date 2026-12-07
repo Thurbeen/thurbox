@@ -1630,11 +1630,16 @@ type ProfileFiles = Vec<(PathBuf, u64, Option<std::time::SystemTime>)>;
 struct ProfileWatch {
     dir: Option<PathBuf>,
     seen: Option<ProfileFiles>,
+    failed: Option<String>,
 }
 
 impl ProfileWatch {
     fn new(dir: Option<PathBuf>) -> ProfileWatch {
-        ProfileWatch { dir, seen: None }
+        ProfileWatch {
+            dir,
+            seen: None,
+            failed: None,
+        }
     }
 
     fn refresh(&mut self) {
@@ -1642,17 +1647,21 @@ impl ProfileWatch {
             return;
         };
         let files = profile_files(dir);
-        if self.seen.as_ref() == Some(&files) {
+        if self.failed.is_none() && self.seen.as_ref() == Some(&files) {
             return;
         }
         self.seen = Some(files);
         let user = match user_profiles(Some(dir), true) {
             Ok(user) => user,
             Err(e) => {
-                eprintln!("{e}; Fleet keeps the harness profiles it read before");
+                if self.failed.as_ref() != Some(&e) {
+                    eprintln!("{e}; Fleet keeps the harness profiles it read before");
+                }
+                self.failed = Some(e);
                 return;
             }
         };
+        self.failed = None;
         let current = fleet_api::harness::installed();
         let mut next = fleet_api::harness::Profiles::bundled().with(user);
         if let Some(d) = current.dir() {

@@ -264,3 +264,39 @@ fn a_harness_named_by_the_task_config_waits_for_its_profile_too() {
     assert_eq!(s.argv[0], "claude", "{:?}", s.argv);
     assert_eq!(config_dir(&s), Some("/accounts/work"), "{:?}", s.env);
 }
+
+#[cfg(unix)]
+#[test]
+fn a_profile_that_could_not_be_read_is_read_once_it_can_be() {
+    use std::os::unix::fs::PermissionsExt;
+    let up = Up::start("reload-unreadable");
+    up.apply_work_task("t1");
+    assert_eq!(up.attention("t1")["reason"], "HarnessUnknown");
+    let key = up.env.session_key("t1");
+    let staged = up.env.root.join("claude-work.toml");
+    std::fs::write(
+        &staged,
+        "name = \"claude-work\"\nprogram = \"claude\"\nauthority = \"full\"\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::read(&staged).is_ok() {
+        return;
+    }
+    std::fs::create_dir_all(up.harnesses()).unwrap();
+    let profile = up.harnesses().join("claude-work.toml");
+    std::fs::rename(&staged, &profile).unwrap();
+    up.until("fleet up to report the unreadable profile", || {
+        up.stderr
+            .lock()
+            .unwrap()
+            .contains("claude-work.toml")
+            .then_some(())
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(up.env.host().session(&key).unwrap().is_none());
+
+    std::fs::set_permissions(&profile, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let s = up.until("a session for t1", || up.env.host().session(&key).unwrap());
+    assert_eq!(s.argv[0], "claude", "{:?}", s.argv);
+}
