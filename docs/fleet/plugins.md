@@ -220,7 +220,8 @@ gives each limit.
 
 The [Fleet plugins](https://thurbox.thurbeen.eu/fleet-plugins.html) page lists
 the public GitHub repositories that have the `thurbox-fleet-plugins` topic.
-The site finds them every hour. To list a plugin:
+The site looks for them every 10 minutes; a new plugin can take a few hours
+to appear. To list a plugin:
 
 1. Publish the plugin in a public GitHub repository.
 2. Add the `thurbox-fleet-plugins` topic to the repository.
