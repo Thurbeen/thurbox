@@ -2098,7 +2098,7 @@ one command, so an agent can run it for you. A look has no settings row, by desi
 | Look | What it draws | Keys |
 |---|---|---|
 | [`thurbox-status-cards`](https://github.com/Thurbeen/thurbox-status-cards) | the session column grouped by state (needs you, working, ready, idle), one row per session | `Alt+V` |
-| [`thurbox-zen-rail`](https://github.com/Thurbeen/thurbox-zen-rail) | a rail of status dots in place of the hidden session list | `F9`, `Alt+J` |
+| [`thurbox-zen-rail`](https://github.com/Thurbeen/thurbox-zen-rail) | a rail of status dots in place of the session list that `F9` hides | `Alt+J` |
 | [`thurbox-mission-control`](https://github.com/Thurbeen/thurbox-mission-control) | every session as a live tile, in three layouts | `Alt+O` |
 | [`thurbox-modeline`](https://github.com/Thurbeen/thurbox-modeline) | one status row above the footer | none |
 
@@ -2109,13 +2109,16 @@ thurbox-cli mod remove <name>       # off: the name `mod list` shows
 
 A look places itself, as a strip, a float or a `switch` slot occupant with a pill.
 So the install is the only step: it needs no `layout.lua` edit, and an interface
-that installs nothing keeps the default arrangement. The four share one keymap. Its
-chords are free in the shipped interface and reachable from a focused agent pane.
-Every action a look declares is also in the `Ctrl+P` palette.
+that installs nothing keeps the default arrangement. Each look stands alone: it
+needs no other look, and any of them can be installed together. Their chords do
+not clash with each other or with the shipped interface, and each is reachable from
+a focused agent pane. Every action a look declares is also in the `Ctrl+P` palette.
 Inside a look the same letters mean the same thing: `j`/`k` move, `enter` opens,
 `n` goes to the next session that needs you, and `esc` leaves. Each repository's
-`README.md` is the look's recipe. It names the keys the look claims and the
-capabilities it declares, so the agent can tell you before it installs.
+`README.md` names the keys the look claims and the capabilities it declares, so the
+agent can tell you before it installs. Each repository carries the `thurbox-mods`
+topic, which is how the [mods gallery](https://thurbox.thurbeen.eu/mods.html)
+finds it, and keeps its demo as release assets, not in the repository.
 
 ## Managing panes
 
