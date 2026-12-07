@@ -15,6 +15,7 @@ fn briefed(name: &str) -> Env {
 fn briefed_as(name: &str, harness: &str) -> Env {
     let mut env = Env::new(name);
     env.set_var("USER", "tester");
+    env.profile_unhooked(harness);
     env.apply(base_config()).ok();
     let mut t = task("t1", true);
     t["spec"]["harness"] = json!(harness);

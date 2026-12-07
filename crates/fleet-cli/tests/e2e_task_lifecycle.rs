@@ -19,6 +19,7 @@ fn setup(name: &str, dispatch: bool) -> Env {
 
 fn setup_unhooked(name: &str) -> Env {
     let env = Env::new(name);
+    env.profile_unhooked("aider");
     let mut t = task("t1", true);
     t["spec"]["harness"] = serde_json::json!("aider");
     env.apply(t).ok().stdout_has("Task/t1 created");
@@ -1167,6 +1168,7 @@ fn a_reboot_revives_the_session_and_resumes_the_brief_once() {
 #[test]
 fn a_host_that_cannot_be_read_is_unknown_for_its_own_tasks_only() {
     let env = Env::new("host-unknown-scope");
+    env.profile_unhooked("aider");
     env.host().set_host("remote", "up").unwrap();
     let mut far = task("far", true);
     far["spec"]["host"] = json!("remote");

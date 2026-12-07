@@ -1625,6 +1625,80 @@ fn run(cli: Cli) -> Result<(), Failure> {
     }
 }
 
+type ProfileFiles = Vec<(PathBuf, u64, Option<std::time::SystemTime>)>;
+
+struct ProfileWatch {
+    dir: Option<PathBuf>,
+    seen: Option<ProfileFiles>,
+    failed: Option<String>,
+}
+
+impl ProfileWatch {
+    fn new(dir: Option<PathBuf>) -> ProfileWatch {
+        ProfileWatch {
+            dir,
+            seen: None,
+            failed: None,
+        }
+    }
+
+    fn refresh(&mut self) {
+        let Some(dir) = &self.dir else {
+            return;
+        };
+        let files = profile_files(dir);
+        if self.failed.is_none() && self.seen.as_ref() == Some(&files) {
+            return;
+        }
+        self.seen = Some(files);
+        let user = match user_profiles(Some(dir), true) {
+            Ok(user) => user,
+            Err(e) => {
+                if self.failed.as_ref() != Some(&e) {
+                    eprintln!("{e}; Fleet keeps the harness profiles it read before");
+                }
+                self.failed = Some(e);
+                return;
+            }
+        };
+        self.failed = None;
+        let current = fleet_api::harness::installed();
+        let mut next = fleet_api::harness::Profiles::bundled().with(user);
+        if let Some(d) = current.dir() {
+            next = next.from_dir(d.to_string());
+        }
+        if let Some(a) = current.assets() {
+            next = next.with_assets(a.to_string());
+        }
+        if *current != next {
+            eprintln!(
+                "harness profiles read again from {}: {}",
+                dir.display(),
+                next.names().join(", ")
+            );
+            fleet_api::harness::install(next);
+        }
+    }
+}
+
+fn profile_files(dir: &Path) -> ProfileFiles {
+    let mut files: ProfileFiles = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "toml"))
+        .map(|p| {
+            let meta = std::fs::metadata(&p).ok();
+            let len = meta.as_ref().map_or(0, std::fs::Metadata::len);
+            let modified = meta.and_then(|m| m.modified().ok());
+            (p, len, modified)
+        })
+        .collect();
+    files.sort();
+    files
+}
+
 fn harness_dir(config: Option<&Path>) -> Option<PathBuf> {
     config
         .and_then(Path::parent)
@@ -2140,6 +2214,7 @@ fn serve_up(
     );
     let mut last = Vec::new();
     let mut wake_before_sweep = file_store.last_wake();
+    let mut profiles = ProfileWatch::new(harness_dir(Some(config_path)));
     manager.serve(
         RunOptions {
             max_passes: 50,
@@ -2155,6 +2230,7 @@ fn serve_up(
                 }
                 return wait_unless_stopped(&stopped, paused.retry_after, || false);
             }
+            profiles.refresh();
             if record.state != ManagerState::Serving {
                 if record.state == ManagerState::Paused {
                     eprintln!("resumed: the store has room again");

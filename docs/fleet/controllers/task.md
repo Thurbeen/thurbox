@@ -284,7 +284,7 @@ are last recorded observations; absence of a condition is not a True value.
 | Restarted | The last `fleet restart` started the agent again: `Resumed` on its conversation, `Fresh` on a new one. False with `Unsupported` when the runtime cannot pause, and nothing was stopped, and with `RestartFailed`. Unknown with `RestartUnconfirmed` when the answer was lost. The phase does not change. |
 | Paused | The runtime holds the session with its agent stopped. `Idle` when Fleet paused it while its agent was idle; `Requested` when Fleet paused it for `fleet pause`; `External` when Fleet found it stopped. False with `Resumed` once the agent runs again, and with `PauseFailed` after a pause that did not happen. The phase does not change. |
 | LoginHeld | `LoginBroken`: the Task's harness has an open incident on its place ([Login](../resources/login.md)). The Task does not spawn, send its brief, deliver its inbox or type a note until the incident closes. False with `LoginWorks` once it closes. Unknown with `LoginUnreadable` while the Login cannot be read: the spawn waits 1 s and tries again. |
-| NeedsAttention | Reason is Stalled, WorkerGone, BriefUnconfirmed, ReleaseFailed, DeliveryFailed, DeliveryUnconfirmed, DeliveryQueued, BriefUndelivered, InboxFull, WorkspaceUnsupported, TrustUnmapped, WorkspaceUntrusted, ReviveFailed, CannotResume, ResumeFailed or CleanFailed. |
+| NeedsAttention | Reason is Stalled, WorkerGone, BriefUnconfirmed, ReleaseFailed, DeliveryFailed, DeliveryUnconfirmed, DeliveryQueued, BriefUndelivered, InboxFull, WorkspaceUnsupported, TrustUnmapped, WorkspaceUntrusted, ReviveFailed, CannotResume, ResumeFailed, CleanFailed or HarnessUnknown. |
 
 A Task whose agent's last report is a turn that failed on the login
 records it in `status.loginFailed`. When the incident closes, the Task
@@ -920,8 +920,10 @@ comment = "#"                  # what starts a comment line there
   paste as typed text and wrap only the rest.
 - An unknown key is an error. Each command that reads the profiles stops,
   and names the file.
-- A harness that no profile names runs its name as a program, with no
-  hooks, trust or resume.
+- Fleet never starts a harness that no profile names. Its Task does not
+  spawn, revive, resume or restart. It gets `NeedsAttention/HarnessUnknown`,
+  and Fleet tries again each second. When a profile names the harness, the
+  Task starts and the condition clears.
 - `[screen] rules` names a bundled rule set, which must exist. Omitted, the
   profile uses the set of its own name, when Fleet ships one.
 - `[login]` is the agent's login plug, which the

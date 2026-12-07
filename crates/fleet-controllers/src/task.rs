@@ -26,6 +26,7 @@ pub const MAX_ATTEMPTS: u32 = 3;
 
 pub const RETRY_DELAY_MS: Millis = 30_000;
 const LOGIN_CHECK_WAIT_MS: Millis = 1_000;
+const HARNESS_WAIT_MS: Millis = 1_000;
 
 pub const RETRY_BACKOFF_MAX_MS: Millis = 3_600_000;
 
@@ -91,6 +92,7 @@ const REBRIEF: &str = "rebrief";
 const RELOGIN: &str = "relogin";
 const RESTART_UNCONFIRMED: &str = "RestartUnconfirmed";
 const CANNOT_RESUME: &str = "CannotResume";
+const HARNESS_UNKNOWN: &str = "HarnessUnknown";
 const REVIVE_FAILED: &str = "ReviveFailed";
 const RESUME_FAILED: &str = "ResumeFailed";
 
@@ -435,6 +437,24 @@ impl Pass<'_, '_> {
         self.wait_for(from, RETRY_DELAY_MS)
     }
 
+    fn harness_missing(&mut self) -> bool {
+        let harness = self
+            .st
+            .execution
+            .as_ref()
+            .map_or(&self.spec.harness, |e| &e.harness)
+            .clone();
+        if fleet_api::harness::find(&harness).is_some() {
+            self.settle_attention(HARNESS_UNKNOWN);
+            return false;
+        }
+        self.needs_attention(HARNESS_UNKNOWN, fleet_api::harness::unknown(&harness));
+        if !self.st.not_before.is_some_and(|t| t > self.now()) {
+            self.wait_for(self.now(), HARNESS_WAIT_MS);
+        }
+        true
+    }
+
     fn wait_for(&mut self, from: Millis, delay: Millis) -> bool {
         let until = from.saturating_add(delay);
         if until > self.now() {
@@ -607,6 +627,9 @@ impl Pass<'_, '_> {
                 "AwaitingDispatch",
                 "spec.dispatch is false",
             );
+            return;
+        }
+        if self.harness_missing() {
             return;
         }
         match self.input.observations.host.clone() {
@@ -1445,7 +1468,7 @@ impl Pass<'_, '_> {
             "WindowGone",
             "the runtime holds the session, but its agent's window is gone",
         );
-        if !self.spec.dispatch || !revive {
+        if !self.spec.dispatch || !revive || self.harness_missing() {
             return true;
         }
         if self.st.revive_attempts > 0 {
@@ -1695,6 +1718,9 @@ impl Pass<'_, '_> {
         if !self.spec.dispatch || !self.effects.is_empty() {
             return false;
         }
+        if self.harness_missing() {
+            return true;
+        }
         let resumable = self.st.conversation.is_some()
             && fleet_api::harness::profile(&self.spec.harness).resumes();
         let request = RestartRequest {
@@ -1865,6 +1891,9 @@ impl Pass<'_, '_> {
 
     fn resume_now(&mut self, session: &SessionRef) {
         if !self.effects.is_empty() || self.st.not_before.is_some_and(|t| t > self.now()) {
+            return;
+        }
+        if self.harness_missing() {
             return;
         }
         self.st.not_before = None;

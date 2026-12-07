@@ -48,7 +48,7 @@ pub(crate) fn resolve(
     task: &Object,
     lease: &mut fleet_api::LeaseToken,
     ttl: u64,
-) -> Result<Execution, StoreError> {
+) -> Result<Option<Execution>, StoreError> {
     let spec: TaskSpec = typed("Task", &task.spec)?;
     let mut sources = Vec::new();
     let name = match &spec.config_ref {
@@ -82,7 +82,10 @@ pub(crate) fn resolve(
     let pause_after_ms = spec.pause_after_ms.or(defaults.pause_after_ms);
     let agent_telemetry = spec.agent_telemetry.or(defaults.agent_telemetry);
     validate_execution(Some(&harness), Some(&host), model.as_deref())?;
-    let mut env = fleet_api::harness::profile(&harness).launch.env;
+    let Some(profile) = fleet_api::harness::find(&harness) else {
+        return Ok(None);
+    };
+    let mut env = profile.launch.env;
     for (name, provider) in providers {
         let mut data = provider.data;
         for (index, s) in provider.sources.iter().enumerate() {
@@ -117,7 +120,7 @@ pub(crate) fn resolve(
         pause_after_ms,
         agent_telemetry,
     }) {
-        Observation::Known(e) => Ok(e),
+        Observation::Known(e) => Ok(Some(e)),
         Observation::Unknown { why } => Err(StoreError::Unknown(why)),
     }
 }

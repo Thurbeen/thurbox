@@ -264,6 +264,11 @@ Guarantees, each with its test:
   `NeedsAttention`, both with reason `TrustUnmapped`, and the spawn is tried
   again after `RETRY_DELAY_MS`, without limit, under the same key. A later
   spawn that does not answer `TrustUnmapped` clears that `NeedsAttention`.
+- **Unknown harness.** A spawn, a revive, a resume or a restart of a Task
+  whose harness no profile names is never started, and spends no attempt.
+  The Task gets `NeedsAttention/HarnessUnknown` and is tried again after
+  1 s, without limit. A pass that finds a profile for the harness clears
+  that `NeedsAttention` and starts the session.
 - **Result.** `fleet result` writes `status.result` as field manager
   `worker`, only once the brief has a receipt, only for
   `status.brief.generation`, never while an amendment waits to be delivered
