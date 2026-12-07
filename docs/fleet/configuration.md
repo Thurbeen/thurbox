@@ -759,8 +759,14 @@ The `harnesses/` directory beside the config file holds the user's
 [harness profiles](controllers/task.md#harness-profiles), one `*.toml` file
 each. Every command that loads the config reads them at start, and a file
 that does not parse stops the command with its path. `fleet signal` and
-`fleet version` skip such a file instead. A user profile replaces the
-bundled profile of the same `name`, or adds a harness. A Task whose launch
+`fleet version` skip such a file instead. `fleet up` also reads them again
+after each sweep in which a file was added, changed or removed, so a new
+profile needs no restart. A file that does not parse then leaves the
+profiles `fleet up` read before, and `fleet up` prints its path. A user
+profile replaces the bundled profile of the same `name`, or adds a harness.
+Each start of a session (a spawn, a revive, a resume or a restart) uses
+the profile that `fleet up` holds at that time. A running agent keeps the
+argv and the environment that it started with. A Task whose launch
 is frozen (it names a TaskConfig or an `env`) keeps the profile's
 `[launch] env` as it was when the launch was resolved.
 

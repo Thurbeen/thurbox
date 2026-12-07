@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::sync::OnceLock;
+use std::sync::{Arc, LazyLock, PoisonError, RwLock};
 
 use serde::Deserialize;
 
@@ -489,6 +489,10 @@ impl Profiles {
     }
 
     pub fn get(&self, harness: &str) -> Profile {
+        self.find(harness).unwrap_or_else(|| bare(harness))
+    }
+
+    pub fn find(&self, harness: &str) -> Option<Profile> {
         let mut p = self
             .list
             .iter()
@@ -498,15 +502,14 @@ impl Profiles {
                     .iter()
                     .find(|p| p.aliases.iter().any(|a| a == harness))
             })
-            .cloned()
-            .unwrap_or_else(|| bare(harness));
+            .cloned()?;
         if let Some(dir) = &self.assets {
             let name = |a: &mut String| *a = name_assets(a, dir);
             p.launch.args.iter_mut().for_each(name);
             p.launch.env.values_mut().for_each(name);
             p.resume.args.iter_mut().for_each(name);
         }
-        p
+        Some(p)
     }
 
     pub fn list(&self) -> &[Profile] {
@@ -538,18 +541,34 @@ fn name_assets(arg: &str, dir: &str) -> String {
     out
 }
 
-static INSTALLED: OnceLock<Profiles> = OnceLock::new();
+static BUNDLED: LazyLock<Arc<Profiles>> = LazyLock::new(|| Arc::new(Profiles::bundled()));
 
-pub fn install(profiles: Profiles) -> bool {
-    INSTALLED.set(profiles).is_ok()
+static INSTALLED: RwLock<Option<Arc<Profiles>>> = RwLock::new(None);
+
+pub fn install(profiles: Profiles) {
+    *INSTALLED.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(profiles));
 }
 
-pub fn installed() -> &'static Profiles {
-    INSTALLED.get_or_init(Profiles::bundled)
+pub fn installed() -> Arc<Profiles> {
+    INSTALLED
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
+        .unwrap_or_else(|| BUNDLED.clone())
 }
 
 pub fn profile(harness: &str) -> Profile {
     installed().get(harness)
+}
+
+pub fn find(harness: &str) -> Option<Profile> {
+    installed().find(harness)
+}
+
+pub fn unknown(harness: &str) -> String {
+    format!(
+        "no harness profile names {harness:?}: add <config dir>/{USER_DIR}/<file>.toml with name = {harness:?}; Fleet reads it without a restart"
+    )
 }
 
 impl Profile {

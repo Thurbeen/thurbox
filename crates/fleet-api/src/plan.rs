@@ -197,7 +197,9 @@ impl SpawnSpec {
             Some(r) => (r.extra_dirs().to_vec(), r.dir()),
             None => (Vec::new(), None),
         };
-        let mut argv = crate::harness::profile(&self.harness).launch(&extra, root)?;
+        let mut argv = crate::harness::find(&self.harness)
+            .ok_or_else(|| crate::harness::unknown(&self.harness))?
+            .launch(&extra, root)?;
         argv.extend(self.telemetry_args.iter().cloned());
         Ok(argv)
     }

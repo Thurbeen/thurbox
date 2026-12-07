@@ -287,6 +287,7 @@ fn an_agent_fleet_cannot_resume_is_never_paused() {
     let mut aider = task("t1");
     aider["spec"]["harness"] = json!("aider");
     let env = setup("pause-aider", vec![aider]);
+    env.profile_unhooked("aider");
     env.reconcile().ok();
     assert_eq!(env.status("t1")["phase"], "Briefed");
     set_activity(&env, Some("idle"));

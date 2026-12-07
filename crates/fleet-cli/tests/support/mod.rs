@@ -368,6 +368,22 @@ impl Env {
         cmd
     }
 
+    pub fn profile_unhooked(&self, harness: &str) {
+        if fleet_api::harness::Profiles::bundled()
+            .find(harness)
+            .is_some()
+        {
+            return;
+        }
+        let dir = self.config.parent().expect("config dir").join("harnesses");
+        fs::create_dir_all(&dir).expect("harnesses");
+        fs::write(
+            dir.join(format!("{harness}.toml")),
+            format!("name = \"{harness}\"\nprogram = \"{harness}\"\nauthority = \"none\"\n"),
+        )
+        .expect("profile");
+    }
+
     pub fn spawn(&self, args: &[&str]) -> Child {
         self.command(args).spawn().expect("spawn fleet")
     }
