@@ -318,6 +318,13 @@ fn stage_recipe(
     };
 
     if let (Some(kept), Some(text)) = (&kept, &fetched.recipe) {
+        if crate::git::is_working_copy(&dir.join(mod_spec::RECIPES_DIR)) {
+            return Err(format!(
+                "{}/ is a cloned repository, so {kept} cannot be kept there — remove \
+                 that repository first",
+                mod_spec::RECIPES_DIR
+            ));
+        }
         let path = dir.join(kept);
         let before = std::fs::read_to_string(&path).ok();
         if let Some(parent) = path.parent() {
@@ -742,6 +749,13 @@ fn install_repository(
     lock: &mut ModLock,
 ) -> Result<EntryReport, String> {
     let name = repository_name(url)?;
+    if name == mod_spec::RECIPES_DIR {
+        return Err(format!(
+            "a repository named {name} cannot be installed: {}/ holds the recipes of \
+             mods fetched file by file — rename it, or fork it under another name",
+            mod_spec::RECIPES_DIR
+        ));
+    }
     let root = dir.join(&name);
 
     if root.exists()

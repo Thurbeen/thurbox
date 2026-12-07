@@ -2195,3 +2195,54 @@ fn a_refused_update_that_dropped_its_recipe_puts_it_back() {
         recipe("ledger")
     );
 }
+
+#[test]
+fn a_repository_named_recipes_is_refused() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = interface(home.path());
+    let repo = home.path().join("src").join("recipes");
+    std::fs::create_dir_all(repo.join("mods")).expect("mkdir");
+    std::fs::write(repo.join("mods/73_recipes.lua"), pane("recipes")).expect("pane");
+    git(&repo, &["init", "--initial-branch=main"]);
+    git(&repo, &["config", "user.email", "t@example.com"]);
+    git(&repo, &["config", "user.name", "T"]);
+    git(&repo, &["config", "commit.gpgsign", "false"]);
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-m", "seed"]);
+
+    let error = run(Action::Install {
+        src: format!("git+{}", repo.display()),
+        as_file: None,
+        pin: None,
+    })
+    .expect_err("recipes/ holds the kept recipes");
+    assert!(error.contains("recipes"), "{error}");
+    assert!(!ui.join("recipes").exists());
+}
+
+#[test]
+fn removing_a_mod_that_only_accepts_a_topic_names_no_one_to_clean_up() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let _ui = interface(home.path());
+    let accepts = "[agent]\nrecipe = \"RECIPE.md\"\naccepts = [\"accounts\"]";
+    install_reporting(
+        ledger_named(home.path(), "a", "first", "mods/60_first.lua", accepts)
+            .display()
+            .to_string(),
+    );
+    install_reporting(
+        ledger_named(home.path(), "b", "second", "mods/61_second.lua", accepts)
+            .display()
+            .to_string(),
+    );
+
+    let removed = run(Action::Remove {
+        name: "mods/60_first.lua".into(),
+    })
+    .expect("remove runs");
+    assert!(
+        !removed.human.contains("accepted by"),
+        "first provided nothing, so nothing was filled from it: {}",
+        removed.human
+    );
+}

@@ -992,7 +992,18 @@ fn remove(name: &str) -> Result<CommandOutput, String> {
     let report = crate::kernel::packages::remove(&dir, name)?;
     let mut human = format!("removed {} ({})", report.file, report.src);
     if let Some(agent) = &agent {
-        for row in agent["matches"].as_array().into_iter().flatten() {
+        let provided: Vec<&str> = agent["provides"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        for row in agent["matches"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|row| row["topic"].as_str().is_some_and(|t| provided.contains(&t)))
+        {
             let accepted: Vec<&str> = row["accepted_by"]
                 .as_array()
                 .into_iter()
