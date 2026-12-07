@@ -470,7 +470,7 @@ impl App {
             return;
         }
         if focused {
-            self.focused_session = rendered.node.first_session_surface().map(str::to_string);
+            self.focused_session = rendered.node.keyboard_session().map(str::to_string);
             self.focused_surface = rendered.node.keyboard_surface().map(str::to_string);
             self.focused_typing = rendered.node.has_focused_input();
         }

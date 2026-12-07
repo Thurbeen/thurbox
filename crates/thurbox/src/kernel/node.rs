@@ -282,6 +282,23 @@ impl Node {
             .or_else(|| self.first_live_surface())
     }
 
+    pub fn keyboard_session(&self) -> Option<&str> {
+        self.focused_session_surface()
+            .or_else(|| self.first_session_surface())
+    }
+
+    fn focused_session_surface(&self) -> Option<&str> {
+        match self {
+            Node::Surface {
+                source: SurfaceSource::Session(id),
+                focused: true,
+                ..
+            } => Some(id),
+            Node::Box { children, .. } => children.iter().find_map(Node::focused_session_surface),
+            _ => None,
+        }
+    }
+
     fn focused_live_surface(&self) -> Option<&str> {
         match self {
             Node::Surface {
@@ -779,5 +796,42 @@ mod tests {
         };
         assert_eq!(tiles(false).keyboard_surface(), Some("s1"));
         assert_eq!(tiles(true).keyboard_surface(), Some("s2"));
+    }
+
+    #[test]
+    fn the_active_session_is_the_one_the_keys_go_to() {
+        let surface = |source, focused| Node::Surface {
+            source,
+            scroll: 0,
+            mark: None,
+            focused,
+            frame: None,
+            size: Size::default(),
+            identity: Identity::default(),
+        };
+        let tiles = |children| Node::Box {
+            axis: Axis::Horizontal,
+            gap: 0,
+            children,
+            frame: None,
+            size: Size::default(),
+            identity: Identity::default(),
+        };
+        let session = |id: &str, focused| surface(SurfaceSource::Session(id.into()), focused);
+        let program = |focused| surface(SurfaceSource::Program("program:watch".into()), focused);
+
+        assert_eq!(
+            tiles(vec![session("s1", false), session("s2", false)]).keyboard_session(),
+            Some("s1")
+        );
+        assert_eq!(
+            tiles(vec![session("s1", false), session("s2", true)]).keyboard_session(),
+            Some("s2")
+        );
+        assert_eq!(
+            tiles(vec![session("s1", false), program(true)]).keyboard_session(),
+            Some("s1"),
+            "a focused program is not a session, so the session shown stays the active one"
+        );
     }
 }

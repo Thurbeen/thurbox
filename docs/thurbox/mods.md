@@ -599,7 +599,8 @@ the surface) the kernel draws reversed over whatever the cells are — how the
 terminal pane points at the line a search landed it on. A pane that declares
 `input = "session"` sends its unclaimed keys to its first live surface. A pane that
 draws several terminals marks one `focused = true`, and that one takes the keys and
-shows the caret instead.
+shows the caret instead. A focused session is also the active one: the focus label
+names it, and notifications are held back for it rather than for the first.
 
 The cost of that split, which is easy to meet as a mystery rather than as a fact:
 **cells never become nodes, so a surface is invisible to anything that walks the node
