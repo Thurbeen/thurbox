@@ -1,8 +1,10 @@
 use std::collections::BTreeMap;
+
+use serde::Deserialize;
 use std::path::{Path, PathBuf};
 
 use crate::session::mod_spec::{self, LockEntry, ModEntry, ModLock, ModSpec, LOCK_FILE, SPEC_FILE};
-use crate::session::PackageManifest;
+use crate::session::{AgentManifest, PackageManifest};
 
 use super::bundled::{decide, digest, Action, Delivered};
 
@@ -148,6 +150,7 @@ pub fn deliver(
         version: version.to_string(),
         files,
         removed,
+        agent: None,
     });
     Ok(outcome)
 }
@@ -227,6 +230,13 @@ fn escalate(current: &mut Outcome, candidate: Outcome) {
 }
 
 pub fn withdraw(dir: &Path, entry: &LockEntry) -> Result<Vec<(String, Outcome)>, String> {
+    if let Some(kept) = kept_recipe(entry) {
+        let path = dir.join(kept);
+        if path.is_file() {
+            std::fs::remove_file(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            prune_empty(dir, &path);
+        }
+    }
     let mut report = Vec::new();
     for (file, recorded) in &entry.files {
         let path = dir.join(file);
@@ -241,6 +251,189 @@ pub fn withdraw(dir: &Path, entry: &LockEntry) -> Result<Vec<(String, Outcome)>,
         }
     }
     Ok(report)
+}
+
+fn kept_recipe(entry: &LockEntry) -> Option<&str> {
+    entry
+        .agent
+        .as_ref()?
+        .recipe
+        .as_deref()
+        .filter(|recipe| recipe.starts_with(&format!("{}/", mod_spec::RECIPES_DIR)))
+}
+
+fn kept_recipe_path(file: &str) -> String {
+    let stem = file.strip_suffix(".lua").unwrap_or(file);
+    format!("{}/{}.md", mod_spec::RECIPES_DIR, stem.replace('\\', "/"))
+}
+
+struct StagedRecipe {
+    agent: Option<AgentManifest>,
+    changed: bool,
+    undo: Vec<(PathBuf, Option<String>)>,
+}
+
+impl StagedRecipe {
+    fn undo(self, dir: &Path) {
+        for (path, before) in self.undo.into_iter().rev() {
+            match before {
+                Some(text) => {
+                    if let Some(parent) = path.parent() {
+                        let _ = std::fs::create_dir_all(parent);
+                    }
+                    let _ = crate::paths::write_atomically(&path, text);
+                }
+                None => {
+                    let _ = std::fs::remove_file(&path);
+                    prune_empty(dir, &path);
+                }
+            }
+        }
+    }
+}
+
+fn stage_recipe(
+    dir: &Path,
+    fetched: &Fetched,
+    file: &str,
+    previous: Option<AgentManifest>,
+) -> Result<StagedRecipe, String> {
+    let agent = fetched.manifest.as_ref().and_then(|manifest| {
+        let mut agent = manifest.agent.clone()?;
+        agent.recipe = fetched.recipe.as_ref().map(|_| kept_recipe_path(file));
+        Some(agent)
+    });
+    let kept = agent.as_ref().and_then(|agent| agent.recipe.clone());
+    let previous_path = previous
+        .as_ref()
+        .and_then(|agent| agent.recipe.clone())
+        .filter(|recipe| recipe.starts_with(&format!("{}/", mod_spec::RECIPES_DIR)));
+    let previous_text = previous_path
+        .as_ref()
+        .and_then(|path| std::fs::read_to_string(dir.join(path)).ok());
+    let mut staged = StagedRecipe {
+        changed: previous != agent || previous_text != fetched.recipe,
+        agent,
+        undo: Vec::new(),
+    };
+
+    if let (Some(kept), Some(text)) = (&kept, &fetched.recipe) {
+        if crate::git::is_working_copy(&dir.join(mod_spec::RECIPES_DIR)) {
+            return Err(format!(
+                "{}/ is a cloned repository, so {kept} cannot be kept there — remove \
+                 that repository first",
+                mod_spec::RECIPES_DIR
+            ));
+        }
+        let path = dir.join(kept);
+        let before = std::fs::read_to_string(&path).ok();
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+        }
+        crate::paths::write_atomically(&path, text)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        staged.undo.push((path, before));
+    }
+    if let Some(stale) = previous_path.filter(|previous| Some(previous) != kept.as_ref()) {
+        let path = dir.join(&stale);
+        if let Ok(before) = std::fs::read_to_string(&path) {
+            if let Err(e) = std::fs::remove_file(&path) {
+                staged.undo(dir);
+                return Err(format!(
+                    "could not delete the recipe {stale} this mod no longer ships: {e}"
+                ));
+            }
+            prune_empty(dir, &path);
+            staged.undo.push((path, Some(before)));
+        }
+    }
+    Ok(staged)
+}
+
+fn deliver_with_recipe(
+    dir: &Path,
+    entry: &ModEntry,
+    resolved: &str,
+    version: &str,
+    fetched: &Fetched,
+    lock: &mut ModLock,
+) -> Result<Outcome, String> {
+    let staged = stage_recipe(dir, fetched, &entry.file, previous_agent(lock, &entry.file))?;
+    let outcome = match deliver(dir, entry, resolved, version, &fetched.payloads, lock) {
+        Ok(outcome) => outcome,
+        Err(error) => {
+            staged.undo(dir);
+            return Err(error);
+        }
+    };
+    if let Some(recorded) = lock
+        .mods
+        .iter_mut()
+        .find(|recorded| recorded.file == entry.file)
+    {
+        recorded.agent = staged.agent;
+    }
+    Ok(match (outcome, staged.changed) {
+        (Outcome::Current, true) => Outcome::Updated,
+        _ => outcome,
+    })
+}
+
+fn previous_agent(lock: &ModLock, file: &str) -> Option<AgentManifest> {
+    lock.entry(file).and_then(|entry| entry.agent.clone())
+}
+
+fn converge_and_record(
+    dir: &Path,
+    entry: &ModEntry,
+    url: &str,
+    advance: bool,
+    lock: &mut ModLock,
+) -> Result<(Outcome, String, Option<String>), String> {
+    let (outcome, commit, from) = converge_repository(dir, entry, url, advance, lock)?;
+    if let Err(error) = record_repository(lock, dir, entry, url, &commit) {
+        let root = dir.join(repository_name(url)?);
+        match (&from, outcome) {
+            (Some(previous), _) => {
+                crate::git::checkout_mod(&root, previous).map_err(|e| format!("{error}; {e:#}"))?;
+            }
+            (None, Outcome::Installed) => {
+                let _ = std::fs::remove_dir_all(&root);
+            }
+            _ => {}
+        }
+        return Err(error);
+    }
+    Ok((outcome, commit, from))
+}
+
+fn repository_agent(dir: &Path, name: &str) -> Result<Option<AgentManifest>, String> {
+    let root = dir.join(name);
+    let Some((manifest_file, text)) = [PackageManifest::FILE, PackageManifest::LEGACY_FILE]
+        .into_iter()
+        .find_map(|file| Some((file, std::fs::read_to_string(root.join(file)).ok()?)))
+    else {
+        return Ok(None);
+    };
+    let value: toml::Value =
+        toml::from_str(&text).map_err(|e| format!("{name}/{manifest_file}: {e}"))?;
+    let Some(table) = value.get("agent") else {
+        return Ok(None);
+    };
+    let mut agent = AgentManifest::deserialize(table.clone())
+        .map_err(|e| format!("{name}/{manifest_file}: [agent]: {e}"))?;
+    agent
+        .validate()
+        .map_err(|e| format!("{name}/{manifest_file}: {e}"))?;
+    if let Some(recipe) = &agent.recipe {
+        if !root.join(recipe).is_file() {
+            return Err(format!(
+                "{name}/{manifest_file} names {recipe} as its recipe, which is not in the repository"
+            ));
+        }
+        agent.recipe = Some(format!("{name}/{recipe}"));
+    }
+    Ok(Some(agent))
 }
 
 fn prune_empty(dir: &Path, removed: &Path) {
@@ -298,6 +491,7 @@ pub fn resolve_source(src: &str, pin: Option<&str>) -> Resolved {
 
 pub struct Fetched {
     pub manifest: Option<crate::session::PackageManifest>,
+    pub recipe: Option<String>,
     pub payloads: Vec<Payload>,
     pub legacy_manifest: bool,
 }
@@ -323,6 +517,7 @@ pub fn fetch(src: &str, resolved: &Resolved, as_file: Option<&str>) -> Result<Fe
         let contents = crate::agent::fetch::fetch_file(&source, &name)?;
         return Ok(Fetched {
             manifest: None,
+            recipe: None,
             payloads: vec![Payload { file, contents }],
             legacy_manifest: false,
         });
@@ -359,8 +554,20 @@ pub fn fetch(src: &str, resolved: &Resolved, as_file: Option<&str>) -> Result<Fe
             contents: crate::agent::fetch::fetch_file(&resolved.source, &file.source)?,
         });
     }
+    let recipe = match manifest
+        .agent
+        .as_ref()
+        .and_then(|agent| agent.recipe.as_deref())
+    {
+        Some(recipe) => Some(
+            crate::agent::fetch::fetch_file(&resolved.source, recipe)
+                .map_err(|e| format!("{src}: its recipe {recipe}: {e}"))?,
+        ),
+        None => None,
+    };
     Ok(Fetched {
         manifest: Some(manifest),
+        recipe,
         payloads,
         legacy_manifest,
     })
@@ -542,6 +749,13 @@ fn install_repository(
     lock: &mut ModLock,
 ) -> Result<EntryReport, String> {
     let name = repository_name(url)?;
+    if name == mod_spec::RECIPES_DIR {
+        return Err(format!(
+            "a repository named {name} cannot be installed: {}/ holds the recipes of \
+             mods fetched file by file — rename it, or fork it under another name",
+            mod_spec::RECIPES_DIR
+        ));
+    }
     let root = dir.join(&name);
 
     if root.exists()
@@ -566,6 +780,9 @@ fn install_repository(
         pane_in_working_copy(&root, &name, as_file).inspect_err(|_| {
             let _ = std::fs::remove_dir_all(&root);
         })?;
+    let agent = repository_agent(dir, &name).inspect_err(|_| {
+        let _ = std::fs::remove_dir_all(&root);
+    })?;
 
     let entry = ModEntry {
         src: src.to_string(),
@@ -583,6 +800,7 @@ fn install_repository(
         version: commit.clone(),
         files,
         removed: Vec::new(),
+        agent,
     });
     write_lock(dir, lock)?;
     add_to_spec(dir, &entry)?;
@@ -636,14 +854,7 @@ pub fn install(
         file: file.clone(),
         pin: pin.map(str::to_string),
     };
-    let outcome = deliver(
-        dir,
-        &entry,
-        &resolved.at,
-        &version,
-        &fetched.payloads,
-        &mut lock,
-    )?;
+    let outcome = deliver_with_recipe(dir, &entry, &resolved.at, &version, &fetched, &mut lock)?;
     write_lock(dir, &lock)?;
     add_to_spec(dir, &entry)?;
 
@@ -715,7 +926,14 @@ fn converge_repository(
     Ok((Outcome::Updated, moved, Some(head)))
 }
 
-fn record_repository(lock: &mut ModLock, dir: &Path, entry: &ModEntry, url: &str, commit: &str) {
+fn record_repository(
+    lock: &mut ModLock,
+    dir: &Path,
+    entry: &ModEntry,
+    url: &str,
+    commit: &str,
+) -> Result<(), String> {
+    let agent = repository_agent(dir, &repository_name(url)?)?;
     let mut files = BTreeMap::new();
     if let Ok(contents) = std::fs::read_to_string(dir.join(&entry.file)) {
         files.insert(entry.file.clone(), digest(&contents));
@@ -727,7 +945,9 @@ fn record_repository(lock: &mut ModLock, dir: &Path, entry: &ModEntry, url: &str
         version: commit.to_string(),
         files,
         removed: Vec::new(),
+        agent,
     });
+    Ok(())
 }
 
 pub fn sync(dir: &Path) -> Result<Vec<EntryReport>, String> {
@@ -737,8 +957,7 @@ pub fn sync(dir: &Path) -> Result<Vec<EntryReport>, String> {
 
     for entry in &spec.mods {
         if let Some(url) = crate::agent::fetch::git_url(&entry.src) {
-            let (outcome, commit, from) = converge_repository(dir, entry, &url, false, &mut lock)?;
-            record_repository(&mut lock, dir, entry, &url, &commit);
+            let (outcome, commit, from) = converge_and_record(dir, entry, &url, false, &mut lock)?;
             reports.push(EntryReport {
                 name: entry.name().to_string(),
                 file: entry.file.clone(),
@@ -756,14 +975,7 @@ pub fn sync(dir: &Path) -> Result<Vec<EntryReport>, String> {
         let fetched = fetch(&entry.src, &resolved, Some(&entry.file))
             .map_err(|e| not_found_help(&entry.src, e))?;
         let version = version_of(&resolved, fetched.manifest.as_ref());
-        let outcome = deliver(
-            dir,
-            entry,
-            &resolved.at,
-            &version,
-            &fetched.payloads,
-            &mut lock,
-        )?;
+        let outcome = deliver_with_recipe(dir, entry, &resolved.at, &version, &fetched, &mut lock)?;
         reports.push(EntryReport {
             name: entry.name().to_string(),
             file: entry.file.clone(),
@@ -835,8 +1047,7 @@ pub fn update(dir: &Path, key: Option<&str>) -> Result<Vec<EntryReport>, String>
     })?;
     for entry in targets {
         if let Some(url) = crate::agent::fetch::git_url(&entry.src) {
-            let (outcome, commit, from) = converge_repository(dir, entry, &url, true, &mut lock)?;
-            record_repository(&mut lock, dir, entry, &url, &commit);
+            let (outcome, commit, from) = converge_and_record(dir, entry, &url, true, &mut lock)?;
             reports.push(EntryReport {
                 name: entry.name().to_string(),
                 file: entry.file.clone(),
@@ -853,14 +1064,7 @@ pub fn update(dir: &Path, key: Option<&str>) -> Result<Vec<EntryReport>, String>
         let fetched = fetch(&entry.src, &resolved, Some(&entry.file))
             .map_err(|e| not_found_help(&entry.src, e))?;
         let version = version_of(&resolved, fetched.manifest.as_ref());
-        let outcome = deliver(
-            dir,
-            entry,
-            &resolved.at,
-            &version,
-            &fetched.payloads,
-            &mut lock,
-        )?;
+        let outcome = deliver_with_recipe(dir, entry, &resolved.at, &version, &fetched, &mut lock)?;
         reports.push(EntryReport {
             name: entry.name().to_string(),
             file: entry.file.clone(),

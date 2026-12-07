@@ -51,6 +51,13 @@ pub enum Action {
     },
     #[command(about = "List the example mods a bare name resolves to")]
     Available,
+    #[command(
+        about = "Show what installed mods tell your agent: each recipe, and the topics mods provide and accept"
+    )]
+    Guide {
+        #[arg(help = "One entry, whose recipe is printed whole. Omit for every entry")]
+        name: Option<String>,
+    },
     #[command(about = "List every event a mod can subscribe to, with its payload fields")]
     Events,
 }
@@ -67,6 +74,7 @@ pub fn run(action: Action) -> Result<CommandOutput, String> {
         Action::Remove { name } => remove(&name),
         Action::Available => available(),
         Action::Events => events(),
+        Action::Guide { name } => guide(name.as_deref()),
     }
 }
 
@@ -170,6 +178,10 @@ fn new(name: &str) -> Result<CommandOutput, String> {
     if delivered {
         human.push_str("\n  (set up the interface here first — it had no lib/)");
     }
+    human.push_str(
+        "\n  to share it: a repository with a mod.toml, and a RECIPE.md for the agent \
+         that installs it:\n    https://github.com/Thurbeen/thurbox/blob/main/docs/thurbox/mods.md#a-recipe-for-the-users-agent",
+    );
     Ok(CommandOutput::new(
         json!({
             "created": file.display().to_string(),
@@ -708,6 +720,12 @@ fn install(src: &str, as_file: Option<&str>, pin: Option<&str>) -> Result<Comman
     if let Some(note) = &legacy_manifest {
         human.push_str(&format!("\n  {note}"));
     }
+    let agent = crate::kernel::packages::read_lock(&dir)
+        .ok()
+        .and_then(|lock| agent_view(&dir, &lock, &report.file, true));
+    for line in agent.iter().flat_map(|agent| agent_lines(&dir, agent)) {
+        human.push_str(&format!("\n  {line}"));
+    }
     human.push_str("\n  `thurbox-cli mod check` to confirm it loads and draws");
     Ok(CommandOutput::new(
         json!({
@@ -722,13 +740,171 @@ fn install(src: &str, as_file: Option<&str>, pin: Option<&str>) -> Result<Comman
             "panes": panes,
             "placement_hint": hint,
             "placement_hints": hints,
+            "agent": agent,
             "summary": format!("{} {}", report.outcome.as_str(), report.file),
         }),
         human,
     ))
 }
 
-fn entry_rows(reports: &[crate::kernel::packages::EntryReport]) -> (Vec<String>, Vec<Value>) {
+fn entry_name(entry: &crate::session::LockEntry) -> String {
+    crate::session::ModEntry {
+        src: entry.src.clone(),
+        file: entry.file.clone(),
+        pin: None,
+    }
+    .name()
+    .to_string()
+}
+
+fn agent_view(
+    dir: &Path,
+    lock: &crate::session::ModLock,
+    file: &str,
+    with_text: bool,
+) -> Option<Value> {
+    let entry = lock.entry(file)?;
+    let agent = entry.agent.as_ref()?;
+    let others: Vec<(String, &crate::session::AgentManifest)> = lock
+        .mods
+        .iter()
+        .filter(|other| other.file != file)
+        .filter_map(|other| Some((entry_name(other), other.agent.as_ref()?)))
+        .collect();
+    let holding = |topic: &str, side: fn(&crate::session::AgentManifest) -> &Vec<String>| {
+        others
+            .iter()
+            .filter(|(_, other)| side(other).iter().any(|t| t == topic))
+            .map(|(name, _)| name.clone())
+            .collect::<Vec<_>>()
+    };
+    let matches: Vec<Value> = agent
+        .topics()
+        .into_iter()
+        .map(|topic| {
+            json!({
+                "topic": topic,
+                "provided_by": holding(topic, |a| &a.provides),
+                "accepted_by": holding(topic, |a| &a.accepts),
+            })
+        })
+        .collect();
+    let text = agent
+        .recipe
+        .as_ref()
+        .filter(|_| with_text)
+        .and_then(|recipe| std::fs::read_to_string(dir.join(recipe)).ok())
+        .map(|text| text.replace("\r\n", "\n"));
+    Some(json!({
+        "name": entry_name(entry),
+        "recipe": agent.recipe,
+        "text": text,
+        "provides": agent.provides,
+        "accepts": agent.accepts,
+        "matches": matches,
+    }))
+}
+
+fn agent_lines(dir: &Path, agent: &Value) -> Vec<String> {
+    let mut lines = Vec::new();
+    if let Some(recipe) = agent["recipe"].as_str() {
+        lines.push(format!(
+            "recipe  {} — what this mod needs and offers, for your agent",
+            dir.join(recipe).display()
+        ));
+    }
+    for row in agent["matches"].as_array().into_iter().flatten() {
+        let names = |key: &str| {
+            row[key]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let (provided, accepted) = (names("provided_by"), names("accepted_by"));
+        if !provided.is_empty() {
+            lines.push(format!(
+                "topic {}: provided by {provided}",
+                row["topic"].as_str().unwrap_or_default()
+            ));
+        }
+        if !accepted.is_empty() {
+            lines.push(format!(
+                "topic {}: accepted by {accepted}",
+                row["topic"].as_str().unwrap_or_default()
+            ));
+        }
+    }
+    lines
+}
+
+fn guide(name: Option<&str>) -> Result<CommandOutput, String> {
+    let (dir, _chosen) = resolve()?;
+    let lock = crate::kernel::packages::read_lock(&dir)?;
+    let entries: Vec<&crate::session::LockEntry> = match name {
+        Some(name) => {
+            let spec = crate::kernel::packages::read_spec(&dir)?;
+            let entry = spec.find(name).ok_or_else(|| {
+                format!(
+                    "{name} is not listed in {}",
+                    crate::session::mod_spec::SPEC_FILE
+                )
+            })?;
+            lock.entry(&entry.file).into_iter().collect()
+        }
+        None => lock.mods.iter().collect(),
+    };
+    let views: Vec<Value> = entries
+        .iter()
+        .filter_map(|entry| agent_view(&dir, &lock, &entry.file, name.is_some()))
+        .collect();
+
+    let human = if views.is_empty() {
+        format!(
+            "{}\n  no installed mod declares an [agent] table",
+            dir.display()
+        )
+    } else {
+        let mut blocks = vec![dir.display().to_string()];
+        for view in &views {
+            let words = |key: &str| {
+                view[key]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            blocks.push(format!(
+                "{}  provides [{}]  accepts [{}]",
+                view["name"].as_str().unwrap_or_default(),
+                words("provides"),
+                words("accepts")
+            ));
+            for line in agent_lines(&dir, view) {
+                blocks.push(format!("  {line}"));
+            }
+            if let Some(text) = view["text"].as_str() {
+                blocks.push(String::new());
+                blocks.push(text.trim_end().to_string());
+            }
+        }
+        blocks.join("\n")
+    };
+    Ok(CommandOutput::new(
+        json!({ "dir": dir.display().to_string(), "mods": views }),
+        human,
+    ))
+}
+
+fn entry_rows(
+    dir: &Path,
+    reports: &[crate::kernel::packages::EntryReport],
+) -> (Vec<String>, Vec<Value>) {
+    let lock = crate::kernel::packages::read_lock(dir).unwrap_or_default();
     let mut lines = Vec::new();
     let mut rows = Vec::new();
     for report in reports {
@@ -742,6 +918,12 @@ fn entry_rows(reports: &[crate::kernel::packages::EntryReport]) -> (Vec<String>,
             report.outcome.as_str(),
             report.file
         ));
+        let agent = agent_view(dir, &lock, &report.file, false);
+        if report.outcome.changed() {
+            for line in agent.iter().flat_map(|agent| agent_lines(dir, agent)) {
+                lines.push(format!("            {line}"));
+            }
+        }
         rows.push(json!({
             "file": report.file,
             "name": report.name,
@@ -749,6 +931,7 @@ fn entry_rows(reports: &[crate::kernel::packages::EntryReport]) -> (Vec<String>,
             "version": report.version,
             "from": report.from,
             "outcome": report.outcome.as_str(),
+            "agent": agent,
         }));
     }
     (lines, rows)
@@ -757,7 +940,7 @@ fn entry_rows(reports: &[crate::kernel::packages::EntryReport]) -> (Vec<String>,
 fn sync() -> Result<CommandOutput, String> {
     let dir = install_dir()?;
     let reports = crate::kernel::packages::sync(&dir)?;
-    let (lines, rows) = entry_rows(&reports);
+    let (lines, rows) = entry_rows(&dir, &reports);
     let changed = reports.iter().any(|report| report.outcome.changed());
 
     let human = if reports.is_empty() {
@@ -778,7 +961,7 @@ fn sync() -> Result<CommandOutput, String> {
 fn update(name: Option<&str>) -> Result<CommandOutput, String> {
     let dir = install_dir()?;
     let reports = crate::kernel::packages::update(&dir, name)?;
-    let (lines, rows) = entry_rows(&reports);
+    let (lines, rows) = entry_rows(&dir, &reports);
 
     let human = if reports.is_empty() {
         format!("{}\n  nothing installed", dir.display())
@@ -799,7 +982,47 @@ fn update(name: Option<&str>) -> Result<CommandOutput, String> {
 
 fn remove(name: &str) -> Result<CommandOutput, String> {
     let (dir, _chosen) = resolve()?;
+    let agent = crate::kernel::packages::read_spec(&dir)
+        .ok()
+        .and_then(|spec| spec.find(name).map(|entry| entry.file.clone()))
+        .and_then(|file| {
+            let lock = crate::kernel::packages::read_lock(&dir).ok()?;
+            agent_view(&dir, &lock, &file, true)
+        });
     let report = crate::kernel::packages::remove(&dir, name)?;
+    let mut human = format!("removed {} ({})", report.file, report.src);
+    if let Some(agent) = &agent {
+        let provided: Vec<&str> = agent["provides"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        for row in agent["matches"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|row| row["topic"].as_str().is_some_and(|t| provided.contains(&t)))
+        {
+            let accepted: Vec<&str> = row["accepted_by"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect();
+            if !accepted.is_empty() {
+                human.push_str(&format!(
+                    "\n  topic {}: accepted by {} — check what was filled from this mod",
+                    row["topic"].as_str().unwrap_or_default(),
+                    accepted.join(", ")
+                ));
+            }
+        }
+        if let Some(text) = agent["text"].as_str() {
+            human.push_str("\n  its recipe, printed because its files are gone:\n\n");
+            human.push_str(text.trim_end());
+        }
+    }
     Ok(CommandOutput::new(
         json!({
             "dir": dir.display().to_string(),
@@ -807,9 +1030,10 @@ fn remove(name: &str) -> Result<CommandOutput, String> {
             "name": report.name,
             "src": report.src,
             "outcome": report.outcome.as_str(),
+            "agent": agent,
             "summary": format!("removed {}", report.file),
         }),
-        format!("removed {} ({})", report.file, report.src),
+        human,
     ))
 }
 

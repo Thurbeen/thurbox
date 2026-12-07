@@ -1,5 +1,7 @@
 use std::path::{Path, PathBuf};
 
+use serde_json::{json, Value};
+
 use thurbox::cli::mods::{run, Action};
 
 fn interface(dir: &Path) -> PathBuf {
@@ -666,6 +668,7 @@ fn syncing_installs_what_the_spec_lists_and_the_directory_lacks() {
         fresh.record(thurbox::session::LockEntry {
             files: Default::default(),
             removed: Vec::new(),
+            agent: None,
             ..entry
         });
     }
@@ -1565,4 +1568,681 @@ fn an_invalid_plugin_toml_is_named_in_its_error() {
     .expect_err("an invalid manifest is refused");
     assert!(error.contains("plugin.toml: name is empty"), "{error}");
     assert!(!error.contains("mod.toml"), "{error}");
+}
+
+fn pane(name: &str) -> String {
+    format!(
+        "return {{\n\
+           name = \"{name}\",\n\
+           slot = \"{name}\",\n\
+           floats = true,\n\
+           render = function() return {{ kind = \"text\", text = \"{name}\" }} end,\n\
+         }}\n"
+    )
+}
+
+fn recipe(name: &str) -> String {
+    format!(
+        "# {name}\n\n\
+         ## Interface\n\nSetting `{name}.accounts`: a list of account names.\n\n\
+         ## Remove\n\nClear any setting you filled from `{name}`.\n"
+    )
+}
+
+fn accounts_package(root: &Path) -> PathBuf {
+    let dir = root.join("ledger");
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    std::fs::write(
+        dir.join("mod.toml"),
+        "name = \"ledger\"\n\
+         version = \"v1.0.0\"\n\
+         pane = { source = \"pane.lua\", path = \"mods/70_ledger.lua\" }\n\
+         [agent]\n\
+         recipe = \"RECIPE.md\"\n\
+         provides = [\"accounts\"]\n",
+    )
+    .expect("manifest");
+    std::fs::write(dir.join("pane.lua"), pane("ledger")).expect("pane");
+    std::fs::write(dir.join("RECIPE.md"), recipe("ledger")).expect("recipe");
+    dir
+}
+
+const GIT_LOCATION: &[&str] = &[
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_PREFIX",
+    "GIT_NAMESPACE",
+];
+
+fn git(repo: &Path, args: &[&str]) {
+    let mut command = std::process::Command::new("git");
+    for var in GIT_LOCATION {
+        command.env_remove(var);
+    }
+    let status = command.args(args).current_dir(repo).status().expect("git");
+    assert!(status.success(), "git {args:?}");
+}
+
+fn quota_repository(root: &Path) -> PathBuf {
+    quota_repository_with(root, "accepts = [\"accounts\"]", true)
+}
+
+fn quota_repository_with(root: &Path, agent: &str, ships_recipe: bool) -> PathBuf {
+    let repo = root.join("src").join("thurbox-quota");
+    std::fs::create_dir_all(repo.join("mods")).expect("mkdir");
+    std::fs::write(
+        repo.join("mod.toml"),
+        "name = \"quota\"\n\
+         pane = { source = \"mods/71_quota.lua\", path = \"mods/71_quota.lua\" }\n\
+         [agent]\n\
+         recipe = \"RECIPE.md\"\n"
+            .to_string()
+            + agent
+            + "\n",
+    )
+    .expect("manifest");
+    std::fs::write(repo.join("mods/71_quota.lua"), pane("quota")).expect("pane");
+    if ships_recipe {
+        std::fs::write(repo.join("RECIPE.md"), recipe("quota")).expect("recipe");
+    }
+    git(&repo, &["init", "--initial-branch=main"]);
+    git(&repo, &["config", "user.email", "t@example.com"]);
+    git(&repo, &["config", "user.name", "T"]);
+    git(&repo, &["config", "commit.gpgsign", "false"]);
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-m", "seed"]);
+    repo
+}
+
+fn install_reporting(src: String) -> Value {
+    let report = run(Action::Install {
+        src,
+        as_file: None,
+        pin: None,
+    })
+    .expect("install runs");
+    assert!(report.failure.is_none(), "{:?}", report.json);
+    report.json
+}
+
+#[test]
+fn installing_a_mod_shows_its_recipe_and_which_installed_mods_share_its_topics() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = interface(home.path());
+    let provider = install_reporting(accounts_package(home.path()).display().to_string());
+
+    assert_eq!(provider["agent"]["provides"], json!(["accounts"]));
+    assert_eq!(
+        provider["agent"]["matches"],
+        json!([{ "topic": "accounts", "provided_by": [], "accepted_by": [] }]),
+        "nothing else is installed yet"
+    );
+    let copy = provider["agent"]["recipe"].as_str().expect("a recipe path");
+    assert_eq!(
+        std::fs::read_to_string(ui.join(copy)).expect("the recipe is kept"),
+        recipe("ledger"),
+        "a package fetched file by file keeps its recipe in the interface directory"
+    );
+
+    let repo = quota_repository(home.path());
+    let accepter = install_reporting(format!("git+{}", repo.display()));
+    assert_eq!(
+        accepter["agent"]["recipe"], "thurbox-quota/RECIPE.md",
+        "a cloned mod's recipe is read where it is"
+    );
+    assert_eq!(accepter["agent"]["text"], recipe("quota"));
+    assert_eq!(
+        accepter["agent"]["matches"],
+        json!([{ "topic": "accounts", "provided_by": ["ledger"], "accepted_by": [] }]),
+        "thurbox names the other mod; neither mod named it"
+    );
+
+    let checked = run(Action::Check).expect("check");
+    assert!(checked.failure.is_none(), "{:?}", checked.json);
+}
+
+#[test]
+fn mod_guide_lists_every_installed_mods_topics_and_matches() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let _ui = interface(home.path());
+    install_reporting(accounts_package(home.path()).display().to_string());
+    install_reporting(format!("git+{}", quota_repository(home.path()).display()));
+
+    let guide = run(Action::Guide { name: None }).expect("guide runs");
+    assert!(guide.failure.is_none(), "{:?}", guide.json);
+    let mods = guide.json["mods"].as_array().expect("mods");
+    let ledger = mods
+        .iter()
+        .find(|row| row["name"] == "ledger")
+        .expect("ledger is listed");
+    assert_eq!(
+        ledger["matches"],
+        json!([{ "topic": "accounts", "provided_by": [], "accepted_by": ["quota"] }])
+    );
+    assert!(guide.human.contains("accounts"), "{}", guide.human);
+
+    let one = run(Action::Guide {
+        name: Some("quota".into()),
+    })
+    .expect("guide runs");
+    assert_eq!(one.json["mods"][0]["text"], recipe("quota"));
+    assert!(one.human.contains("## Remove"), "{}", one.human);
+}
+
+#[test]
+fn removing_a_mod_shows_its_recipe_after_its_files_are_gone() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = interface(home.path());
+    install_reporting(accounts_package(home.path()).display().to_string());
+    install_reporting(format!("git+{}", quota_repository(home.path()).display()));
+
+    let removed = run(Action::Remove {
+        name: "quota".into(),
+    })
+    .expect("remove runs");
+    assert!(removed.failure.is_none(), "{:?}", removed.json);
+    assert!(!ui.join("thurbox-quota").exists());
+    assert_eq!(removed.json["agent"]["text"], recipe("quota"));
+    assert!(
+        removed.human.contains("Clear any setting you filled"),
+        "the recipe is printed, since its file is gone: {}",
+        removed.human
+    );
+
+    let removed = run(Action::Remove {
+        name: "ledger".into(),
+    })
+    .expect("remove runs");
+    assert_eq!(removed.json["agent"]["text"], recipe("ledger"));
+    assert!(
+        !ui.join("recipes").exists(),
+        "the kept recipe goes with its mod"
+    );
+}
+
+#[test]
+fn removing_a_provider_names_the_mods_that_accepted_its_topic() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let _ui = interface(home.path());
+    install_reporting(accounts_package(home.path()).display().to_string());
+    install_reporting(format!("git+{}", quota_repository(home.path()).display()));
+
+    let removed = run(Action::Remove {
+        name: "ledger".into(),
+    })
+    .expect("remove runs");
+    assert_eq!(
+        removed.json["agent"]["matches"],
+        json!([{ "topic": "accounts", "provided_by": [], "accepted_by": ["quota"] }])
+    );
+    assert!(
+        removed.human.contains("quota"),
+        "the agent is told which mod may hold a setting it filled: {}",
+        removed.human
+    );
+}
+
+#[test]
+fn updating_a_mod_shows_its_recipe_again() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let _ui = interface(home.path());
+    let repo = quota_repository(home.path());
+    install_reporting(format!("git+{}", repo.display()));
+    std::fs::write(repo.join("RECIPE.md"), recipe("quota") + "\nNew in v2.\n").expect("recipe");
+    git(&repo, &["commit", "-am", "v2"]);
+
+    let updated = run(Action::Update { name: None }).expect("update runs");
+    assert!(updated.failure.is_none(), "{:?}", updated.json);
+    let entry = &updated.json["entries"][0];
+    assert_eq!(entry["outcome"], "updated");
+    assert_eq!(entry["agent"]["recipe"], "thurbox-quota/RECIPE.md");
+    assert!(
+        updated.human.contains("RECIPE.md"),
+        "an update says where to read what changed: {}",
+        updated.human
+    );
+}
+
+#[test]
+fn a_mod_without_an_agent_table_reports_none() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let _ui = interface(home.path());
+    let dir = home.path().join("plain");
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    std::fs::write(
+        dir.join("mod.toml"),
+        "name = \"plain\"\npane = { source = \"pane.lua\", path = \"mods/72_plain.lua\" }\n",
+    )
+    .expect("manifest");
+    std::fs::write(dir.join("pane.lua"), pane("plain")).expect("pane");
+
+    let installed = install_reporting(dir.display().to_string());
+    assert_eq!(installed["agent"], Value::Null);
+    assert!(!installed.to_string().contains("recipe"));
+}
+
+#[test]
+fn every_distributed_package_ships_a_recipe() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/panes");
+    for (name, _) in thurbox::kernel::packages::EXAMPLE_MODS {
+        let text = std::fs::read_to_string(root.join(name).join("mod.toml")).expect("mod.toml");
+        let manifest = thurbox::session::PackageManifest::parse(&text).expect("parses");
+        let agent = manifest
+            .agent
+            .unwrap_or_else(|| panic!("{name} has no [agent] table"));
+        let recipe = agent.recipe.expect("a recipe");
+        let text = std::fs::read_to_string(root.join(name).join(&recipe)).expect("the recipe");
+        for section in ["## Interface", "## Setup", "## Integration", "## Remove"] {
+            assert!(text.contains(section), "{name}'s {recipe} lacks {section}");
+        }
+    }
+}
+
+#[test]
+fn a_new_mod_is_told_where_its_recipe_would_go() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let _ui = interface(home.path());
+    let created = run(Action::New {
+        name: "notes".into(),
+    })
+    .expect("new runs");
+    assert!(created.failure.is_none(), "{:?}", created.json);
+    assert!(created.human.contains("RECIPE.md"), "{}", created.human);
+}
+
+fn ledger_named(root: &Path, dir: &str, name: &str, pane_file: &str, agent: &str) -> PathBuf {
+    let dir = root.join(dir);
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    std::fs::write(
+        dir.join("mod.toml"),
+        format!(
+            "name = \"{name}\"\n\
+             pane = {{ source = \"pane.lua\", path = \"{pane_file}\" }}\n\
+             {agent}\n"
+        ),
+    )
+    .expect("manifest");
+    std::fs::write(dir.join("pane.lua"), pane(name)).expect("pane");
+    std::fs::write(dir.join("RECIPE.md"), recipe(name)).expect("recipe");
+    dir
+}
+
+#[test]
+fn a_recipe_the_package_does_not_ship_fails_the_install_and_writes_nothing() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = interface(home.path());
+    let src = ledger_named(
+        home.path(),
+        "ledger",
+        "ledger",
+        "mods/70_ledger.lua",
+        "[agent]\nrecipe = \"MISSING.md\"",
+    );
+
+    let error = run(Action::Install {
+        src: src.display().to_string(),
+        as_file: None,
+        pin: None,
+    })
+    .expect_err("a declared recipe that is absent is refused");
+    assert!(error.contains("MISSING.md"), "{error}");
+    assert!(
+        !ui.join("mods/70_ledger.lua").exists(),
+        "nothing is delivered before the recipe is fetched"
+    );
+    assert!(!ui.join("mods.toml").exists());
+}
+
+#[test]
+fn an_update_that_drops_the_agent_table_deletes_the_kept_recipe() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = interface(home.path());
+    let src = accounts_package(home.path());
+    let installed = install_reporting(src.display().to_string());
+    let kept = ui.join(installed["agent"]["recipe"].as_str().expect("recipe"));
+    assert!(kept.is_file());
+
+    std::fs::write(src.join("RECIPE.md"), recipe("ledger") + "\nv2\n").expect("recipe");
+    let updated = run(Action::Update { name: None }).expect("update runs");
+    assert_eq!(
+        updated.json["entries"][0]["agent"]["recipe"],
+        installed["agent"]["recipe"]
+    );
+    assert!(std::fs::read_to_string(&kept)
+        .expect("kept")
+        .ends_with("v2\n"));
+
+    std::fs::write(
+        src.join("mod.toml"),
+        "name = \"ledger\"\npane = { source = \"pane.lua\", path = \"mods/70_ledger.lua\" }\n",
+    )
+    .expect("manifest");
+    let updated = run(Action::Update { name: None }).expect("update runs");
+    assert_eq!(updated.json["entries"][0]["agent"], Value::Null);
+    assert!(
+        !kept.exists(),
+        "a recipe the package dropped is not left behind"
+    );
+}
+
+#[test]
+fn two_packages_with_one_name_keep_a_recipe_each() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let _ui = interface(home.path());
+    let agent = "[agent]\nrecipe = \"RECIPE.md\"";
+    let first = install_reporting(
+        ledger_named(home.path(), "a", "notes", "mods/60_notes.lua", agent)
+            .display()
+            .to_string(),
+    );
+    let second = install_reporting(
+        ledger_named(home.path(), "b", "notes", "mods/61_notes.lua", agent)
+            .display()
+            .to_string(),
+    );
+    assert_ne!(first["agent"]["recipe"], second["agent"]["recipe"]);
+
+    run(Action::Remove {
+        name: "mods/60_notes.lua".into(),
+    })
+    .expect("remove runs");
+    let left = run(Action::Guide {
+        name: Some("mods/61_notes.lua".into()),
+    })
+    .expect("guide runs");
+    assert_eq!(left.json["mods"][0]["text"], recipe("notes"));
+}
+
+#[test]
+fn a_cloned_mod_with_a_bad_agent_table_is_refused_and_leaves_no_clone() {
+    for (agent, ships_recipe, named) in [
+        ("provides = [\"Accounts\"]", true, "Accounts"),
+        ("accepts = [\"accounts\"]", false, "RECIPE.md"),
+    ] {
+        let home = tempfile::tempdir().expect("tempdir");
+        let ui = interface(home.path());
+        let repo = quota_repository_with(home.path(), agent, ships_recipe);
+        let error = run(Action::Install {
+            src: format!("git+{}", repo.display()),
+            as_file: None,
+            pin: None,
+        })
+        .expect_err("refused");
+        assert!(error.contains(named), "{error}");
+        assert!(!ui.join("thurbox-quota").exists());
+    }
+}
+
+#[test]
+fn a_recipe_reads_the_same_whatever_its_line_endings() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let _ui = interface(home.path());
+    let src = accounts_package(home.path());
+    std::fs::write(
+        src.join("RECIPE.md"),
+        recipe("ledger").replace('\n', "\r\n"),
+    )
+    .expect("recipe");
+
+    let installed = install_reporting(src.display().to_string());
+    assert_eq!(installed["agent"]["text"], recipe("ledger"));
+}
+
+#[test]
+fn panes_whose_paths_differ_only_by_a_separator_keep_separate_recipes() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let _ui = interface(home.path());
+    let agent = "[agent]\nrecipe = \"RECIPE.md\"";
+    let nested = install_reporting(
+        ledger_named(home.path(), "a", "alpha", "mods/a/b.lua", agent)
+            .display()
+            .to_string(),
+    );
+    let flat = install_reporting(
+        ledger_named(home.path(), "b", "beta", "mods/a-b.lua", agent)
+            .display()
+            .to_string(),
+    );
+    assert_ne!(nested["agent"]["recipe"], flat["agent"]["recipe"]);
+
+    run(Action::Remove {
+        name: "mods/a-b.lua".into(),
+    })
+    .expect("remove runs");
+    let left = run(Action::Guide {
+        name: Some("mods/a/b.lua".into()),
+    })
+    .expect("guide runs");
+    assert_eq!(left.json["mods"][0]["text"], recipe("alpha"));
+}
+
+#[test]
+fn an_update_whose_agent_table_is_refused_leaves_the_working_copy_where_it_was() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = interface(home.path());
+    let repo = quota_repository(home.path());
+    install_reporting(format!("git+{}", repo.display()));
+    let clone = ui.join("thurbox-quota");
+    let before = git_in(&clone, &["rev-parse", "HEAD"]);
+
+    std::fs::write(
+        repo.join("mod.toml"),
+        "name = \"quota\"\n\
+         pane = { source = \"mods/71_quota.lua\", path = \"mods/71_quota.lua\" }\n\
+         [agent]\n\
+         provides = [\"Accounts\"]\n",
+    )
+    .expect("manifest");
+    git(&repo, &["commit", "-am", "bad topic"]);
+
+    let error = run(Action::Update { name: None }).expect_err("refused");
+    assert!(error.contains("Accounts"), "{error}");
+    assert_eq!(
+        git_in(&clone, &["rev-parse", "HEAD"]),
+        before,
+        "the refused commit is not left checked out"
+    );
+}
+
+#[test]
+fn a_recipe_changed_alone_is_reported_as_an_update() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let _ui = interface(home.path());
+    let src = accounts_package(home.path());
+    install_reporting(src.display().to_string());
+
+    std::fs::write(src.join("RECIPE.md"), recipe("ledger") + "\nnew step\n").expect("recipe");
+    let updated = run(Action::Update { name: None }).expect("update runs");
+    assert_eq!(updated.json["entries"][0]["outcome"], "updated");
+    assert!(
+        updated.human.contains("recipe"),
+        "the agent is pointed at the new instructions: {}",
+        updated.human
+    );
+
+    let again = run(Action::Update { name: None }).expect("update runs");
+    assert_eq!(again.json["entries"][0]["outcome"], "current");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_recipe_that_cannot_be_saved_leaves_the_panes_as_they_were() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = interface(home.path());
+    let src = accounts_package(home.path());
+    install_reporting(src.display().to_string());
+    let pane_file = ui.join("mods/70_ledger.lua");
+    let before = std::fs::read_to_string(&pane_file).expect("pane");
+
+    std::fs::write(src.join("pane.lua"), pane("ledger") + "-- v2\n").expect("pane");
+    std::fs::write(src.join("RECIPE.md"), recipe("ledger") + "\nv2\n").expect("recipe");
+    let kept_dir = ui.join("recipes/mods");
+    std::fs::set_permissions(&kept_dir, std::fs::Permissions::from_mode(0o555)).expect("chmod");
+
+    let outcome = run(Action::Update { name: None });
+    std::fs::set_permissions(&kept_dir, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    outcome.expect_err("the recipe cannot be written");
+    assert_eq!(
+        std::fs::read_to_string(&pane_file).expect("pane"),
+        before,
+        "no pane is delivered when its recipe cannot be kept"
+    );
+}
+
+#[test]
+fn a_refused_update_keeps_the_recipe_it_had() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = interface(home.path());
+    let src = accounts_package(home.path());
+    let installed = install_reporting(src.display().to_string());
+    let kept = ui.join(installed["agent"]["recipe"].as_str().expect("recipe"));
+    install_reporting(
+        ledger_named(home.path(), "other", "other", "mods/72_extra.lua", "")
+            .display()
+            .to_string(),
+    );
+
+    std::fs::write(
+        src.join("mod.toml"),
+        "name = \"ledger\"\n\
+         pane = [\n\
+           { source = \"pane.lua\", path = \"mods/70_ledger.lua\" },\n\
+           { source = \"pane.lua\", path = \"mods/72_extra.lua\" },\n\
+         ]\n\
+         [agent]\n\
+         recipe = \"RECIPE.md\"\n\
+         provides = [\"accounts\"]\n",
+    )
+    .expect("manifest");
+    std::fs::write(src.join("RECIPE.md"), recipe("ledger") + "\nrefused\n").expect("recipe");
+
+    let error = run(Action::Update {
+        name: Some("ledger".into()),
+    })
+    .expect_err("the second pane belongs to another entry");
+    assert!(error.contains("72_extra"), "{error}");
+    assert_eq!(
+        std::fs::read_to_string(&kept).expect("kept"),
+        recipe("ledger"),
+        "the installed code keeps the instructions that came with it"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_stale_recipe_that_cannot_be_deleted_fails_the_update_and_stays_recorded() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = interface(home.path());
+    let src = accounts_package(home.path());
+    install_reporting(src.display().to_string());
+    std::fs::write(
+        src.join("mod.toml"),
+        "name = \"ledger\"\npane = { source = \"pane.lua\", path = \"mods/70_ledger.lua\" }\n",
+    )
+    .expect("manifest");
+
+    let kept_dir = ui.join("recipes/mods");
+    std::fs::set_permissions(&kept_dir, std::fs::Permissions::from_mode(0o555)).expect("chmod");
+    let outcome = run(Action::Update { name: None });
+    std::fs::set_permissions(&kept_dir, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+
+    let error = outcome.expect_err("the old recipe could not be deleted");
+    assert!(error.contains("70_ledger.md"), "{error}");
+    let guide = run(Action::Guide { name: None }).expect("guide runs");
+    assert_eq!(
+        guide.json["mods"][0]["recipe"], "recipes/mods/70_ledger.md",
+        "the lock still knows the copy, so a later update or remove can delete it"
+    );
+}
+
+#[test]
+fn a_refused_update_that_dropped_its_recipe_puts_it_back() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = interface(home.path());
+    let src = accounts_package(home.path());
+    let installed = install_reporting(src.display().to_string());
+    let kept = ui.join(installed["agent"]["recipe"].as_str().expect("recipe"));
+    install_reporting(
+        ledger_named(home.path(), "other", "other", "mods/72_extra.lua", "")
+            .display()
+            .to_string(),
+    );
+
+    std::fs::write(
+        src.join("mod.toml"),
+        "name = \"ledger\"\n\
+         pane = [\n\
+           { source = \"pane.lua\", path = \"mods/70_ledger.lua\" },\n\
+           { source = \"pane.lua\", path = \"mods/72_extra.lua\" },\n\
+         ]\n",
+    )
+    .expect("manifest");
+
+    run(Action::Update {
+        name: Some("ledger".into()),
+    })
+    .expect_err("the second pane belongs to another entry");
+    assert_eq!(
+        std::fs::read_to_string(&kept).expect("the recipe is back"),
+        recipe("ledger")
+    );
+}
+
+#[test]
+fn a_repository_named_recipes_is_refused() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = interface(home.path());
+    let repo = home.path().join("src").join("recipes");
+    std::fs::create_dir_all(repo.join("mods")).expect("mkdir");
+    std::fs::write(repo.join("mods/73_recipes.lua"), pane("recipes")).expect("pane");
+    git(&repo, &["init", "--initial-branch=main"]);
+    git(&repo, &["config", "user.email", "t@example.com"]);
+    git(&repo, &["config", "user.name", "T"]);
+    git(&repo, &["config", "commit.gpgsign", "false"]);
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-m", "seed"]);
+
+    let error = run(Action::Install {
+        src: format!("git+{}", repo.display()),
+        as_file: None,
+        pin: None,
+    })
+    .expect_err("recipes/ holds the kept recipes");
+    assert!(error.contains("recipes"), "{error}");
+    assert!(!ui.join("recipes").exists());
+}
+
+#[test]
+fn removing_a_mod_that_only_accepts_a_topic_names_no_one_to_clean_up() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let _ui = interface(home.path());
+    let accepts = "[agent]\nrecipe = \"RECIPE.md\"\naccepts = [\"accounts\"]";
+    install_reporting(
+        ledger_named(home.path(), "a", "first", "mods/60_first.lua", accepts)
+            .display()
+            .to_string(),
+    );
+    install_reporting(
+        ledger_named(home.path(), "b", "second", "mods/61_second.lua", accepts)
+            .display()
+            .to_string(),
+    );
+
+    let removed = run(Action::Remove {
+        name: "mods/60_first.lua".into(),
+    })
+    .expect("remove runs");
+    assert!(
+        !removed.human.contains("accepted by"),
+        "first provided nothing, so nothing was filled from it: {}",
+        removed.human
+    );
 }
