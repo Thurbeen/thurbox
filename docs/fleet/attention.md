@@ -76,6 +76,8 @@ the repository's default branch. The ChangeRequest mirrors both branches in
   branch. Then the PR counts.
 - While the adapter reports no branches, Fleet does not know whether the PR
   counts. The PR then raises no item (rule 5).
+- A mirror that is not `Watching` raises no item. A `Settled` mirror is
+  merged, closed for good, or gone from the forge.
 
 ### The worker is busy
 
@@ -112,7 +114,12 @@ prefixes. A held prefix names items whose facts are Unknown:
   and Merge item that depends on the worker's state.
 - A declared change with no mirror yet, or a mirror with no `state` or no
   `branches`, holds that change's items.
+- A mirror whose `Reachable` condition is not `True` holds that change's
+  items. Its facts are from the last poll that worked.
 - A `mergeable` value of `null` holds Merge.
+- More unresolved threads on the forge (`threads.unresolved`) than in the
+  retained notes holds Review and Merge. The mirror keeps only the newest
+  100 notes, so the hidden thread can wait on the worker.
 - A `NeedsAttention` condition with the status `Unknown` holds the Repair
   items of its source.
 - A Task status that does not parse holds every item of the Task.

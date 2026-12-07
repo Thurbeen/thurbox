@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::change_request::ChangeRequestStatus;
+use crate::change_request::{ChangeRequestStatus, Phase};
 use crate::condition::{Condition, ConditionStatus, condition};
 use crate::follow::{declared_changes, marked_by};
 use crate::forge::{ChangeState, Checks, ReviewDecision, ReviewState};
@@ -14,6 +14,7 @@ use crate::talk::{DECLARED_QUESTION, PARENT_LABEL, PARENT_UID_LABEL};
 use crate::task::TaskStatus;
 
 pub const NEEDS_ATTENTION: &str = "NeedsAttention";
+pub const REACHABLE: &str = "Reachable";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum ItemKind {
@@ -413,6 +414,15 @@ impl Facts<'_> {
         url: Option<String>,
     ) {
         let rest = |kind: &str| format!("{kind}/{name}");
+        if cr.phase != Phase::Watching {
+            return;
+        }
+        if condition(&cr.conditions, REACHABLE).is_some_and(|c| c.status != ConditionStatus::True) {
+            for kind in ["Review", "Checks", "Merge"] {
+                self.hold(&rest(kind));
+            }
+            return;
+        }
         let Some(state) = cr.state.as_ref().map(|s| s.value) else {
             for kind in ["Review", "Checks", "Merge"] {
                 self.hold(&rest(kind));
@@ -533,17 +543,18 @@ impl Facts<'_> {
     }
 
     fn busy(&self, cr: &ChangeRequestStatus) -> Busy {
-        if self.undelivered() || self.thread_waits_on_worker(cr) {
+        let threads = self.threads_wait_on_worker(cr);
+        if self.undelivered() || matches!(threads, Busy::Yes) {
             return Busy::Yes;
         }
-        match self.worker() {
-            Worker::Working => Busy::Yes,
-            Worker::Idle | Worker::Blocked | Worker::Absent => Busy::No,
-            Worker::Unknown => Busy::Unknown,
+        match (self.worker(), threads) {
+            (Worker::Working, _) => Busy::Yes,
+            (Worker::Unknown, _) | (_, Busy::Unknown) => Busy::Unknown,
+            (Worker::Idle | Worker::Blocked | Worker::Absent, _) => Busy::No,
         }
     }
 
-    fn thread_waits_on_worker(&self, cr: &ChangeRequestStatus) -> bool {
+    fn threads_wait_on_worker(&self, cr: &ChangeRequestStatus) -> Busy {
         let worker = self.task.metadata.uid.as_str();
         let mut last: BTreeMap<&str, (Millis, bool, bool)> = BTreeMap::new();
         for n in &cr.notes {
@@ -556,8 +567,22 @@ impl Facts<'_> {
                 last.insert(thread, (n.at, unresolved, by_worker));
             }
         }
-        last.values()
+        if last
+            .values()
             .any(|(_, unresolved, by_worker)| *unresolved && !*by_worker)
+        {
+            return Busy::Yes;
+        }
+        let seen_unresolved = last
+            .values()
+            .filter(|(_, unresolved, _)| *unresolved)
+            .count();
+        let unresolved = cr.threads.map_or(0, |t| t.unresolved);
+        if (seen_unresolved as u64) < unresolved {
+            Busy::Unknown
+        } else {
+            Busy::No
+        }
     }
 }
 
@@ -1084,5 +1109,47 @@ mod worker_parent_and_review_edges {
         let a = attention(&[t], &[change("cr-2", "c2", open("approved", json!([])))]);
         assert!(a.holds("task/t/Merge/cr"));
         assert!(!a.holds("task/t/Merge/cr-2"));
+    }
+
+    fn idle() -> Object {
+        task("t", following(json!({"agentState": "idle"})))
+    }
+
+    fn with(mut base: Value, patch: Value) -> Value {
+        for (k, v) in patch.as_object().unwrap() {
+            base[k] = v.clone();
+        }
+        base
+    }
+
+    #[test]
+    fn a_forge_that_does_not_answer_holds_the_change() {
+        let timed_out = with(
+            open("approved", json!([])),
+            json!({"conditions": [{"type": "Reachable", "status": "Unknown", "reason": "Timeout",
+                "lastTransitionTime": 1, "observedGeneration": 1}]}),
+        );
+        let a = attention(&[idle()], &[change("cr", "c1", timed_out)]);
+        assert!(a.items.is_empty());
+        assert!(a.holds("task/t/Merge/cr"));
+    }
+
+    #[test]
+    fn a_change_proven_gone_raises_nothing() {
+        let gone = with(open("approved", json!([])), json!({"phase": "Settled"}));
+        let a = attention(&[idle()], &[change("cr", "c1", gone)]);
+        assert!(a.items.is_empty());
+        assert!(!a.holds("task/t/Merge/cr"));
+    }
+
+    #[test]
+    fn an_unresolved_thread_past_the_note_cap_holds_review_and_merge() {
+        let hidden = with(
+            open("approved", json!([])),
+            json!({"threads": {"unresolved": 1}, "droppedBefore": 40}),
+        );
+        let a = attention(&[idle()], &[change("cr", "c1", hidden)]);
+        assert!(a.items.is_empty());
+        assert!(a.holds("task/t/Merge/cr"));
     }
 }
