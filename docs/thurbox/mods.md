@@ -2280,9 +2280,12 @@ installed mods on each side of one of this mod's topics.
 
 A cloned mod's recipe stays in its working copy, at `<name>/RECIPE.md`. A
 package fetched file by file keeps a copy in the interface directory's
-`recipes/`, named after the entry's pane (`mods/70_ledger.lua` keeps
-`recipes/mods-70_ledger.md`). `install` fetches the recipe before it writes
+`recipes/`, at the entry's pane path (`mods/70_ledger.lua` keeps
+`recipes/mods/70_ledger.md`). `install` fetches the recipe before it writes
 anything, so a package that names a recipe it does not ship installs nothing.
+An update that changes only the recipe or the `[agent]` table reports the
+entry as `updated`, so its lines are printed. An update of a cloned mod
+whose new `[agent]` is refused puts the working copy back on its old commit.
 An update that drops or renames the recipe deletes the old copy, and
 `mod remove` deletes the copy with the mod. `mods.lock` records each
 entry's `[agent]`, with `recipe` rewritten to that local path, so

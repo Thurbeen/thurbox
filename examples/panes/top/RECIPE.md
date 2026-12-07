@@ -11,9 +11,9 @@ six busiest processes. `F7` opens it from anywhere.
 
 - Reads: `store.selected` and `thurbox.sessions` (the selected session),
   and `thurbox.runs`.
-- Runs: `top -bn1` (Linux) or `top -l 1` (macOS) in the selected session's
-  host, every 2 seconds while the pane draws. It declares the `run`
-  capability for that.
+- Runs: `top -bn1` (Linux) or `top -l 1` (macOS) on this machine, in the
+  selected session's directory, every 2 seconds while the pane draws. It
+  declares the `run` capability for that.
 - Exposes: no setting and no event.
 - Keys: `f7` opens the pane (global). `r` reads `top` again (while focused).
 
@@ -31,6 +31,9 @@ This mod provides no topic and accepts none.
 
 - The host needs a `top` program whose output the pane can parse. When it
   cannot, the pane says so instead of drawing gauges.
+- A session on another machine gets no gauges: thurbox refuses to run a
+  mod's program there, and the pane shows the refusal. Do not install `top`
+  on a remote host for this mod.
 - Another mod may claim `F7`. `mod check` names a clash.
 
 ## Remove

@@ -1991,3 +1991,79 @@ fn a_recipe_reads_the_same_whatever_its_line_endings() {
     let installed = install_reporting(src.display().to_string());
     assert_eq!(installed["agent"]["text"], recipe("ledger"));
 }
+
+#[test]
+fn panes_whose_paths_differ_only_by_a_separator_keep_separate_recipes() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let _ui = interface(home.path());
+    let agent = "[agent]\nrecipe = \"RECIPE.md\"";
+    let nested = install_reporting(
+        ledger_named(home.path(), "a", "alpha", "mods/a/b.lua", agent)
+            .display()
+            .to_string(),
+    );
+    let flat = install_reporting(
+        ledger_named(home.path(), "b", "beta", "mods/a-b.lua", agent)
+            .display()
+            .to_string(),
+    );
+    assert_ne!(nested["agent"]["recipe"], flat["agent"]["recipe"]);
+
+    run(Action::Remove {
+        name: "mods/a-b.lua".into(),
+    })
+    .expect("remove runs");
+    let left = run(Action::Guide {
+        name: Some("mods/a/b.lua".into()),
+    })
+    .expect("guide runs");
+    assert_eq!(left.json["mods"][0]["text"], recipe("alpha"));
+}
+
+#[test]
+fn an_update_whose_agent_table_is_refused_leaves_the_working_copy_where_it_was() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = interface(home.path());
+    let repo = quota_repository(home.path());
+    install_reporting(format!("git+{}", repo.display()));
+    let clone = ui.join("thurbox-quota");
+    let before = git_in(&clone, &["rev-parse", "HEAD"]);
+
+    std::fs::write(
+        repo.join("mod.toml"),
+        "name = \"quota\"\n\
+         pane = { source = \"mods/71_quota.lua\", path = \"mods/71_quota.lua\" }\n\
+         [agent]\n\
+         provides = [\"Accounts\"]\n",
+    )
+    .expect("manifest");
+    git(&repo, &["commit", "-am", "bad topic"]);
+
+    let error = run(Action::Update { name: None }).expect_err("refused");
+    assert!(error.contains("Accounts"), "{error}");
+    assert_eq!(
+        git_in(&clone, &["rev-parse", "HEAD"]),
+        before,
+        "the refused commit is not left checked out"
+    );
+}
+
+#[test]
+fn a_recipe_changed_alone_is_reported_as_an_update() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let _ui = interface(home.path());
+    let src = accounts_package(home.path());
+    install_reporting(src.display().to_string());
+
+    std::fs::write(src.join("RECIPE.md"), recipe("ledger") + "\nnew step\n").expect("recipe");
+    let updated = run(Action::Update { name: None }).expect("update runs");
+    assert_eq!(updated.json["entries"][0]["outcome"], "updated");
+    assert!(
+        updated.human.contains("recipe"),
+        "the agent is pointed at the new instructions: {}",
+        updated.human
+    );
+
+    let again = run(Action::Update { name: None }).expect("update runs");
+    assert_eq!(again.json["entries"][0]["outcome"], "current");
+}
