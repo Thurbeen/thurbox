@@ -276,11 +276,18 @@ struct StagedRecipe {
 impl StagedRecipe {
     fn undo(self, dir: &Path) {
         for (path, before) in self.undo.into_iter().rev() {
-            let _ = match before {
-                Some(text) => crate::paths::write_atomically(&path, text),
-                None => std::fs::remove_file(&path),
-            };
-            prune_empty(dir, &path);
+            match before {
+                Some(text) => {
+                    if let Some(parent) = path.parent() {
+                        let _ = std::fs::create_dir_all(parent);
+                    }
+                    let _ = crate::paths::write_atomically(&path, text);
+                }
+                None => {
+                    let _ = std::fs::remove_file(&path);
+                    prune_empty(dir, &path);
+                }
+            }
         }
     }
 }

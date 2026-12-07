@@ -2162,3 +2162,36 @@ fn a_stale_recipe_that_cannot_be_deleted_fails_the_update_and_stays_recorded() {
         "the lock still knows the copy, so a later update or remove can delete it"
     );
 }
+
+#[test]
+fn a_refused_update_that_dropped_its_recipe_puts_it_back() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = interface(home.path());
+    let src = accounts_package(home.path());
+    let installed = install_reporting(src.display().to_string());
+    let kept = ui.join(installed["agent"]["recipe"].as_str().expect("recipe"));
+    install_reporting(
+        ledger_named(home.path(), "other", "other", "mods/72_extra.lua", "")
+            .display()
+            .to_string(),
+    );
+
+    std::fs::write(
+        src.join("mod.toml"),
+        "name = \"ledger\"\n\
+         pane = [\n\
+           { source = \"pane.lua\", path = \"mods/70_ledger.lua\" },\n\
+           { source = \"pane.lua\", path = \"mods/72_extra.lua\" },\n\
+         ]\n",
+    )
+    .expect("manifest");
+
+    run(Action::Update {
+        name: Some("ledger".into()),
+    })
+    .expect_err("the second pane belongs to another entry");
+    assert_eq!(
+        std::fs::read_to_string(&kept).expect("the recipe is back"),
+        recipe("ledger")
+    );
+}
