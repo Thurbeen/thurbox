@@ -2094,3 +2094,71 @@ fn a_recipe_that_cannot_be_saved_leaves_the_panes_as_they_were() {
         "no pane is delivered when its recipe cannot be kept"
     );
 }
+
+#[test]
+fn a_refused_update_keeps_the_recipe_it_had() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = interface(home.path());
+    let src = accounts_package(home.path());
+    let installed = install_reporting(src.display().to_string());
+    let kept = ui.join(installed["agent"]["recipe"].as_str().expect("recipe"));
+    install_reporting(
+        ledger_named(home.path(), "other", "other", "mods/72_extra.lua", "")
+            .display()
+            .to_string(),
+    );
+
+    std::fs::write(
+        src.join("mod.toml"),
+        "name = \"ledger\"\n\
+         pane = [\n\
+           { source = \"pane.lua\", path = \"mods/70_ledger.lua\" },\n\
+           { source = \"pane.lua\", path = \"mods/72_extra.lua\" },\n\
+         ]\n\
+         [agent]\n\
+         recipe = \"RECIPE.md\"\n\
+         provides = [\"accounts\"]\n",
+    )
+    .expect("manifest");
+    std::fs::write(src.join("RECIPE.md"), recipe("ledger") + "\nrefused\n").expect("recipe");
+
+    let error = run(Action::Update {
+        name: Some("ledger".into()),
+    })
+    .expect_err("the second pane belongs to another entry");
+    assert!(error.contains("72_extra"), "{error}");
+    assert_eq!(
+        std::fs::read_to_string(&kept).expect("kept"),
+        recipe("ledger"),
+        "the installed code keeps the instructions that came with it"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_stale_recipe_that_cannot_be_deleted_fails_the_update_and_stays_recorded() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = interface(home.path());
+    let src = accounts_package(home.path());
+    install_reporting(src.display().to_string());
+    std::fs::write(
+        src.join("mod.toml"),
+        "name = \"ledger\"\npane = { source = \"pane.lua\", path = \"mods/70_ledger.lua\" }\n",
+    )
+    .expect("manifest");
+
+    let kept_dir = ui.join("recipes/mods");
+    std::fs::set_permissions(&kept_dir, std::fs::Permissions::from_mode(0o555)).expect("chmod");
+    let outcome = run(Action::Update { name: None });
+    std::fs::set_permissions(&kept_dir, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+
+    let error = outcome.expect_err("the old recipe could not be deleted");
+    assert!(error.contains("70_ledger.md"), "{error}");
+    let guide = run(Action::Guide { name: None }).expect("guide runs");
+    assert_eq!(
+        guide.json["mods"][0]["recipe"], "recipes/mods/70_ledger.md",
+        "the lock still knows the copy, so a later update or remove can delete it"
+    );
+}

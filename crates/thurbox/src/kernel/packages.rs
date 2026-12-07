@@ -269,8 +269,20 @@ fn kept_recipe_path(file: &str) -> String {
 
 struct StagedRecipe {
     agent: Option<AgentManifest>,
-    previous: Option<String>,
     changed: bool,
+    undo: Vec<(PathBuf, Option<String>)>,
+}
+
+impl StagedRecipe {
+    fn undo(self, dir: &Path) {
+        for (path, before) in self.undo.into_iter().rev() {
+            let _ = match before {
+                Some(text) => crate::paths::write_atomically(&path, text),
+                None => std::fs::remove_file(&path),
+            };
+            prune_empty(dir, &path);
+        }
+    }
 }
 
 fn stage_recipe(
@@ -292,33 +304,65 @@ fn stage_recipe(
     let previous_text = previous_path
         .as_ref()
         .and_then(|path| std::fs::read_to_string(dir.join(path)).ok());
-    let changed = previous != agent || previous_text != fetched.recipe;
+    let mut staged = StagedRecipe {
+        changed: previous != agent || previous_text != fetched.recipe,
+        agent,
+        undo: Vec::new(),
+    };
+
     if let (Some(kept), Some(text)) = (&kept, &fetched.recipe) {
         let path = dir.join(kept);
+        let before = std::fs::read_to_string(&path).ok();
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
         }
         crate::paths::write_atomically(&path, text)
             .map_err(|e| format!("{}: {e}", path.display()))?;
+        staged.undo.push((path, before));
     }
-    Ok(StagedRecipe {
-        previous: previous_path.filter(|previous| Some(previous) != kept.as_ref()),
-        agent,
-        changed,
-    })
-}
-
-fn finish_recipe(dir: &Path, staged: StagedRecipe, file: &str, lock: &mut ModLock) -> bool {
-    if let Some(previous) = staged.previous {
-        let path = dir.join(previous);
-        if std::fs::remove_file(&path).is_ok() {
+    if let Some(stale) = previous_path.filter(|previous| Some(previous) != kept.as_ref()) {
+        let path = dir.join(&stale);
+        if let Ok(before) = std::fs::read_to_string(&path) {
+            if let Err(e) = std::fs::remove_file(&path) {
+                staged.undo(dir);
+                return Err(format!(
+                    "could not delete the recipe {stale} this mod no longer ships: {e}"
+                ));
+            }
             prune_empty(dir, &path);
+            staged.undo.push((path, Some(before)));
         }
     }
-    if let Some(entry) = lock.mods.iter_mut().find(|entry| entry.file == file) {
-        entry.agent = staged.agent;
+    Ok(staged)
+}
+
+fn deliver_with_recipe(
+    dir: &Path,
+    entry: &ModEntry,
+    resolved: &str,
+    version: &str,
+    fetched: &Fetched,
+    lock: &mut ModLock,
+) -> Result<Outcome, String> {
+    let staged = stage_recipe(dir, fetched, &entry.file, previous_agent(lock, &entry.file))?;
+    let outcome = match deliver(dir, entry, resolved, version, &fetched.payloads, lock) {
+        Ok(outcome) => outcome,
+        Err(error) => {
+            staged.undo(dir);
+            return Err(error);
+        }
+    };
+    if let Some(recorded) = lock
+        .mods
+        .iter_mut()
+        .find(|recorded| recorded.file == entry.file)
+    {
+        recorded.agent = staged.agent;
     }
-    staged.changed
+    Ok(match (outcome, staged.changed) {
+        (Outcome::Current, true) => Outcome::Updated,
+        _ => outcome,
+    })
 }
 
 fn previous_agent(lock: &ModLock, file: &str) -> Option<AgentManifest> {
@@ -347,13 +391,6 @@ fn converge_and_record(
         return Err(error);
     }
     Ok((outcome, commit, from))
-}
-
-fn with_recipe(outcome: Outcome, recipe_changed: bool) -> Outcome {
-    match (outcome, recipe_changed) {
-        (Outcome::Current, true) => Outcome::Updated,
-        _ => outcome,
-    }
 }
 
 fn repository_agent(dir: &Path, name: &str) -> Result<Option<AgentManifest>, String> {
@@ -796,17 +833,7 @@ pub fn install(
         file: file.clone(),
         pin: pin.map(str::to_string),
     };
-    let staged = stage_recipe(dir, &fetched, &file, previous_agent(&lock, &file))?;
-    let outcome = deliver(
-        dir,
-        &entry,
-        &resolved.at,
-        &version,
-        &fetched.payloads,
-        &mut lock,
-    )?;
-    let recipe_changed = finish_recipe(dir, staged, &file, &mut lock);
-    let outcome = with_recipe(outcome, recipe_changed);
+    let outcome = deliver_with_recipe(dir, &entry, &resolved.at, &version, &fetched, &mut lock)?;
     write_lock(dir, &lock)?;
     add_to_spec(dir, &entry)?;
 
@@ -927,22 +954,7 @@ pub fn sync(dir: &Path) -> Result<Vec<EntryReport>, String> {
         let fetched = fetch(&entry.src, &resolved, Some(&entry.file))
             .map_err(|e| not_found_help(&entry.src, e))?;
         let version = version_of(&resolved, fetched.manifest.as_ref());
-        let staged = stage_recipe(
-            dir,
-            &fetched,
-            &entry.file,
-            previous_agent(&lock, &entry.file),
-        )?;
-        let outcome = deliver(
-            dir,
-            entry,
-            &resolved.at,
-            &version,
-            &fetched.payloads,
-            &mut lock,
-        )?;
-        let recipe_changed = finish_recipe(dir, staged, &entry.file, &mut lock);
-        let outcome = with_recipe(outcome, recipe_changed);
+        let outcome = deliver_with_recipe(dir, entry, &resolved.at, &version, &fetched, &mut lock)?;
         reports.push(EntryReport {
             name: entry.name().to_string(),
             file: entry.file.clone(),
@@ -1031,22 +1043,7 @@ pub fn update(dir: &Path, key: Option<&str>) -> Result<Vec<EntryReport>, String>
         let fetched = fetch(&entry.src, &resolved, Some(&entry.file))
             .map_err(|e| not_found_help(&entry.src, e))?;
         let version = version_of(&resolved, fetched.manifest.as_ref());
-        let staged = stage_recipe(
-            dir,
-            &fetched,
-            &entry.file,
-            previous_agent(&lock, &entry.file),
-        )?;
-        let outcome = deliver(
-            dir,
-            entry,
-            &resolved.at,
-            &version,
-            &fetched.payloads,
-            &mut lock,
-        )?;
-        let recipe_changed = finish_recipe(dir, staged, &entry.file, &mut lock);
-        let outcome = with_recipe(outcome, recipe_changed);
+        let outcome = deliver_with_recipe(dir, entry, &resolved.at, &version, &fetched, &mut lock)?;
         reports.push(EntryReport {
             name: entry.name().to_string(),
             file: entry.file.clone(),

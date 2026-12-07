@@ -2286,8 +2286,11 @@ anything, so a package that names a recipe it does not ship installs nothing.
 An update that changes only the recipe or the `[agent]` table reports the
 entry as `updated`, so its lines are printed. An update of a cloned mod
 whose new `[agent]` is refused puts the working copy back on its old commit.
-An update that drops or renames the recipe deletes the old copy, and
-`mod remove` deletes the copy with the mod. `mods.lock` records each
+An update that thurbox refuses, such as one that adds a pane another entry
+owns, keeps the recipe the installed code came with. An update that drops or
+renames the recipe deletes the old copy, and fails when it cannot, so the lock
+never forgets a copy still on disk. `mod remove` deletes the copy with the
+mod. `mods.lock` records each
 entry's `[agent]`, with `recipe` rewritten to that local path, so
 `mod guide` works offline.
 
