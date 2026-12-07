@@ -1,3 +1,4 @@
+mod attention;
 mod bootstrap;
 mod config;
 mod migrate;
@@ -267,6 +268,18 @@ enum Command {
         poll_ms: u64,
         #[arg(long)]
         json: bool,
+    },
+    #[command(
+        about = "The places where a person must act, computed from the Tasks and ChangeRequests; --watch streams raised and cleared events by item id until Ctrl-C"
+    )]
+    Attention {
+        #[arg(long)]
+        json: bool,
+        #[arg(long)]
+        watch: bool,
+        #[arg(help = "Interval between reads of the store with --watch (50..=10000 ms)")]
+        #[arg(long, default_value_t = 500, value_parser = clap::value_parser!(u64).range(50..=10000))]
+        poll_ms: u64,
     },
     #[command(
         about = "Run the Task controller under the manager lease until idle, or for at most --max-passes passes"
@@ -941,6 +954,7 @@ fn subject(command: &Command) -> Vec<KeyValue> {
         | Command::Up { .. }
         | Command::Apply { .. }
         | Command::Watch { .. }
+        | Command::Attention { .. }
         | Command::Reconcile { .. }
         | Command::Gateway { .. }
         | Command::Version { .. }
@@ -1594,6 +1608,11 @@ fn run(cli: Cli) -> Result<(), Failure> {
             poll_ms,
             json,
         } => cmd_watch(store, since, once, poll_ms, json),
+        Command::Attention {
+            json,
+            watch,
+            poll_ms,
+        } => attention::cmd_attention(store, json, watch, poll_ms),
         Command::Version { .. }
         | Command::Signal { .. }
         | Command::SignalRead { .. }
@@ -4219,6 +4238,7 @@ fn status_summary(obj: &Object) -> Value {
             "reviews",
             "notes",
             "droppedBefore",
+            "branches",
         ] {
             own.insert(k.to_string(), field(k));
         }

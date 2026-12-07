@@ -148,6 +148,21 @@ pub struct ChangeSnapshot {
     pub reviews: Vec<Review>,
     #[serde(default)]
     pub notes: Vec<Note>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branches: Option<Branches>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Branches {
+    pub base: String,
+    pub default: String,
+}
+
+impl Branches {
+    pub fn targets_default(&self) -> bool {
+        self.base == self.default
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

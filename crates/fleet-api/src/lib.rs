@@ -23,6 +23,7 @@
 //! use otel_env::Telemetry;
 //! ```
 
+pub mod attention;
 pub mod board;
 pub mod change_request;
 pub mod condition;

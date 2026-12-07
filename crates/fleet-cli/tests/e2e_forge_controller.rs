@@ -64,6 +64,7 @@ fn draft(notes: Vec<Note>) -> ChangeSnapshot {
         },
         reviews: Vec::new(),
         notes,
+        branches: None,
     }
 }
 

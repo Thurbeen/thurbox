@@ -1299,3 +1299,37 @@ needs no new verb: its place is dynamic, and a key gets one VM.
 - *One `[runtimes.<name>]` per host*: one program configured many times.
 - *Install the multiplexer or harness on first use*: a silent change on a
   machine the user did not ask to change.
+
+## ADR-43: Attention is computed, never stored
+
+**Status**: in progress. Fleet's side has landed: the ChangeRequest mirrors
+the base and default branches, `fleet_api::attention` computes the items,
+and `fleet attention [--json] [--watch]` prints them. thurbox's Attention
+pane and its notifications are planned.
+
+The design is [Attention](../fleet/attention.md).
+
+**Choice**: a pure function in `fleet-api` makes the attention items from
+the Tasks, the ChangeRequests and nothing else. No kind, no controller and
+no Task status field holds them. The agent reports what it reports today:
+the `blocked` signal, `fleet declare` and `fleet result`. The function also
+returns the ids whose facts are Unknown, so a watcher keeps those items and
+raises none of them. `fleet attention --watch` turns two reads into `raised`
+and `cleared` events by item id. thurbox reads that stream from each Fleet,
+shows one Attention pane over all of them, and notifies once per raised id.
+
+**Why**: each fact already has one owner: TaskController, the worker, the
+forge mirror. A stored list is a second copy of those facts that can drift
+(ADR-41). A computed list clears itself when a fact changes, so nothing
+marks an item read. A pure function is tested by tables, with no store and
+no clock.
+
+**Rejected alternatives**:
+
+- *An `Attention` kind written by a controller*: a second copy of the facts,
+  and a controller that only copies.
+- *A `status.attention` field on the Task*: the same copy, written by a
+  second owner of the Task's status.
+- *Board events or gateway posts for each item*: a push channel that must be
+  kept in step; out of scope until a view needs it.
+- *A read mark or a snooze*: state that belongs to a person, not to Fleet.

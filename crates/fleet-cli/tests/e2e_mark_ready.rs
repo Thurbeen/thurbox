@@ -78,6 +78,7 @@ fn change(state: ChangeState, head: &str, checks: Checks, notes: Vec<Note>) -> C
         },
         reviews: Vec::new(),
         notes,
+        branches: None,
     }
 }
 

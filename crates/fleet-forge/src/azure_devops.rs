@@ -499,6 +499,7 @@ fn snapshot(
         // Azure DevOps reviewer votes do not name the head they were cast on.
         reviews: Vec::new(),
         notes,
+        branches: None,
     })
 }
 

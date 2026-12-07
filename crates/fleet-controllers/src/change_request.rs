@@ -276,6 +276,7 @@ impl Pass<'_, '_> {
         };
         let threads_changed = st.threads.as_ref() != Some(&snapshot.threads);
         let reviews_changed = st.reviews != snapshot.reviews;
+        let branches_changed = st.branches != snapshot.branches;
         let (notes, dropped_before, notes_changed) =
             merge_notes(&st.notes, snapshot.notes, st.dropped_before, next);
         if !(state_changed
@@ -285,6 +286,7 @@ impl Pass<'_, '_> {
             || conflicts_changed
             || threads_changed
             || reviews_changed
+            || branches_changed
             || notes_changed)
         {
             return;
@@ -326,6 +328,7 @@ impl Pass<'_, '_> {
         st.mergeable = Some(snapshot.mergeable);
         st.threads = Some(snapshot.threads);
         st.reviews = snapshot.reviews;
+        st.branches = snapshot.branches;
         st.notes = notes;
         st.dropped_before = dropped_before;
     }

@@ -85,6 +85,7 @@ fn snapshot(state: ChangeState) -> ChangeSnapshot {
         threads: Threads { unresolved: 0 },
         reviews: Vec::new(),
         notes: vec![note("n1", 10, "first"), note("n2", 20, "second")],
+        branches: None,
     }
 }
 

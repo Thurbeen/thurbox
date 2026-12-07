@@ -337,6 +337,9 @@ runtime side, the protocol and the terminal stream, is
   are in [the command line](contracts.md#the-command-line). It feeds
   thurbox's snapshot behind the `SnapshotSource` trait: `FleetWatch`
   (`crates/thurbox/src/kernel/snapshot/fleet.rs`) publishes each Task as a session row.
+- `fleet attention --watch --json`: a long-running NDJSON stream of the
+  [attention items](attention.md), the places where a person must act, by
+  item id. A view reads it from each Fleet and notifies once per raised id.
 - `fleet apply`, `delete`, `send`: the interface's commands, behind the
   `Executor` trait. `crates/thurbox/src/kernel/command/fleet.rs` runs them.
   No interface command maps to `amend`.

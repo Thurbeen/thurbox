@@ -2,9 +2,9 @@ use std::ffi::OsString;
 use std::time::Duration;
 
 use fleet_api::forge::{
-    CONFLICTS, ChangeObservation, ChangeRef, ChangeSnapshot, ChangeState, Checks, Expected,
-    FailingCheck, Forge, HeadSeen, Mergeable, Note, NoteKind, Review, ReviewDecision, ReviewState,
-    Threads, Uncertainty,
+    Branches, CONFLICTS, ChangeObservation, ChangeRef, ChangeSnapshot, ChangeState, Checks,
+    Expected, FailingCheck, Forge, HeadSeen, Mergeable, Note, NoteKind, Review, ReviewDecision,
+    ReviewState, Threads, Uncertainty,
 };
 use fleet_api::plan::EffectOutcome;
 use fleet_api::{Millis, Observation};
@@ -16,8 +16,10 @@ pub const KIND: &str = "github";
 
 const QUERY: &str = "query($owner: String!, $name: String!, $number: Int!, $withCore: Boolean!, $withReviews: Boolean!, $withComments: Boolean!, $withThreads: Boolean!, $reviewsAfter: String, $commentsAfter: String, $threadsAfter: String) {
   repository(owner: $owner, name: $name) {
+    defaultBranchRef @include(if: $withCore) { name }
     pullRequest(number: $number) {
       isDraft @include(if: $withCore)
+      baseRefName @include(if: $withCore)
       state @include(if: $withCore)
       reviewDecision @include(if: $withCore)
       mergeable @include(if: $withCore)
@@ -164,7 +166,9 @@ fn body_of(reply: &Reply) -> Result<Option<Value>, (Uncertainty, String)> {
             "the repository was not found or is not accessible".into(),
         ));
     }
-    Ok(Some(v["data"]["repository"]["pullRequest"].clone()))
+    let mut pr = repo["pullRequest"].clone();
+    pr["defaultBranchRef"] = repo["defaultBranchRef"].clone();
+    Ok(Some(pr))
 }
 
 fn page(conn: &Value, nodes: &mut Vec<Value>, after: &mut Option<String>, done: &mut bool) {
@@ -683,6 +687,14 @@ pub fn snapshot(
         threads: Threads { unresolved },
         reviews: out_reviews,
         notes,
+        branches: branches_of(core),
+    })
+}
+
+fn branches_of(core: &Value) -> Option<Branches> {
+    Some(Branches {
+        base: core["baseRefName"].as_str()?.to_string(),
+        default: core["defaultBranchRef"]["name"].as_str()?.to_string(),
     })
 }
 
@@ -701,6 +713,20 @@ mod tests {
             v.as_object_mut().unwrap().extend(o.clone());
         }
         v
+    }
+
+    #[test]
+    fn the_branches_are_known_only_when_both_are_read() {
+        let branches = |pr: Value| snapshot(&core(pr), &[], &[], &[]).unwrap().branches;
+        assert_eq!(
+            branches(json!({"baseRefName": "feature", "defaultBranchRef": {"name": "main"}})),
+            Some(Branches {
+                base: "feature".into(),
+                default: "main".into()
+            })
+        );
+        assert_eq!(branches(json!({"baseRefName": "main"})), None);
+        assert_eq!(branches(json!({"defaultBranchRef": null})), None);
     }
 
     #[test]

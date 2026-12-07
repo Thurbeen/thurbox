@@ -1499,7 +1499,7 @@ account's Gateway intents.
 ## The command line
 
 `fleet
-init|up|apply|get|list|status|send|amend|label|declare|result|delete|reconcile|watch|attach|term-bridge|event|gateway|signal|runtime|integration|doctor|version`.
+init|up|apply|get|list|status|send|amend|label|declare|result|delete|reconcile|watch|attention|attach|term-bridge|event|gateway|signal|runtime|integration|doctor|version`.
 Exit codes:
 0 ok, 1 refused, 2 usage, 3 not found, 4 Unknown, 5 conflict, 6 lease, 7 timed out,
 78 `fleet up` refused for a reason no retry can fix (config, store format).
@@ -1516,6 +1516,23 @@ heartbeat; `fleet gateway account NAME --json` is what it starts from, and
 TASK FILE_ID [--out DIR]` downloads a file shared in the Task's tied thread
 and prints its path: 0 saved, 1 refused by the platform, 3 not shared in
 that thread, 4 Unknown.
+
+`fleet attention [--json]` prints the [attention items](attention.md): the
+places where a person must act, computed from the Tasks and ChangeRequests
+when the command runs. Nothing stores them. `--json` prints one array of
+items, each with `id`, `task`, `kind`, `summary`, `act` (`commands`,
+`urls`) and an optional `since`. `fleet attention --watch [--json]` streams
+one NDJSON line per change, until Ctrl-C, and takes no lease:
+
+| Event | Fields | Meaning |
+| --- | --- | --- |
+| `raised` | `id`, `item` | an item appeared; a view notifies once per `id` |
+| `cleared` | `id` | the facts of the item changed and it is gone |
+| `synced` | | the first read is reported |
+
+An Unknown observation raises no item and clears no item, and an unreadable
+store prints only a warning. `crates/fleet-cli/tests/e2e_attention.rs` and
+the table tests of `fleet_api::attention` hold the command to the item table.
 
 `fleet watch --json` is how a view follows the Tasks: one NDJSON line per
 event, until Ctrl-C, or until the first `synced` with `--once`. It reads the
