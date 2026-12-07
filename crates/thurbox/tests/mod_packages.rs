@@ -2067,3 +2067,30 @@ fn a_recipe_changed_alone_is_reported_as_an_update() {
     let again = run(Action::Update { name: None }).expect("update runs");
     assert_eq!(again.json["entries"][0]["outcome"], "current");
 }
+
+#[cfg(unix)]
+#[test]
+fn a_recipe_that_cannot_be_saved_leaves_the_panes_as_they_were() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = interface(home.path());
+    let src = accounts_package(home.path());
+    install_reporting(src.display().to_string());
+    let pane_file = ui.join("mods/70_ledger.lua");
+    let before = std::fs::read_to_string(&pane_file).expect("pane");
+
+    std::fs::write(src.join("pane.lua"), pane("ledger") + "-- v2\n").expect("pane");
+    std::fs::write(src.join("RECIPE.md"), recipe("ledger") + "\nv2\n").expect("recipe");
+    let kept_dir = ui.join("recipes/mods");
+    std::fs::set_permissions(&kept_dir, std::fs::Permissions::from_mode(0o555)).expect("chmod");
+
+    let outcome = run(Action::Update { name: None });
+    std::fs::set_permissions(&kept_dir, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    outcome.expect_err("the recipe cannot be written");
+    assert_eq!(
+        std::fs::read_to_string(&pane_file).expect("pane"),
+        before,
+        "no pane is delivered when its recipe cannot be kept"
+    );
+}
