@@ -199,7 +199,8 @@ For work that neither command imported, write a Task with the Fleet 3 shape
   branch named after the runtime's session key (`<keyPrefix>.<task uid>`
   for `runtime-mux`), under the runtime's folder:
   `~/.local/share/runtime-mux/workspaces/<key>/<repository>/` for
-  `runtime-mux`. Add `?branch=NAME` to continue a branch you pushed from 2.x.
+  `runtime-mux` by default
+  ([runtime-mux's workspaces](runtime/README.md#runtime-muxs-workspaces)). Add `?branch=NAME` to continue a branch you pushed from 2.x.
 - A `git+file://` URL uses a checkout on the place itself. A `file://` URL
   uses a directory as it is.
 - `spec.host` names a place, `<runtime>/<place>`. `fleet runtime places`
@@ -291,36 +292,21 @@ To start the manager at boot without a login, see
 In 2.x, a session got the environment of the shell that started thurbox. In
 3.x, a session gets the environment of the manager
 ([a session's environment](fleet/configuration.md#a-sessions-environment)).
-The service unit sets only `FLEET_CONFIG` and `PATH`. So a variable that
-your shell files set, such as the API key of an MCP server, does not reach
-a Task. `DISPLAY`, `XAUTHORITY` and `WAYLAND_DISPLAY` do not reach it
-either. `fleet doctor` does not report this.
+The service unit does not read your shell files. So a variable that your
+shell files set, such as the API key of an MCP server, does not reach a
+Task. `fleet doctor` does not report this.
 
 Give these variables to Tasks with an
 [EnvProvider](fleet/resources/env-provider.md) that a TaskConfig names:
 
-1. Keep the secrets in a file that only you can read, as one JSON object of
-   strings, for example `~/.config/fleet/env.json`:
+1. Keep the variables in a file that only you can read, as one JSON object
+   of strings, for example `~/.config/fleet/env.json`:
 
    ```json
    {"GITHUB_TOKEN": "...", "SEARCH_API_KEY": "..."}
    ```
 
-2. For values that change per login, such as the display, use a command
-   source that prints them:
-
-   ```sh
-   #!/bin/sh
-   systemctl --user show-environment |
-     jq -Rn '[inputs | capture("^(?<k>DISPLAY|XAUTHORITY|WAYLAND_DISPLAY)=(?<v>.*)$")]
-             | map({(.k): .v}) | add // {}'
-   ```
-
-   The desktop session must import those variables into the user's
-   systemd manager, for example with
-   `systemctl --user import-environment DISPLAY XAUTHORITY WAYLAND_DISPLAY`.
-
-3. Apply the EnvProvider and add it to the `envFrom` of the default
+2. Apply the EnvProvider and add it to the `envFrom` of the default
    TaskConfig. Keep the TaskConfig's other fields: `fleet get taskconfig
    default` shows them.
 
@@ -330,9 +316,7 @@ Give these variables to Tasks with an
      {"apiVersion": "fleet/v1alpha1", "kind": "EnvProvider",
       "metadata": {"name": "shell"},
       "spec": {"sources": [
-        {"type": "file", "path": "/home/me/.config/fleet/env.json"},
-        {"type": "command", "program": "/home/me/.config/fleet/display-env",
-         "cwd": "/home/me", "timeoutMs": 5000}]}},
+        {"type": "file", "path": "/home/me/.config/fleet/env.json"}]}},
      {"apiVersion": "fleet/v1alpha1", "kind": "TaskConfig",
       "metadata": {"name": "default"},
       "spec": {"pauseAfterMs": 1800000, "envFrom": [{"name": "shell"}]}}
@@ -340,8 +324,14 @@ Give these variables to Tasks with an
    EOF
    ```
 
-A Task resolves its environment when it starts, so the EnvProvider applies
-to the Tasks that start after it.
+A `command` source can print values that a program gives, such as a
+secret store's. A Task freezes its environment at its first start, and
+keeps it when it resumes
+([resolution and freezing](fleet/resources/task-config.md#resolution-and-freezing)).
+So the EnvProvider applies to the Tasks that start after it. Do not use it
+for a value that changes per login, such as `DISPLAY`. A Task gets
+`DISPLAY` and `XAUTHORITY` from the tmux session when thurbox attaches to
+it, or from the user's systemd manager when the manager starts.
 
 ## 5. Trust the runtime's folder
 

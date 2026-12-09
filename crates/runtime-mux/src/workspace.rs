@@ -376,10 +376,10 @@ fn config_path() -> Option<PathBuf> {
 }
 
 pub fn data_dir() -> Option<PathBuf> {
-    if let Some(dir) = std::env::var_os(DATA_DIR_ENV).filter(|d| !d.is_empty()) {
-        return Some(PathBuf::from(dir));
-    }
-    xdg("XDG_DATA_HOME", ".local/share").map(|d| d.join("runtime-mux"))
+    std::env::var_os(DATA_DIR_ENV)
+        .map(PathBuf::from)
+        .filter(|d| d.is_absolute())
+        .or_else(|| xdg("XDG_DATA_HOME", ".local/share").map(|d| d.join("runtime-mux")))
 }
 
 fn default_program() -> PathBuf {

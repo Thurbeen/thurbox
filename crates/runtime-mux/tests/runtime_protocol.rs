@@ -509,6 +509,16 @@ fn the_data_directory_override_holds_the_start_records() {
     );
 }
 
+#[test]
+fn a_relative_data_directory_override_is_ignored() {
+    let Some(mut rt) = Runtime::new() else { return };
+    rt.env
+        .push(("RUNTIME_MUX_DATA_DIR".into(), "relative-data".into()));
+    started(&rt.start("kept-in-xdg", &["sleep", "300"]));
+    let xdg = rt.server.tmpdir().join("data/runtime-mux/started");
+    assert!(xdg.is_dir(), "no start record under XDG_DATA_HOME: {xdg:?}");
+}
+
 fn kill_runtime_server(rt: &Runtime) {
     Command::new("tmux")
         .env("TMUX_TMPDIR", rt.server.tmpdir())

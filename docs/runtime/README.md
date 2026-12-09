@@ -873,7 +873,7 @@ on this machine, holds the settings: the file at
 `RUNTIME_MUX_CONFIG`, else `${XDG_CONFIG_HOME:-~/.config}/runtime-mux/config.toml`.
 A missing file gives the defaults. An unknown key is refused. Its data
 directory holds the start records, the pause marks and the default
-workspace root: `RUNTIME_MUX_DATA_DIR`, else
+workspace root: `RUNTIME_MUX_DATA_DIR` when it is an absolute path, else
 `${XDG_DATA_HOME:-~/.local/share}/runtime-mux`. Unlike `XDG_DATA_HOME`,
 `RUNTIME_MUX_DATA_DIR` changes no other program's data directory.
 

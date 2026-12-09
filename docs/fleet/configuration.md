@@ -177,10 +177,11 @@ WantedBy=default.target
 - `install` with the name of an existing unit replaces the unit file. The
   unit's drop-ins (`NAME.service.d/`) stay. Put local changes, such as more
   directories on `PATH`, in a drop-in: `systemctl --user edit NAME.service`.
-- The unit sets only `FLEET_CONFIG` and `PATH`. It reads no shell file,
-  such as `~/.profile` or `~/.zshrc`, and it gets no `DISPLAY`,
-  `XAUTHORITY` or `WAYLAND_DISPLAY` of a desktop session. A Task's session
-  inherits this environment ([a session's environment](#a-sessions-environment)).
+- The unit sets `FLEET_CONFIG` and `PATH`. The rest of its environment
+  comes from the user's systemd manager, at the time the unit starts
+  (`systemctl --user show-environment`). The unit reads no shell file, such
+  as `~/.profile` or `~/.zshrc`. A Task's session inherits this environment
+  ([a session's environment](#a-sessions-environment)).
 - `TimeoutStopSec` is the lease that `fleet up` takes: twice the longest
   runtime, forge, gateway or plugin operation, and 30 seconds at least. A
   stop lets the current sweep finish.
@@ -793,24 +794,29 @@ storage enforces owner-only permissions. See
 A session on `runtime-mux`'s `local` place gets its environment in this
 order, each one over the one before:
 
-1. The environment of the tmux server. `runtime-mux` starts the server with
-   the environment of the manager (`fleet up`) that started it. The server
-   keeps that environment until it stops.
-2. The harness profile's `launch.env`, the Task's TaskConfig and
+1. The global environment of the tmux server. `runtime-mux` starts the
+   server with the environment of the manager (`fleet up`) that started it.
+2. The environment of the tmux session. tmux copies the variables of its
+   `update-environment` option, such as `DISPLAY`, `XAUTHORITY` and
+   `SSH_AUTH_SOCK`, from each client that attaches, thurbox included. A
+   `set-environment` in `~/.tmux.conf` also applies.
+3. The harness profile's `launch.env`, the Task's TaskConfig and
    EnvProviders, and the Task's `spec.env`
    ([TaskConfig](resources/task-config.md#resolution-and-freezing)).
-3. `FLEET_TASK`, `FLEET_SIGNAL_FILE` and the other variables Fleet sets
+4. `FLEET_TASK`, `FLEET_SIGNAL_FILE` and the other variables Fleet sets
    ([Fields](#fields)).
 
-A manager that the service unit runs has only the unit's environment, not
-the environment of your login shell. To give a Task a variable that your
-shell files set, such as an API key, or `DISPLAY` for a desktop program,
-use an [EnvProvider](resources/env-provider.md).
+A manager that the service unit runs does not have the environment of your
+login shell. To give a Task a variable that your shell files set, such as
+an API key, use an [EnvProvider](resources/env-provider.md), or a file in
+`~/.config/environment.d/` before the unit starts.
 
 Every variable of the manager reaches every session, `XDG_DATA_HOME`
 included. To keep a second Fleet's `runtime-mux` data apart, such as for a
 test, set `RUNTIME_MUX_DATA_DIR` on that manager instead
 ([runtime-mux's workspaces](../runtime/README.md#runtime-muxs-workspaces)).
+That Fleet also needs its own tmux socket: `THURBOX_SOCKET`, or its own
+`TMUX_TMPDIR`.
 
 ### Offline fake-runtime example
 
