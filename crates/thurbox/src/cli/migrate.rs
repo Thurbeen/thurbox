@@ -619,18 +619,19 @@ fn interface(
             if state.editor_command.is_none() {
                 state.editor_command = Some(command.clone());
                 report.interface.push(format!("editor_command: {command}"));
+                let mode =
+                    EditorMode::parse_stored(metadata.get("editor_mode").map(String::as_str));
+                if mode != state.editor_mode {
+                    state.editor_mode = mode;
+                    report.interface.push(format!(
+                        "editor_mode: {}",
+                        serde_json::to_value(mode)
+                            .ok()
+                            .and_then(|v| v.as_str().map(str::to_string))
+                            .unwrap_or_default()
+                    ));
+                }
             }
-        }
-        let mode = EditorMode::parse_stored(metadata.get("editor_mode").map(String::as_str));
-        if state.editor_mode == EditorMode::Auto && mode != EditorMode::Auto {
-            state.editor_mode = mode;
-            report.interface.push(format!(
-                "editor_mode: {}",
-                serde_json::to_value(mode)
-                    .ok()
-                    .and_then(|v| v.as_str().map(str::to_string))
-                    .unwrap_or_default()
-            ));
         }
         if state.order.is_empty() && !order.is_empty() {
             report

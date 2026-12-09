@@ -700,17 +700,19 @@ fn a_value_the_user_already_set_is_kept_and_a_custom_theme_is_carried() {
         "CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
          INSERT INTO metadata VALUES ('active_theme', 'my-own');
          INSERT INTO metadata VALUES ('editor_command', 'code --wait');
+         INSERT INTO metadata VALUES ('editor_mode', 'gui');
          ALTER TABLE sessions ADD COLUMN display_order INTEGER;",
     );
     std::fs::write(
         v2.path("config/interface.json"),
-        r#"{"editor_command": "hx"}"#,
+        r#"{"editor_command": "hx", "editor_mode": "auto"}"#,
     )
     .expect("interface.json");
     v2.migrate(&[]).ok().has("my-own").has("Task/fix-login");
     let text = std::fs::read_to_string(v2.path("config/interface.json")).expect("interface.json");
     let interface: Value = serde_json::from_str(&text).expect("interface JSON");
     assert_eq!(interface["editor_command"], "hx", "{interface:#}");
+    assert_eq!(interface["editor_mode"], "auto", "{interface:#}");
     assert_eq!(interface["theme"], "my-own", "{interface:#}");
     assert!(interface.get("order").is_none(), "{interface:#}");
 }

@@ -170,7 +170,7 @@ object through `fleet apply` on the Fleet that thurbox uses:
   ([CronTask](fleet/resources/cron-task.md#each-task-must-end-with-a-result)).
 - It removes the [retired keys](thurbox/config.md#retired-keys) from
   `settings.toml`, and keeps the file before as `settings.toml.v2`.
-- It copies the 2.x theme, `Ctrl+O` editor and editor mode into
+- It copies the 2.x theme, and the `Ctrl+O` editor with its mode, into
   `interface.json`, and the 2.x manual session order as the order of the
   imported Tasks. It sets only a value that `interface.json` does not have
   yet, and the order only once every session that it can import is imported.
