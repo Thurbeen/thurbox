@@ -360,6 +360,8 @@ pub struct TaskStatus {
     pub activity: Option<crate::screen::AgentActivity>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conversation: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub conversation_reported: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace: Option<crate::workspace::WorkspaceRef>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

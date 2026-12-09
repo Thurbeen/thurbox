@@ -56,7 +56,7 @@ cannot change them.
 | `outputs` | object | no | The structured outputs a result must carry, by name: each `{"type": T, "required": bool}`, where T is `string`, `integer`, `number`, `boolean`, `object` or `array`. |
 | `forge` | object | no | Overrides of the `[forge]` defaults for the changes this Task's worker declares: `relay.notes`, `relay.checks`, `draft.policy` (a name under `[forge.readyPolicies]`, or `null` for no mark-ready). |
 | `subscriptions` | array | no | The Boards whose new events the session hears of, at most 16: each `{"board": B, "filter": {...}, "after": SEQ}`. See [Subscriptions](#subscriptions). |
-| `resumeConversation` | string | no | The harness's id of a conversation to start on. The first spawn starts the harness's resume argv on it and sets `status.conversation` to it, so a revive or a resume before the agent's first report names it too. A harness with no resume argv starts a new conversation, and so does a Task whose agent cannot resume it after three revives. Empty, flag-shaped or NUL is refused, and a CronTask template or a Workflow node may not name one. Immutable. `thurbox-cli migrate` sets it for a 2.x session that ran in the directory its Task runs in. |
+| `resumeConversation` | string | no | The harness's id of a conversation to start on. The first spawn starts the harness's resume argv on it and sets `status.conversation` to it, so a revive or a resume before the agent's first report names it too. A harness with no resume argv starts a new conversation, and so does a Task whose agent cannot resume it after three revives, before its hooks ever report it. Empty, flag-shaped or NUL is refused, and a CronTask template or a Workflow node may not name one. Immutable. `thurbox-cli migrate` sets it for a 2.x session that ran in the directory its Task runs in. |
 
 `harness`, `host` and `model` may not be empty, contain NUL or start with
 `-`. Any other field is refused. The store assigns `uid`, `generation`,
@@ -84,6 +84,7 @@ repositories.
 | `sessionState` | TaskController | What the runtime last proved: `Running`, `Idle`, `Paused`, `Lost` or `Gone`. An Unknown answer keeps the last state. |
 | `agentState`, `activity` | TaskController | What the agent does (`working`, `attention`, `idle`, `unknown`) and where that came from: its hooks or a screen rule. See [Session](session.md#agent-state). |
 | `conversation` | TaskController | The harness's id of the session's conversation, as its hooks reported it, or `spec.resumeConversation` from the first spawn until they report. A revive, a resume or a restart names it. A fresh restart clears it until the new agent reports its own. |
+| `conversationReported` | TaskController | Whether the agent's hooks have reported `conversation`. A conversation from `spec.resumeConversation` that was never reported is given up after three revives fail; a reported one never is. |
 | `retiredConversation` | TaskController | The conversation the last fresh restart left. A report that names it does not set `conversation` again. |
 | `restartRetired` | TaskController | Whether the last planned restart retired `retiredConversation`. A restart that stopped nothing gives back only that conversation. |
 | `workspace` | TaskController | The workspace the runtime made: `key`, `host` and `dirs`, one per URL. See [Workspace](workspace.md). |

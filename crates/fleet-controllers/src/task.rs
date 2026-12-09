@@ -337,6 +337,7 @@ impl Pass<'_, '_> {
             let fresh_start_seen =
                 self.st.conversation.is_none() && self.fresh_restart_unconfirmed();
             self.st.conversation = r.conversation.clone();
+            self.st.conversation_reported = true;
             if fresh_start_seen {
                 self.restarted(true);
             }
@@ -1499,7 +1500,7 @@ impl Pass<'_, '_> {
                     self.needs_attention(CANNOT_RESUME, why);
                     self.st.retired_conversation = self.st.conversation.take();
                     self.st.revive_attempts = 0;
-                    self.owe_rebrief();
+                    self.restarted(true);
                 } else if self.started_revives_left_lost() {
                     let why = format!(
                         "{MAX_ATTEMPTS} revives started its agent and left the session without a window: its agent cannot resume it"
@@ -1539,7 +1540,9 @@ impl Pass<'_, '_> {
     }
 
     fn resuming_the_spec_conversation(&self) -> bool {
-        self.st.conversation.is_some() && self.st.conversation == self.spec.resume_conversation
+        !self.st.conversation_reported
+            && self.st.conversation.is_some()
+            && self.st.conversation == self.spec.resume_conversation
     }
 
     fn started_revives_left_lost(&self) -> bool {
@@ -1775,20 +1778,13 @@ impl Pass<'_, '_> {
             ("Resumed", "the agent started again on its conversation")
         };
         self.cond(RESTARTED, ConditionStatus::True, reason, message);
-        if fresh {
-            self.owe_rebrief();
+        if fresh && self.st.brief.is_some() {
+            if let Some(owed) = self.st.catch_up.take() {
+                self.forget_send(&owed);
+            }
+            self.st.catch_ups += 1;
+            self.st.catch_up = Some(self.key(REBRIEF, Some(self.st.catch_ups)));
         }
-    }
-
-    fn owe_rebrief(&mut self) {
-        if self.st.brief.is_none() {
-            return;
-        }
-        if let Some(owed) = self.st.catch_up.take() {
-            self.forget_send(&owed);
-        }
-        self.st.catch_ups += 1;
-        self.st.catch_up = Some(self.key(REBRIEF, Some(self.st.catch_ups)));
     }
 
     fn keep_the_conversation(&mut self) {
