@@ -1757,10 +1757,11 @@ fn rail_repository(root: &Path) -> PathBuf {
 }
 
 #[test]
-fn mod_guide_names_a_cloned_mod_as_its_manifest_does() {
+fn mod_commands_name_a_cloned_mod_as_its_manifest_does() {
     let home = tempfile::tempdir().expect("tempdir");
     let _ui = interface(home.path());
-    install_reporting(format!("git+{}", rail_repository(home.path()).display()));
+    let installed = install_reporting(format!("git+{}", rail_repository(home.path()).display()));
+    assert_eq!(installed["name"], "zen-rail");
     install_reporting(format!("git+{}", quota_repository(home.path()).display()));
 
     let guide = run(Action::Guide { name: None }).expect("guide runs");
@@ -1796,6 +1797,21 @@ fn mod_guide_names_a_cloned_mod_as_its_manifest_does() {
     assert!(one.failure.is_none(), "{:?}", one.json);
     assert_eq!(one.json["mods"][0]["name"], "zen-rail");
     assert_eq!(one.json["mods"][0]["text"], recipe("zen-rail"));
+
+    let updated = run(Action::Update {
+        name: Some("zen-rail".into()),
+    })
+    .expect("update runs");
+    assert!(updated.failure.is_none(), "{:?}", updated.json);
+    assert_eq!(updated.json["entries"][0]["name"], "zen-rail");
+
+    let removed = run(Action::Remove {
+        name: "zen-rail".into(),
+    })
+    .expect("remove runs");
+    assert!(removed.failure.is_none(), "{:?}", removed.json);
+    assert!(removed.human.contains("## Remove"), "{}", removed.human);
+    assert_eq!(removed.json["name"], "zen-rail");
 }
 
 #[test]

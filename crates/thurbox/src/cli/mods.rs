@@ -748,16 +748,14 @@ fn install(src: &str, as_file: Option<&str>, pin: Option<&str>) -> Result<Comman
 }
 
 fn entry_name(dir: &Path, entry: &crate::session::LockEntry) -> String {
-    if let Some(name) = crate::kernel::packages::declared_name(dir, entry) {
-        return name;
-    }
-    crate::session::ModEntry {
-        src: entry.src.clone(),
-        file: entry.file.clone(),
-        pin: None,
-    }
-    .name()
-    .to_string()
+    crate::kernel::packages::mod_name(
+        dir,
+        &crate::session::ModEntry {
+            src: entry.src.clone(),
+            file: entry.file.clone(),
+            pin: None,
+        },
+    )
 }
 
 fn agent_view(
@@ -847,23 +845,17 @@ fn guide(name: Option<&str>) -> Result<CommandOutput, String> {
     let (dir, _chosen) = resolve()?;
     let lock = crate::kernel::packages::read_lock(&dir)?;
     let entries: Vec<&crate::session::LockEntry> = match name {
-        Some(name) => match lock
-            .mods
-            .iter()
-            .find(|entry| entry_name(&dir, entry) == name)
-        {
-            Some(entry) => vec![entry],
-            None => {
-                let spec = crate::kernel::packages::read_spec(&dir)?;
-                let entry = spec.find(name).ok_or_else(|| {
-                    format!(
-                        "{name} is not listed in {}",
-                        crate::session::mod_spec::SPEC_FILE
-                    )
-                })?;
-                lock.entry(&entry.file).into_iter().collect()
-            }
-        },
+        Some(name) => {
+            let spec = crate::kernel::packages::read_spec(&dir)?;
+            let key = crate::kernel::packages::entry_key(&dir, name);
+            let entry = spec.find(&key).ok_or_else(|| {
+                format!(
+                    "{name} is not listed in {}",
+                    crate::session::mod_spec::SPEC_FILE
+                )
+            })?;
+            lock.entry(&entry.file).into_iter().collect()
+        }
         None => lock.mods.iter().collect(),
     };
     let views: Vec<Value> = entries
@@ -994,7 +986,10 @@ fn remove(name: &str) -> Result<CommandOutput, String> {
     let (dir, _chosen) = resolve()?;
     let agent = crate::kernel::packages::read_spec(&dir)
         .ok()
-        .and_then(|spec| spec.find(name).map(|entry| entry.file.clone()))
+        .and_then(|spec| {
+            spec.find(&crate::kernel::packages::entry_key(&dir, name))
+                .map(|entry| entry.file.clone())
+        })
         .and_then(|file| {
             let lock = crate::kernel::packages::read_lock(&dir).ok()?;
             agent_view(&dir, &lock, &file, true)

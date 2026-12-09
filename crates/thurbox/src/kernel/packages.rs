@@ -407,9 +407,9 @@ fn converge_and_record(
     Ok((outcome, commit, from))
 }
 
-pub fn declared_name(dir: &Path, entry: &LockEntry) -> Option<String> {
-    let name = repository_name(&entry.resolved).ok()?;
-    if !is_repository(&entry.src) || !entry.file.starts_with(&format!("{name}/")) {
+fn declared_name(dir: &Path, src: &str, file: &str) -> Option<String> {
+    let name = repository_name(&crate::agent::fetch::git_url(src)?).ok()?;
+    if !file.starts_with(&format!("{name}/")) {
         return None;
     }
     let root = dir.join(name);
@@ -418,6 +418,21 @@ pub fn declared_name(dir: &Path, entry: &LockEntry) -> Option<String> {
         .find_map(|file| std::fs::read_to_string(root.join(file)).ok())?;
     let value: toml::Value = toml::from_str(&text).ok()?;
     Some(value.get("name")?.as_str()?.to_string())
+}
+
+pub fn mod_name(dir: &Path, entry: &ModEntry) -> String {
+    declared_name(dir, &entry.src, &entry.file).unwrap_or_else(|| entry.name().to_string())
+}
+
+pub fn entry_key(dir: &Path, key: &str) -> String {
+    read_lock(dir)
+        .ok()
+        .and_then(|lock| {
+            lock.mods
+                .into_iter()
+                .find(|entry| declared_name(dir, &entry.src, &entry.file).as_deref() == Some(key))
+        })
+        .map_or_else(|| key.to_string(), |entry| entry.file)
 }
 
 fn repository_agent(dir: &Path, name: &str) -> Result<Option<AgentManifest>, String> {
@@ -819,7 +834,7 @@ fn install_repository(
     add_to_spec(dir, &entry)?;
 
     Ok(EntryReport {
-        name: entry.name().to_string(),
+        name: mod_name(dir, &entry),
         file,
         src: src.to_string(),
         version: commit,
@@ -872,7 +887,7 @@ pub fn install(
     add_to_spec(dir, &entry)?;
 
     Ok(EntryReport {
-        name: entry.name().to_string(),
+        name: mod_name(dir, &entry),
         file,
         src: src.to_string(),
         version,
@@ -972,7 +987,7 @@ pub fn sync(dir: &Path) -> Result<Vec<EntryReport>, String> {
         if let Some(url) = crate::agent::fetch::git_url(&entry.src) {
             let (outcome, commit, from) = converge_and_record(dir, entry, &url, false, &mut lock)?;
             reports.push(EntryReport {
-                name: entry.name().to_string(),
+                name: mod_name(dir, entry),
                 file: entry.file.clone(),
                 src: entry.src.clone(),
                 version: commit,
@@ -990,7 +1005,7 @@ pub fn sync(dir: &Path) -> Result<Vec<EntryReport>, String> {
         let version = version_of(&resolved, fetched.manifest.as_ref());
         let outcome = deliver_with_recipe(dir, entry, &resolved.at, &version, &fetched, &mut lock)?;
         reports.push(EntryReport {
-            name: entry.name().to_string(),
+            name: mod_name(dir, entry),
             file: entry.file.clone(),
             src: entry.src.clone(),
             version,
@@ -1034,6 +1049,8 @@ fn withdraw_stale(
 }
 
 pub fn update(dir: &Path, key: Option<&str>) -> Result<Vec<EntryReport>, String> {
+    let key = key.map(|key| entry_key(dir, key));
+    let key = key.as_deref();
     let spec = read_spec(dir)?;
     let mut lock = read_lock(dir)?;
 
@@ -1062,7 +1079,7 @@ pub fn update(dir: &Path, key: Option<&str>) -> Result<Vec<EntryReport>, String>
         if let Some(url) = crate::agent::fetch::git_url(&entry.src) {
             let (outcome, commit, from) = converge_and_record(dir, entry, &url, true, &mut lock)?;
             reports.push(EntryReport {
-                name: entry.name().to_string(),
+                name: mod_name(dir, entry),
                 file: entry.file.clone(),
                 src: entry.src.clone(),
                 version: commit,
@@ -1079,7 +1096,7 @@ pub fn update(dir: &Path, key: Option<&str>) -> Result<Vec<EntryReport>, String>
         let version = version_of(&resolved, fetched.manifest.as_ref());
         let outcome = deliver_with_recipe(dir, entry, &resolved.at, &version, &fetched, &mut lock)?;
         reports.push(EntryReport {
-            name: entry.name().to_string(),
+            name: mod_name(dir, entry),
             file: entry.file.clone(),
             src: entry.src.clone(),
             from: was.filter(|was| *was != version),
@@ -1094,11 +1111,12 @@ pub fn update(dir: &Path, key: Option<&str>) -> Result<Vec<EntryReport>, String>
 }
 
 pub fn remove(dir: &Path, key: &str) -> Result<EntryReport, String> {
-    let removed = remove_from_spec(dir, key)?;
+    let removed = remove_from_spec(dir, &entry_key(dir, key))?;
     let mut lock = read_lock(dir)?;
     let record = lock.forget(&removed.file);
 
     if let Some(url) = crate::agent::fetch::git_url(&removed.src) {
+        let declared = mod_name(dir, &removed);
         let name = repository_name(&url)?;
         let root = dir.join(&name);
         if root.exists() {
@@ -1106,7 +1124,7 @@ pub fn remove(dir: &Path, key: &str) -> Result<EntryReport, String> {
         }
         write_lock(dir, &lock)?;
         return Ok(EntryReport {
-            name: removed.name().to_string(),
+            name: declared,
             file: removed.file.clone(),
             src: removed.src.clone(),
             version: record.map(|record| record.version).unwrap_or_default(),
