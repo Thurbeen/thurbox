@@ -438,15 +438,14 @@ fake_systemctl() {
   rm -rf "$tmpdir"
 }
 
-@test "a rollback to a release without Fleet carries no Fleet over and starts no service" {
-  [ "$(uname -s)" = Linux ] || skip "the service backend is systemd"
-  fake_release
-  fake_systemctl
-  run_installer sh "${BATS_TEST_DIRNAME}/install.sh"
+fake_release_without_fleet() {
   rm -rf "$tmpdir/src" "$assets/v9.9.9" && mkdir -p "$tmpdir/src" "$assets/v9.9.10"
   for f in thurbox thurbox-cli LICENSE; do printf '#!/bin/sh\n' > "$tmpdir/src/$f"; done
   tar -czf "$assets/v9.9.10/thurbox-v9.9.10-$target.tar.gz" -C "$tmpdir/src" thurbox thurbox-cli LICENSE
   (cd "$assets/v9.9.10" && sha256sum ./*.tar.gz | sed 's| \./| |' > thurbox-9.9.10-sha256sums.txt)
+}
+
+rollback_left_no_fleet() {
   run_installer THURBOX_NO_SERVICE= PATH="$path" VERSION=v9.9.10 sh "${BATS_TEST_DIRNAME}/install.sh"
   [ "$code" -eq 0 ]
   [ "$(readlink "$tmpdir/lib/thurbox/previous")" = releases/9.9.9 ]
@@ -454,5 +453,26 @@ fake_systemctl() {
   [ ! -e "$tmpdir/fleet-calls" ]
   [ ! -L "$dest/fleet" ]
   [[ "$log" == *"This release has no Fleet"* ]]
+}
+
+@test "a rollback to a release without Fleet carries no Fleet over and starts no service" {
+  [ "$(uname -s)" = Linux ] || skip "the service backend is systemd"
+  fake_release
+  fake_systemctl
+  run_installer sh "${BATS_TEST_DIRNAME}/install.sh"
+  fake_release_without_fleet
+  rollback_left_no_fleet
+  rm -rf "$tmpdir"
+}
+
+@test "a rollback into a release an earlier install filled with Fleet removes it" {
+  [ "$(uname -s)" = Linux ] || skip "the service backend is systemd"
+  fake_release
+  fake_systemctl
+  run_installer sh "${BATS_TEST_DIRNAME}/install.sh"
+  mkdir -p "$tmpdir/lib/thurbox/releases/9.9.10/bin"
+  cp -p "$tmpdir/lib/thurbox/releases/9.9.9/bin/"* "$tmpdir/lib/thurbox/releases/9.9.10/bin/"
+  fake_release_without_fleet
+  rollback_left_no_fleet
   rm -rf "$tmpdir"
 }

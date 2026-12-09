@@ -165,6 +165,7 @@ do_install() {
   mkdir -p "$dir"
   home="$(cd "$dir/.." && pwd)/lib/thurbox" rel="releases/${v#v}"
   old="$(readlink "$home/current" 2>/dev/null || true)"
+  [ -n "$FLEET_ONLY" ] || rm -rf "${home:?}/$rel/bin"
   mkdir -p "$home/$rel/bin"
   if [ -n "$FLEET_ONLY" ]; then
     members="$(tar -tzf "$tarball" | grep -Fx "$(printf '%s\n' $BINARIES)" || true)"
@@ -174,7 +175,9 @@ do_install() {
     tar -xzf "$tarball" -C "$home/$rel/bin"
   fi
   if [ -n "$old" ] && [ "$old" != "$rel" ]; then
-    [ -z "$FLEET_ONLY" ] || for bin in thurbox thurbox-cli; do cp -pn "$home/$old/bin/$bin" "$home/$rel/bin/" 2>/dev/null || true; done
+    if [ -n "$FLEET_ONLY" ]; then
+      for bin in thurbox thurbox-cli; do cp -pn "$home/$old/bin/$bin" "$home/$rel/bin/" 2>/dev/null || true; done
+    fi
     ln -sfn "$old" "$home/previous"
   fi
   ln -sfn "$rel" "$home/current"
