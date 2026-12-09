@@ -286,6 +286,63 @@ systemctl --user restart UNIT
 To start the manager at boot without a login, see
 [running `fleet up`](fleet/configuration.md#running-fleet-up).
 
+### The environment of a session
+
+In 2.x, a session got the environment of the shell that started thurbox. In
+3.x, a session gets the environment of the manager
+([a session's environment](fleet/configuration.md#a-sessions-environment)).
+The service unit sets only `FLEET_CONFIG` and `PATH`. So a variable that
+your shell files set, such as the API key of an MCP server, does not reach
+a Task. `DISPLAY`, `XAUTHORITY` and `WAYLAND_DISPLAY` do not reach it
+either. `fleet doctor` does not report this.
+
+Give these variables to Tasks with an
+[EnvProvider](fleet/resources/env-provider.md) that a TaskConfig names:
+
+1. Keep the secrets in a file that only you can read, as one JSON object of
+   strings, for example `~/.config/fleet/env.json`:
+
+   ```json
+   {"GITHUB_TOKEN": "...", "SEARCH_API_KEY": "..."}
+   ```
+
+2. For values that change per login, such as the display, use a command
+   source that prints them:
+
+   ```sh
+   #!/bin/sh
+   systemctl --user show-environment |
+     jq -Rn '[inputs | capture("^(?<k>DISPLAY|XAUTHORITY|WAYLAND_DISPLAY)=(?<v>.*)$")]
+             | map({(.k): .v}) | add // {}'
+   ```
+
+   The desktop session must import those variables into the user's
+   systemd manager, for example with
+   `systemctl --user import-environment DISPLAY XAUTHORITY WAYLAND_DISPLAY`.
+
+3. Apply the EnvProvider and add it to the `envFrom` of the default
+   TaskConfig. Keep the TaskConfig's other fields: `fleet get taskconfig
+   default` shows them.
+
+   ```sh
+   fleet apply -f - <<'EOF'
+   [
+     {"apiVersion": "fleet/v1alpha1", "kind": "EnvProvider",
+      "metadata": {"name": "shell"},
+      "spec": {"sources": [
+        {"type": "file", "path": "/home/me/.config/fleet/env.json"},
+        {"type": "command", "program": "/home/me/.config/fleet/display-env",
+         "cwd": "/home/me", "timeoutMs": 5000}]}},
+     {"apiVersion": "fleet/v1alpha1", "kind": "TaskConfig",
+      "metadata": {"name": "default"},
+      "spec": {"pauseAfterMs": 1800000, "envFrom": [{"name": "shell"}]}}
+   ]
+   EOF
+   ```
+
+A Task resolves its environment when it starts, so the EnvProvider applies
+to the Tasks that start after it.
+
 ## 5. Trust the runtime's folder
 
 Each Task gets a new directory under the runtime's folder. Claude Code asks

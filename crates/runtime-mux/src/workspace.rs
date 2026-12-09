@@ -13,6 +13,8 @@ pub const SCHEMES: &[&str] = &["git+https", "git+ssh", "git+file", "file"];
 
 pub const CONFIG_ENV: &str = "RUNTIME_MUX_CONFIG";
 
+pub const DATA_DIR_ENV: &str = "RUNTIME_MUX_DATA_DIR";
+
 const SETUP_DONE: &str = ".runtime-mux-setup";
 
 #[derive(Debug, Default, Deserialize)]
@@ -84,9 +86,9 @@ impl Workspaces {
                     root.display()
                 ))
             }
-            None => data_home()
+            None => data_dir()
                 .ok_or("no HOME to put workspaces in")?
-                .join("runtime-mux/workspaces"),
+                .join("workspaces"),
         };
         Ok(Workspaces {
             place: None,
@@ -374,11 +376,10 @@ fn config_path() -> Option<PathBuf> {
 }
 
 pub fn data_dir() -> Option<PathBuf> {
-    data_home().map(|d| d.join("runtime-mux"))
-}
-
-fn data_home() -> Option<PathBuf> {
-    xdg("XDG_DATA_HOME", ".local/share")
+    if let Some(dir) = std::env::var_os(DATA_DIR_ENV).filter(|d| !d.is_empty()) {
+        return Some(PathBuf::from(dir));
+    }
+    xdg("XDG_DATA_HOME", ".local/share").map(|d| d.join("runtime-mux"))
 }
 
 fn default_program() -> PathBuf {

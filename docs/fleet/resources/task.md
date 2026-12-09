@@ -45,7 +45,7 @@ cannot change them.
 | `host` | string | no | The place the session runs on: `<runtime>/<place>`, or `local`, the default runtime's `local` place. Default `local`. |
 | `model` | string | no | The model the harness runs. A runtime under `[runtimes]` passes no model to its harness and refuses a Task that has one. |
 | `configRef` | `{name}` | no | A [TaskConfig](task-config.md) with execution defaults. |
-| `env` | object of strings | no | Environment values. They override inherited ones. |
+| `env` | object of strings | no | Environment values. They override inherited ones: the session inherits the environment of the manager that started the runtime's server, not of your login shell ([a session's environment](../configuration.md#a-sessions-environment)). |
 | `pauseAfterMs` | integer, at least 1 | no | Pause the session once its agent was idle this long. Overrides the TaskConfig's, including [the default TaskConfig](task-config.md#the-default-taskconfig)'s. Absent with no TaskConfig value: never. See [pausing an idle session](../controllers/task.md#pausing-an-idle-session). |
 | `agentTelemetry` | boolean | no | `false`: the agent exports no telemetry of its own, also when Fleet exports. Overrides the TaskConfig's. Absent with no TaskConfig value: on. See [coding agents](../../observability.md#coding-agents). |
 | `brief` | string | no | The brief, sent once to the ready session. Empty or absent: an interactive Task, which `fleet amend` refuses. A blank brief is refused. |

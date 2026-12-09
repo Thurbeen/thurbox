@@ -494,6 +494,21 @@ fn a_stop_on_another_server_keeps_a_started_keys_record() {
     );
 }
 
+#[test]
+fn the_data_directory_override_holds_the_start_records() {
+    let Some(mut rt) = Runtime::new() else { return };
+    let data = rt.server.tmpdir().join("mux-data");
+    rt.env
+        .push(("RUNTIME_MUX_DATA_DIR".into(), data.display().to_string()));
+    started(&rt.start("kept-here", &["sleep", "300"]));
+    assert!(data.join("started").is_dir(), "no start record in {data:?}");
+    let xdg = rt.server.tmpdir().join("data/runtime-mux");
+    assert!(
+        !xdg.exists(),
+        "a record landed under XDG_DATA_HOME: {xdg:?}"
+    );
+}
+
 fn kill_runtime_server(rt: &Runtime) {
     Command::new("tmux")
         .env("TMUX_TMPDIR", rt.server.tmpdir())

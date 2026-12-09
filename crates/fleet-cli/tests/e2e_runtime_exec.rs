@@ -813,13 +813,23 @@ fn a_task_starts_and_is_released_through_runtime_mux() {
     assert_eq!(answer, json!({"known": "none"}), "the release stopped it");
 }
 
-#[test]
-fn an_env_provider_command_source_reaches_a_task_on_runtime_mux() {
+struct Pane {
+    env: Env,
+    seen: String,
+    _sockets: Sockets,
+}
+
+fn pane_env(
+    sockets: &str,
+    name: &str,
+    task_name: &str,
+    configure: impl FnOnce(&mut Env, &mut Value),
+) -> Option<Pane> {
     let (Some(program), Some(_)) = (runtime_mux(), tmux()) else {
-        return;
+        return None;
     };
-    let sockets = Sockets::new("env-from");
-    let mut env = mux_env("runtime-mux-env-from", &program, &sockets);
+    let sockets = Sockets::new(sockets);
+    let mut env = mux_env(name, &program, &sockets);
     let bin = env.root.join("bin");
     fs::create_dir_all(&bin).expect("bin");
     let harness = bin.join("claude");
@@ -828,21 +838,11 @@ fn an_env_provider_command_source_reaches_a_task_on_runtime_mux() {
     fs::set_permissions(&harness, fs::Permissions::from_mode(0o755)).expect("chmod");
     let path = std::env::var("PATH").unwrap_or_default();
     env.only_on_path(Path::new(&format!("{}:{path}", bin.display())));
-    let work = env.root.join("work").join("t1");
+    let work = env.root.join("work").join(task_name);
     fs::create_dir_all(&work).expect("workspace");
-
-    env.apply(json!([
-        {"apiVersion": "fleet/v1alpha1", "kind": "EnvProvider", "metadata": {"name": "x"},
-         "spec": {"sources": [{"type": "command", "program": "/bin/sh",
-                               "args": ["-c", r#"printf '{"FLEET_ENV_FROM_PROBE":"from-command"}'"#],
-                               "cwd": env.root, "timeoutMs": 5000}]}},
-        {"apiVersion": "fleet/v1alpha1", "kind": "TaskConfig", "metadata": {"name": "shared"},
-         "spec": {"envFrom": [{"name": "x"}]}},
-    ]))
-    .ok();
-    let mut task = support::task("t1", true);
+    let mut task = support::task(task_name, true);
     task["spec"]["workspace"] = json!([format!("file://{}", work.display())]);
-    task["spec"]["configRef"] = json!({"name": "shared"});
+    configure(&mut env, &mut task);
     env.apply(json!([task])).ok();
 
     let logged = work.join("env.log");
@@ -858,10 +858,69 @@ fn an_env_provider_command_source_reaches_a_task_on_runtime_mux() {
         std::thread::sleep(Duration::from_millis(300));
     }
     let seen = fs::read_to_string(&logged).expect("env.log");
+    Some(Pane {
+        env,
+        seen,
+        _sockets: sockets,
+    })
+}
+
+#[test]
+fn an_env_provider_command_source_reaches_a_task_on_runtime_mux() {
+    let Some(pane) = pane_env("env-from", "runtime-mux-env-from", "t1", |env, task| {
+        env.apply(json!([
+            {"apiVersion": "fleet/v1alpha1", "kind": "EnvProvider", "metadata": {"name": "x"},
+             "spec": {"sources": [{"type": "command", "program": "/bin/sh",
+                                   "args": ["-c", r#"printf '{"FLEET_ENV_FROM_PROBE":"from-command"}'"#],
+                                   "cwd": env.root, "timeoutMs": 5000}]}},
+            {"apiVersion": "fleet/v1alpha1", "kind": "TaskConfig", "metadata": {"name": "shared"},
+             "spec": {"envFrom": [{"name": "x"}]}},
+        ]))
+        .ok();
+        task["spec"]["configRef"] = json!({"name": "shared"});
+    }) else {
+        return;
+    };
     assert!(
-        seen.lines()
+        pane.seen
+            .lines()
             .any(|l| l == "FLEET_ENV_FROM_PROBE=from-command"),
-        "{seen}"
+        "{}",
+        pane.seen
+    );
+}
+
+#[test]
+fn a_task_on_runtime_mux_is_started_with_its_name_and_uid() {
+    let Some(pane) = pane_env("task-name", "runtime-mux-task-name", "demo.x", |_, _| {}) else {
+        return;
+    };
+    let uid = pane.env.get("demo.x")["metadata"]["uid"]
+        .as_str()
+        .expect("uid")
+        .to_string();
+    let lines: Vec<&str> = pane.seen.lines().collect();
+    assert!(lines.contains(&"FLEET_TASK=demo.x"), "{}", pane.seen);
+    assert!(
+        lines.contains(&format!("FLEET_TASK_UID={uid}").as_str()),
+        "{}",
+        pane.seen
+    );
+}
+
+#[test]
+fn a_task_on_runtime_mux_inherits_the_managers_environment() {
+    let Some(pane) = pane_env("inherit", "runtime-mux-inherit", "t1", |env, _| {
+        env.set_var("FLEET_MANAGER_PROBE", "from-the-manager");
+    }) else {
+        return;
+    };
+    assert!(
+        pane.seen
+            .lines()
+            .any(|l| l == "FLEET_MANAGER_PROBE=from-the-manager"),
+        "{}",
+        pane.seen
     );
 }
 

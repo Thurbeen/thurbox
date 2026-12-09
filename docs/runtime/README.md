@@ -130,11 +130,13 @@ takes the server and its windows, so `runtime-mux` also keeps a start
 record for each key it starts:
 
 - A `start` writes the record, a file that holds the key's pane id, under
-  `${XDG_DATA_HOME:-~/.local/share}/runtime-mux/started/`, which a reboot
-  keeps. The record is `<digest>/<server>/key.<key>`. `<digest>` names the
-  private directory that holds the server's socket. `<server>` is the
-  server's name, `<socket>` or `<socket>@<place>`, in hexadecimal, split
-  into directories of at most 128 characters. So no key or place name can
+  `started/` in `runtime-mux`'s data directory, which a reboot keeps. The
+  data directory is `RUNTIME_MUX_DATA_DIR`, else
+  `${XDG_DATA_HOME:-~/.local/share}/runtime-mux`. The record is
+  `<digest>/<server>/key.<key>`. `<digest>` names the private directory
+  that holds the server's socket. `<server>` is the server's name,
+  `<socket>` or `<socket>@<place>`, in hexadecimal, split into directories
+  of at most 128 characters. So no key or place name can
   make two servers share a directory, and a long name still fits the
   filesystem's limit on a file name.
 - A `stop` removes the record.
@@ -289,7 +291,7 @@ and the processor time of an idle agent
 
 1. It closes the key's shell.
 2. It writes a mark for the key, an empty file
-   `${XDG_DATA_HOME:-~/.local/share}/runtime-mux/paused/<digest>/<server>/key.<key>`.
+   `<data directory>/paused/<digest>/<server>/key.<key>`.
    `<digest>` and `<server>` are the start record's.
 3. It stops the agent's window.
 
@@ -869,7 +871,11 @@ session sees the same paths. On a remote place it is the place's own
 there ([runtime-mux's places](#runtime-muxs-places)). Its own config file,
 on this machine, holds the settings: the file at
 `RUNTIME_MUX_CONFIG`, else `${XDG_CONFIG_HOME:-~/.config}/runtime-mux/config.toml`.
-A missing file gives the defaults. An unknown key is refused.
+A missing file gives the defaults. An unknown key is refused. Its data
+directory holds the start records, the pause marks and the default
+workspace root: `RUNTIME_MUX_DATA_DIR`, else
+`${XDG_DATA_HOME:-~/.local/share}/runtime-mux`. Unlike `XDG_DATA_HOME`,
+`RUNTIME_MUX_DATA_DIR` changes no other program's data directory.
 
 ```toml
 [workspace]
@@ -884,7 +890,7 @@ run = ["npm ci"]
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `workspace.root` | `${XDG_DATA_HOME:-~/.local/share}/runtime-mux/workspaces` | where `workspace-git` makes workspaces; an absolute path |
+| `workspace.root` | `workspaces/` in the data directory | where `workspace-git` makes workspaces; an absolute path |
 | `workspace.program` | `workspace-git` beside the `runtime-mux` program, else on `PATH` | the program it runs |
 | `workspace.preserve.days` | 30 | how long preserved work is kept |
 | `workspace.setup`, `workspace.teardown` | none | steps, as above |

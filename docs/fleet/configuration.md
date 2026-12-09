@@ -177,6 +177,10 @@ WantedBy=default.target
 - `install` with the name of an existing unit replaces the unit file. The
   unit's drop-ins (`NAME.service.d/`) stay. Put local changes, such as more
   directories on `PATH`, in a drop-in: `systemctl --user edit NAME.service`.
+- The unit sets only `FLEET_CONFIG` and `PATH`. It reads no shell file,
+  such as `~/.profile` or `~/.zshrc`, and it gets no `DISPLAY`,
+  `XAUTHORITY` or `WAYLAND_DISPLAY` of a desktop session. A Task's session
+  inherits this environment ([a session's environment](#a-sessions-environment)).
 - `TimeoutStopSec` is the lease that `fleet up` takes: twice the longest
   runtime, forge, gateway or plugin operation, and 30 seconds at least. A
   stop lets the current sweep finish.
@@ -748,8 +752,9 @@ runtime or key prefix.
 Each runtime makes the workspaces of the hosts it serves, from the URLs a
 Task names ([workspaces](../runtime/README.md#workspaces)).
 
-Every session Fleet starts gets `FLEET_SIGNAL_FILE`, `FLEET_HARNESS` and
-`FLEET_HARNESS_DIR`, the directory below
+Every session Fleet starts gets `FLEET_TASK`, the Task's name, and
+`FLEET_TASK_UID`, its uid. It also gets `FLEET_SIGNAL_FILE`,
+`FLEET_HARNESS` and `FLEET_HARNESS_DIR`, the directory below
 ([signal contract](signal-contract.md)). On `local`, the signal file is
 under `<data dir>/signals`. On any other place, it is
 `~/.local/state/fleet/signals/<key>.jsonl` on that place, and Fleet reads
@@ -782,6 +787,30 @@ configuration user-private; they contain literal manifests and private launch
 snapshots. Windows snapshots inherit the store's ACL, while Unix launch
 storage enforces owner-only permissions. See
 [privacy and retention](resources/task-config.md#resolution-and-freezing).
+
+### A session's environment
+
+A session on `runtime-mux`'s `local` place gets its environment in this
+order, each one over the one before:
+
+1. The environment of the tmux server. `runtime-mux` starts the server with
+   the environment of the manager (`fleet up`) that started it. The server
+   keeps that environment until it stops.
+2. The harness profile's `launch.env`, the Task's TaskConfig and
+   EnvProviders, and the Task's `spec.env`
+   ([TaskConfig](resources/task-config.md#resolution-and-freezing)).
+3. `FLEET_TASK`, `FLEET_SIGNAL_FILE` and the other variables Fleet sets
+   ([Fields](#fields)).
+
+A manager that the service unit runs has only the unit's environment, not
+the environment of your login shell. To give a Task a variable that your
+shell files set, such as an API key, or `DISPLAY` for a desktop program,
+use an [EnvProvider](resources/env-provider.md).
+
+Every variable of the manager reaches every session, `XDG_DATA_HOME`
+included. To keep a second Fleet's `runtime-mux` data apart, such as for a
+test, set `RUNTIME_MUX_DATA_DIR` on that manager instead
+([runtime-mux's workspaces](../runtime/README.md#runtime-muxs-workspaces)).
 
 ### Offline fake-runtime example
 
