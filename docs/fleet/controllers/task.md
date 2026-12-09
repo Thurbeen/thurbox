@@ -630,10 +630,9 @@ the agent's prompt hook reports it, not when the runtime typed it. When the
 controller plans the send it records the text's digest in
 `status.prompts` under the send key, in the same write as the intent. For
 a profile that names a paste tag, it also records the text's loose digest
-in `status.loosePrompts`. A report of either digest proves the send. A
-text that starts with the profile's `[payload] command_prefix` is a command:
-the controller records no digest for it, and its Known Delivered receipt is
-the delivery. Then:
+in `status.loosePrompts`. A report of either digest proves the send. For a
+command (see `[payload] command_prefix`) the controller records no digest,
+and its Known Delivered receipt is the delivery. Then:
 
 - A Known Delivered receipt waits for the hook: `Briefed=Unknown/AwaitingPrompt`
   for the brief; an entry stays first in line.
@@ -914,11 +913,14 @@ comment = "#"                  # what starts a comment line there
   typed. Claude Code's address is its messaging socket, which
   `fleet inbox-post` writes to; Codex's entry goes to `codex queue`.
 - `[payload] command_prefix` names the start of an agent command, such as
-  Claude Code's `/compact`. An entry that starts with it is always typed,
-  never posted to `[inbox]`. Claude Code runs no command that reaches its
-  messaging socket, and its built-in commands report no prompt
-  ([#2087](https://github.com/Thurbeen/thurbox/issues/2087)). So Fleet
-  waits for no prompt report of a command.
+  Claude Code's `/compact`. A command is the prefix, then a name that does
+  not hold the prefix, then the end of the text or whitespace. `/compact`
+  and `/review 12` are commands. `/tmp/x is full` is not.
+- A brief, an entry or a note that is a command is always typed, never
+  posted to `[inbox]`. Fleet does not wait for a prompt report of it.
+  Claude Code runs no command that reaches its messaging socket, and its
+  built-in commands report no prompt
+  ([#2087](https://github.com/Thurbeen/thurbox/issues/2087)).
 - An omitted `[payload]` list is the default one, shown above.
 - `[payload] paste` names the tag that the agent puts around a pasted
   text. `fleet signal` then also reports the text inside that wrapper. The

@@ -581,10 +581,12 @@ impl Profile {
     }
 
     pub fn is_command(&self, text: &str) -> bool {
-        self.payload
-            .command_prefix
-            .as_deref()
-            .is_some_and(|prefix| text.starts_with(prefix))
+        let Some(prefix) = self.payload.command_prefix.as_deref() else {
+            return false;
+        };
+        text.strip_prefix(prefix)
+            .and_then(|rest| rest.split(char::is_whitespace).next())
+            .is_some_and(|name| !name.is_empty() && !name.contains(prefix))
     }
 
     pub fn trust(&self) -> Trust {
@@ -878,6 +880,18 @@ pub fn codex_trust_dialog(output: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_command_is_the_prefix_and_a_name_and_a_path_is_a_message() {
+        let claude = Profiles::bundled().get("claude");
+        for command in ["/compact", "/review 12", "/clear\n"] {
+            assert!(claude.is_command(command), "{command:?}");
+        }
+        for message in ["/tmp/x is full", "/ compact", "/", "please /compact", ""] {
+            assert!(!claude.is_command(message), "{message:?}");
+        }
+        assert!(!Profiles::bundled().get("codex").is_command("/compact"));
+    }
 
     #[test]
     fn claude_composer_is_its_placeholder_between_rules_with_the_cursor_after_its_prompt() {

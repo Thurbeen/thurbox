@@ -394,7 +394,6 @@ mod tests {
     fn a_wrapped_paste_is_also_reported_as_the_text_inside_it() {
         let fields = Payload {
             paste: Some("pasted_content".into()),
-            command_prefix: None,
             ..Payload::default()
         };
         let brief = "Find it.\n\nFix it.";
@@ -421,7 +420,6 @@ mod tests {
     fn a_tag_inside_the_paste_is_part_of_the_text() {
         let fields = Payload {
             paste: Some("pasted_content".into()),
-            command_prefix: None,
             ..Payload::default()
         };
         let brief = "Why does <pasted_content id=\"x\">a</pasted_content id=\"x\"> break?";
@@ -436,7 +434,6 @@ mod tests {
     fn a_brief_split_around_a_paste_is_reported_loosely() {
         let fields = Payload {
             paste: Some("pasted_content".into()),
-            command_prefix: None,
             ..Payload::default()
         };
         let brief = "Steps:\n- **A lookup in production**\n- **A fix**";
@@ -480,7 +477,6 @@ mod tests {
     fn a_prompt_with_no_wrapper_is_not_reported_loosely() {
         let fields = Payload {
             paste: Some("pasted_content".into()),
-            command_prefix: None,
             ..Payload::default()
         };
         let typed = json!({"prompt": "first\nline", "session_id": "abc"});
