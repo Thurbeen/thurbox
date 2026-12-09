@@ -398,9 +398,10 @@ mods published before the topic existed on the page.
   (`npm run build:website:offline`) builds from the snapshot without network
   calls; `npm run lint:website` builds this way.
 - `npm run check:mods:links` checks the overlay's URLs and runs a live discovery.
-- `npm run check:mods:media` fetches every preview on the built `_site/mods.html`
-  and fails on one that is not an image, and on an official mod with no preview.
-  CI runs it on the snapshot build, so a stale snapshot fails it.
+- `npm run check:mods:media` fetches the preview of every official mod on the
+  built `_site/mods.html`, and fails on a missing preview or one that is not an
+  image. CI runs it on the snapshot build, so a stale snapshot fails it.
+  Community previews are left out, so a community release cannot fail CI.
 - `npm run test:mods` tests discovery, the fallback and the page against a
   mocked GitHub API.
 

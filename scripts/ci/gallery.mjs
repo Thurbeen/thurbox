@@ -168,7 +168,11 @@ export function defineCatalog({
     const alt = nonEmptyString(listing.media_alt) ?? defaultMediaAlt(repository);
     if ((await raw(request, `${base}/${DEFAULT_MEDIA_PATH}`, 'HEAD')) !== null)
       return { url: `${base}/${DEFAULT_MEDIA_PATH}`, alt };
-    const release = await api(request, token, `/repos/${repository.full_name}/releases/latest`);
+    const release = await api(
+      request,
+      token,
+      `/repos/${repository.full_name}/releases/latest`,
+    ).catch(() => null);
     const asset = release?.assets?.find((a) => a.name === RELEASE_MEDIA_ASSET);
     return asset ? { url: asset.browser_download_url, alt } : null;
   }
