@@ -259,8 +259,15 @@ re-running the installer (`docs/thurbox/config.md`, auto-update).
   (`<prefix>` is `INSTALL_DIR`'s parent), points `current` at it and the
   release it replaces at `previous` and `install-dir` at `INSTALL_DIR`, and
   links each program in `INSTALL_DIR` to `current/bin/`: the layout the updater writes (`docs/thurbox/config.md`,
-  "Releases"). A fleet-only install keeps the programs of the release it
-  replaces that it does not ship.
+  "Releases"). A full install empties the release's `bin/` first and copies
+  nothing from the release it replaces, so a rollback holds only the older
+  release's programs: no Fleet in a 2.x release, no `runtime-herdr` in a 3.x
+  release from before it shipped. A fleet-only install adds to `bin/` and
+  copies `thurbox` and `thurbox-cli` from the release it replaces. An
+  `INSTALL_DIR` link to `current/bin/<program>` that the new release lacks is
+  removed. When the new release has no `fleet` and the replaced one has, the
+  installer warns with `<replaced release>/bin/fleet service uninstall`: the
+  service unit runs `current/bin/fleet`, which the rollback removed.
 - Non-interactive (safe pipe-to-shell), cleanup via `trap`
 - Tested by `scripts/install.bats` (bats-core, ~40 tests, a fake release
   installed end to end among them; CI `install-script` job)

@@ -165,6 +165,7 @@ do_install() {
   mkdir -p "$dir"
   home="$(cd "$dir/.." && pwd)/lib/thurbox" rel="releases/${v#v}"
   old="$(readlink "$home/current" 2>/dev/null || true)"
+  [ -n "$FLEET_ONLY" ] || rm -rf "${home:?}/$rel/bin"
   mkdir -p "$home/$rel/bin"
   if [ -n "$FLEET_ONLY" ]; then
     members="$(tar -tzf "$tarball" | grep -Fx "$(printf '%s\n' $BINARIES)" || true)"
@@ -173,11 +174,18 @@ do_install() {
   else
     tar -xzf "$tarball" -C "$home/$rel/bin"
   fi
-  [ -z "$old" ] || [ "$old" = "$rel" ] || { cp -pn "$home/$old/bin/"* "$home/$rel/bin/" 2>/dev/null || true; ln -sfn "$old" "$home/previous"; }
+  if [ -n "$old" ] && [ "$old" != "$rel" ]; then
+    if [ -n "$FLEET_ONLY" ]; then
+      for bin in thurbox thurbox-cli; do cp -pn "$home/$old/bin/$bin" "$home/$rel/bin/" 2>/dev/null || true; done
+    fi
+    ln -sfn "$old" "$home/previous"
+    [ -f "$home/$rel/bin/fleet" ] || [ ! -f "$home/$old/bin/fleet" ] || OLD_FLEET="$home/$old/bin/fleet"
+  fi
   ln -sfn "$rel" "$home/current"
   ln -sfn "$(cd "$dir" && pwd)" "$home/install-dir"
   for bin in $BINARIES; do
-    if [ -f "$home/$rel/bin/$bin" ]; then chmod +x "$home/$rel/bin/$bin"; ln -sfn "$home/current/bin/$bin" "$dir/$bin"; fi
+    if [ -f "$home/$rel/bin/$bin" ]; then chmod +x "$home/$rel/bin/$bin"; ln -sfn "$home/current/bin/$bin" "$dir/$bin"
+    elif [ "$(readlink "$dir/$bin" 2>/dev/null)" = "$home/current/bin/$bin" ]; then rm -f "$dir/$bin"; fi
   done
 }
 
@@ -218,6 +226,7 @@ show_success() {
     [ -n "${FLEET_SERVICE:-}" ] || step "• Set up Fleet:      ${C_CYAN}fleet init${C_RESET}"
   else
     warn "This release has no Fleet. thurbox v3 needs a 3.x release: VERSION=v3.x.y"
+    [ -z "${OLD_FLEET:-}" ] || warn "If the Fleet it replaced runs a user service, remove it: ${C_BOLD}\"$OLD_FLEET\" service uninstall${C_RESET}"
   fi
   step "• Check the setup:   ${C_CYAN}thurbox-cli doctor${C_RESET}"
   step "• Launch the TUI:    ${C_CYAN}thurbox${C_RESET}"
