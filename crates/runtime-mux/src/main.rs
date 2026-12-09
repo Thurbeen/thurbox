@@ -455,11 +455,12 @@ fn private_dir() -> (std::io::Result<std::path::PathBuf>, String) {
 
 #[cfg(test)]
 mod tests {
-    use super::{lock_at, server_dir};
+    use super::server_dir;
 
     #[cfg(unix)]
     #[test]
     fn a_waiter_on_a_removed_key_lock_takes_the_file_now_at_its_path() {
+        use super::lock_at;
         use std::os::unix::fs::MetadataExt;
         let dir = tempfile::tempdir().expect("dir");
         let path = dir.path().join("runtime-mux-s.key-k.lock");
