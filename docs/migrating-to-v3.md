@@ -177,9 +177,17 @@ object through `fleet apply` on the Fleet that thurbox uses:
   ([step 8](#8-set-up-remote-places), [Agents](thurbox/agents.md)).
   A 2.x agent's `setup` has no harness profile key: run it in a wrapper
   script. The report names each other key that it did not carry over.
+- An agent with `extends` gets the profile of its resolved entry, as 2.x
+  resolved it: it takes each field of its base, a field of its own replaces
+  the base's, its `vars` add to the base's, and its `append_args` come after
+  the resolved `args`. Its `vars` fill the `{name}` placeholders of its
+  command, arguments and environment. Its base gets the upgrades 2.x gave
+  it: `--add-dir` for `claude`, and `resume {id}` for an old seeded `codex`.
 
 A second run imports nothing twice: each object carries the 2.x session's or
-automation's id as a label. Without `sqlite3`, it says so and does the rest.
+automation's id as a label. The report lists a session whose Task already
+exists as already imported, whatever its agent. Without `sqlite3`, it says
+so and does the rest.
 Until a run imports each session and automation that it can import, thurbox
 names `thurbox-cli migrate` at startup.
 

@@ -261,6 +261,34 @@ impl V2 {
             .then(|| serde_json::from_slice(&out.stdout).expect("fleet JSON"))
     }
 
+    fn sql(&self, statements: &str) {
+        let ok = Command::new(self.bin.join("sqlite3"))
+            .arg(self.path("data/thurbox.db"))
+            .arg(statements)
+            .status()
+            .expect("sqlite3");
+        assert!(ok.success(), "{statements}");
+    }
+
+    fn apply(&self, manifest: &Value) {
+        let mut apply = Command::new(&self.fleet)
+            .args(["apply", "-f", "-"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .expect("fleet apply");
+        {
+            use std::io::Write;
+            apply
+                .stdin
+                .take()
+                .unwrap()
+                .write_all(manifest.to_string().as_bytes())
+                .expect("manifest");
+        }
+        assert!(apply.wait().expect("fleet apply").success());
+    }
+
     fn files(&self) -> BTreeMap<PathBuf, Vec<u8>> {
         let mut out = BTreeMap::new();
         for dir in ["config", "data"] {
@@ -419,7 +447,9 @@ fn a_second_run_imports_nothing_again() {
     v2.migrate(&[]).ok();
     let files = v2.files();
     let run = v2.migrate(&[]);
-    run.ok().has("Already imported");
+    run.ok()
+        .has("Already imported")
+        .has("cd /src/app-wt && claude --resume abc-123");
     assert_eq!(files, v2.files());
     let tasks = v2.fleet_json(&["list", "task", "--json"]).expect("tasks");
     assert_eq!(tasks.as_array().map(Vec::len), Some(5), "{tasks:#}");
@@ -458,22 +488,7 @@ fn a_name_fleet_already_holds_gets_the_2x_id() {
         "metadata": {"name": "notes"},
         "spec": {"harness": "codex", "brief": "", "workspace": ["file:///elsewhere"], "dispatch": false},
     });
-    let mut apply = Command::new(&v2.fleet)
-        .args(["apply", "-f", "-"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .spawn()
-        .expect("fleet apply");
-    {
-        use std::io::Write;
-        apply
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(taken.to_string().as_bytes())
-            .expect("manifest");
-    }
-    assert!(apply.wait().expect("fleet apply").success());
+    v2.apply(&taken);
     v2.migrate(&[])
         .ok()
         .has("Task/notes-s2")
@@ -545,4 +560,92 @@ fn without_sqlite3_the_rest_is_migrated_and_the_database_named() {
         .has("harnesses/aider-x.toml");
     assert!(v2.fleet_json(&["get", "task", "fix-login"]).is_none());
     assert!(!v2.path("data/thurbox.db.migrated").exists());
+}
+
+#[test]
+fn an_agent_that_extends_another_gets_the_resolved_profile_and_its_sessions() {
+    let Some(v2) = setup() else { return };
+    let agents = v2.path("config/agents.toml");
+    let mut text = std::fs::read_to_string(&agents).expect("agents");
+    text.push_str(
+        "\n[[agents]]\nname = \"claude-strict\"\nextends = \"claude\"\nappend_args = [\"--permission-mode\", \"plan\"]\n",
+    );
+    std::fs::write(&agents, text).expect("agents");
+    v2.sql("INSERT INTO sessions VALUES ('s8', 'demo', 'claude-strict', 'tmux', 'conv-8', '/src/demo', 8, NULL);");
+
+    let report = v2.migrate_json();
+    let harnesses = report["harnesses"].as_array().expect("harnesses");
+    let strict = harnesses
+        .iter()
+        .find(|h| h["file"] == "harnesses/claude-strict.toml")
+        .unwrap_or_else(|| panic!("no claude-strict profile: {report:#}"));
+    let profile: toml::Table = strict["toml"]
+        .as_str()
+        .expect("profile")
+        .parse()
+        .expect("profile TOML");
+    assert_eq!(profile["program"].as_str(), Some("claude"), "{profile:#?}");
+    assert_eq!(
+        profile["launch"]["add_dir"].as_str(),
+        Some("--add-dir"),
+        "{profile:#?}"
+    );
+    assert_eq!(
+        profile["launch"]["args"],
+        toml::Value::from(vec!["--permission-mode", "plan"]),
+        "{profile:#?}"
+    );
+    assert_eq!(
+        profile["resume"]["args"],
+        toml::Value::from(vec![
+            "{program}",
+            "{launch_args}",
+            "--resume",
+            "{conversation}"
+        ]),
+        "{profile:#?}"
+    );
+    let demo = v2
+        .fleet_json(&["get", "task", "demo"])
+        .unwrap_or_else(|| panic!("no Task demo: {report:#}"));
+    assert_eq!(demo["spec"]["harness"], "claude-strict");
+    assert!(
+        report["to_do"].to_string().contains("claude-strict.toml"),
+        "{report:#}"
+    );
+}
+
+#[test]
+fn a_session_whose_task_exists_is_already_imported_whatever_its_agent() {
+    let Some(v2) = setup() else { return };
+    v2.apply(&serde_json::json!({
+        "apiVersion": "fleet/v1alpha1",
+        "kind": "Task",
+        "metadata": {"name": "my-term", "labels": {"thurbox.dev/v2-session": "s7"}},
+        "spec": {"harness": "codex", "brief": "", "workspace": ["file:///home/me"], "dispatch": false},
+    }));
+    v2.migrate(&[])
+        .ok()
+        .has("Already imported")
+        .has("Task/my-term")
+        .lacks("session \"term\"");
+}
+
+#[test]
+fn a_session_with_no_directory_whose_task_exists_is_already_imported() {
+    let Some(v2) = setup() else { return };
+    v2.sql(
+        "INSERT INTO sessions VALUES ('s9', 'loose', 'claude', 'tmux', 'conv-9', NULL, 9, NULL);",
+    );
+    v2.apply(&serde_json::json!({
+        "apiVersion": "fleet/v1alpha1",
+        "kind": "Task",
+        "metadata": {"name": "my-loose", "labels": {"thurbox.dev/v2-session": "s9"}},
+        "spec": {"harness": "claude", "brief": "", "workspace": ["file:///home/me"], "dispatch": false},
+    }));
+    v2.migrate(&[])
+        .ok()
+        .has("Already imported")
+        .has("Task/my-loose")
+        .lacks("session \"loose\"");
 }
