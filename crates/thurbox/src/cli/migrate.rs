@@ -590,7 +590,6 @@ fn interface(
     dry_run: bool,
     report: &mut Report,
 ) {
-    use crate::config::interface_state::{self, InterfaceState};
     use crate::session::settings::EditorMode;
     let metadata: BTreeMap<String, String> = query(db, METADATA_QUERY)
         .unwrap_or_default()
@@ -609,7 +608,7 @@ fn interface(
     if metadata.is_empty() && order.is_empty() {
         return;
     }
-    let fill = |state: &mut InterfaceState, report: &mut Report| {
+    let fill = |state: &mut crate::config::interface_state::InterfaceState, report: &mut Report| {
         if let Some(theme) = metadata.get("active_theme") {
             if state.theme.is_none() {
                 state.theme = Some(theme.clone());
@@ -641,11 +640,11 @@ fn interface(
         }
     };
     if dry_run {
-        fill(&mut interface_state::load(), report);
+        fill(&mut crate::config::interface_state::load(), report);
         return;
     }
     let mut filled = Report::default();
-    if let Err(why) = interface_state::update(|state| fill(state, &mut filled)) {
+    if let Err(why) = crate::config::interface_state::update(|state| fill(state, &mut filled)) {
         report.to_do.push(format!(
             "interface.json: {why}; nothing from 2.x was written to it, so run thurbox-cli \
              migrate again"
