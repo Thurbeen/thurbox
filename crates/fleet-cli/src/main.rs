@@ -2997,7 +2997,18 @@ fn cmd_migrate(path: &Path, dry_run: bool) -> Result<(), Failure> {
 fn ensure_boards(store: &dyn Store) -> Result<(), StoreError> {
     let shared = fleet_manager::verbs::ensure_board(store, fleet_api::board::SHARED);
     let fleet = fleet_manager::verbs::ensure_board(store, fleet_api::board::FLEET);
-    fleet.and(shared)
+    boards_outcome(fleet, shared)
+}
+
+fn boards_outcome(
+    fleet: Result<(), StoreError>,
+    shared: Result<(), StoreError>,
+) -> Result<(), StoreError> {
+    match (fleet, shared) {
+        (Err(e @ (StoreError::Full(_) | StoreError::Busy(_))), _)
+        | (_, Err(e @ (StoreError::Full(_) | StoreError::Busy(_)))) => Err(e),
+        (fleet, shared) => fleet.and(shared),
+    }
 }
 
 fn publish_of(
@@ -4699,6 +4710,29 @@ fn print_json(v: &Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_board_error_that_clears_wins_over_one_that_does_not() {
+        let torn = || Err(StoreError::Unknown("torn".into()));
+        let full = || Err(StoreError::Full("disk".into()));
+        assert!(matches!(
+            boards_outcome(torn(), full()),
+            Err(StoreError::Full(_))
+        ));
+        assert!(matches!(
+            boards_outcome(full(), torn()),
+            Err(StoreError::Full(_))
+        ));
+        assert!(matches!(
+            boards_outcome(Err(StoreError::Unknown("fleet".into())), Err(StoreError::Unknown("shared".into()))),
+            Err(StoreError::Unknown(why)) if why == "fleet"
+        ));
+        assert!(matches!(
+            boards_outcome(Ok(()), torn()),
+            Err(StoreError::Unknown(_))
+        ));
+        assert!(boards_outcome(Ok(()), Ok(())).is_ok());
+    }
 
     #[test]
     fn up_waits_through_a_full_store_and_serves_past_an_error_that_does_not_clear() {
