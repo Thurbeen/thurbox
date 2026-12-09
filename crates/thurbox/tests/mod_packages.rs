@@ -1873,6 +1873,42 @@ fn a_name_an_entry_shares_with_a_cloned_mods_declared_name_is_refused() {
     );
     assert!(ui.join("mods/50_quota.lua").is_file());
     assert!(ui.join("thurbox-quota-plus/mod.toml").is_file());
+
+    let removed = run(Action::Remove {
+        name: "mods/50_quota.lua".into(),
+    })
+    .expect("a file names one entry");
+    assert_eq!(removed.json["file"], "mods/50_quota.lua");
+    assert!(!ui.join("mods/50_quota.lua").exists());
+    assert!(ui.join("thurbox-quota-plus/mod.toml").is_file());
+}
+
+#[test]
+fn a_file_names_its_entry_even_when_a_manifest_declares_that_name() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = interface(home.path());
+    install_reporting(
+        ledger_named(home.path(), "plain", "quota", "mods/50_quota.lua", "")
+            .display()
+            .to_string(),
+    );
+    install_reporting(format!(
+        "git+{}",
+        cloned_mod(
+            home.path(),
+            "thurbox-odd",
+            "mods/50_quota.lua",
+            "mods/56_odd.lua"
+        )
+        .display()
+    ));
+
+    let removed = run(Action::Remove {
+        name: "mods/50_quota.lua".into(),
+    })
+    .expect("remove runs");
+    assert_eq!(removed.json["file"], "mods/50_quota.lua");
+    assert!(ui.join("thurbox-odd/mod.toml").is_file());
 }
 
 #[test]

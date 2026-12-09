@@ -2286,7 +2286,7 @@ its entry name: its pane file's stem without the order prefix.
 `update`, `remove` and `guide` find an entry by its declared name, its entry
 name, its pane file's stem, its file or its `src`. A key that matches more
 than one entry is refused, and the error lists their files. Name one of them
-by its file.
+by its file: an entry's file always names that entry.
 
 A cloned mod's recipe stays in its working copy, at `<name>/RECIPE.md`. A
 package fetched file by file keeps a copy in the interface directory's

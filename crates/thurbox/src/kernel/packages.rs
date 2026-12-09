@@ -426,6 +426,9 @@ pub fn mod_name(dir: &Path, entry: &ModEntry) -> String {
 
 pub fn entry_key(dir: &Path, key: &str) -> Result<String, String> {
     let spec = read_spec(dir)?;
+    if spec.manages(key) {
+        return Ok(key.to_string());
+    }
     let matching: Vec<&str> = spec
         .mods
         .iter()
