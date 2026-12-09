@@ -287,6 +287,15 @@ impl FileStore {
         FileStore::peek_lease(&self.root)
     }
 
+    pub fn holds_store(root: &Path) -> bool {
+        root.join("store.json").exists()
+    }
+
+    pub fn peek_object(root: &Path, kind: &str, name: &str) -> Result<bool, StoreError> {
+        let path = root.join("objects").join(kind).join(format!("{name}.json"));
+        path.try_exists().map_err(|e| io_failure(&path, e))
+    }
+
     pub fn peek_lease(root: &Path) -> Result<Option<LeaseToken>, StoreError> {
         let path = root.join("lease.json");
         match fs::read(&path) {

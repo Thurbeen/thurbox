@@ -1111,8 +1111,7 @@ fn run(cli: Cli) -> Result<(), Failure> {
             .ok_or_else(|| fail("no data directory: set data.dir in the config file"))?;
         let store = FileStore::open(&data_dir)?;
         default_task_config(&store)?;
-        ensure_board(&store, fleet_api::board::SHARED)?;
-        ensure_board(&store, fleet_api::board::FLEET)?;
+        ensure_boards(&store)?;
         let harnesses = harness_dir(Some(&path));
         let user = user_profiles(harnesses.as_deref(), true).map_err(fail)?;
         let profiles = fleet_api::harness::Profiles::bundled().with(user);
@@ -2060,6 +2059,9 @@ fn cmd_up(
         Err(e @ StoreError::Full(_)) => eprintln!("could not record the manager's state: {e}"),
         recorded => recorded?,
     }
+    if let Err(e) = ensure_boards(file_store) {
+        eprintln!("could not ensure Boards shared and fleet: {}", e.message);
+    }
     let outcome = serve_up(
         file_store,
         (config, data_dir),
@@ -2956,8 +2958,7 @@ fn cmd_migrate(path: &Path, dry_run: bool) -> Result<(), Failure> {
     if !dry_run {
         let seed = |store: &dyn Store| {
             default_task_config(store)
-                .and_then(|()| ensure_board(store, fleet_api::board::SHARED))
-                .and_then(|()| ensure_board(store, fleet_api::board::FLEET))
+                .and_then(|()| ensure_boards(store))
                 .map_err(|f| f.message)
         };
         migration.run(&seed).map_err(fail)?;
@@ -2966,17 +2967,35 @@ fn cmd_migrate(path: &Path, dry_run: bool) -> Result<(), Failure> {
     Ok(())
 }
 
+fn ensure_boards(store: &dyn Store) -> Result<(), Failure> {
+    ensure_board(store, fleet_api::board::SHARED)?;
+    ensure_board(store, fleet_api::board::FLEET)
+}
+
 fn ensure_board(store: &dyn Store, name: &str) -> Result<(), Failure> {
-    use fleet_api::board::{BoardSpec, KIND};
-    let obj: Object = serde_json::from_value(json!({
-        "apiVersion": fleet_api::API_VERSION,
-        "kind": KIND,
-        "metadata": {"name": name},
-        "spec": BoardSpec::default(),
-    }))
-    .map_err(|e| fail(e.to_string()))?;
-    match fleet_manager::verbs::apply(store, obj, &BTreeSet::new(), true) {
-        Ok(_) | Err(StoreError::AlreadyExists(_)) => Ok(()),
+    use fleet_api::board::{BoardSpec, KIND, bundled_spec, healed_spec};
+    let obj = match store.get(KIND, name) {
+        Observation::Unknown { why } => return Err(fail(why)),
+        Observation::Known(None) => serde_json::from_value(json!({
+            "apiVersion": fleet_api::API_VERSION,
+            "kind": KIND,
+            "metadata": {"name": name},
+            "spec": bundled_spec(name),
+        }))
+        .map_err(|e| fail(e.to_string()))?,
+        Observation::Known(Some(mut current)) => {
+            let spec: BoardSpec =
+                serde_json::from_value(current.spec.clone()).map_err(|e| fail(e.to_string()))?;
+            let Some(healed) = healed_spec(name, &spec) else {
+                return Ok(());
+            };
+            current.spec = serde_json::to_value(healed).map_err(|e| fail(e.to_string()))?;
+            current.status = Value::Null;
+            current
+        }
+    };
+    match fleet_manager::verbs::apply(store, obj, &BTreeSet::new(), false) {
+        Ok(_) => Ok(()),
         Err(e) => Err(e.into()),
     }
 }
@@ -3498,6 +3517,13 @@ fn cmd_doctor(
             &data_dir.display().to_string(),
             Err(e.to_string()),
         )),
+    }
+    if FileStore::holds_store(data_dir) {
+        for name in [fleet_api::board::SHARED, fleet_api::board::FLEET] {
+            let found = FileStore::peek_object(data_dir, fleet_api::board::KIND, name)
+                .map_err(|e| e.to_string());
+            checks.push(doctor::board(name, found));
+        }
     }
     let manager = manager_lease(None, false, Some(data_dir.to_path_buf()));
     checks.push(doctor::versions(

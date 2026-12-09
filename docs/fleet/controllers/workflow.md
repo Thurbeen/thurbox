@@ -182,7 +182,7 @@ writes. The controller answers it from the Task listing:
   not keep a second copy of an event that the manager appended twice.
 - When the Board refuses an event, such as when the Board `fleet` does not
   exist, the manager drops that event. It is not published again. Run
-  `fleet init` to make a missing Board `fleet`.
+  `fleet init`, or start `fleet up` again, to make a missing Board `fleet`.
 
 ### Store port and write ownership
 

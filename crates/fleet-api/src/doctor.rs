@@ -99,6 +99,25 @@ pub fn integration_unknown(agent: &str, why: &str) -> Check {
     }
 }
 
+pub fn board(name: &str, found: Result<bool, String>) -> Check {
+    let check = |level, detail: String, hint: Option<&str>| Check {
+        area: "store",
+        name: format!("board {name}"),
+        level,
+        detail,
+        hint: hint.map(str::to_string),
+    };
+    match found {
+        Ok(true) => check(Level::Ok, "present".into(), None),
+        Ok(false) => check(
+            Level::Fail,
+            "missing: every event for it is refused".into(),
+            Some("fleet init, or restart fleet up"),
+        ),
+        Err(why) => check(Level::Warn, format!("unknown: {why}"), None),
+    }
+}
+
 pub const FREE_SPACE_FLOOR: u64 = 256 * 1024 * 1024;
 
 pub fn free_space(dir: &str, free: Result<u64, String>) -> Check {
