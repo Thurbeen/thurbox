@@ -291,9 +291,14 @@ impl FileStore {
         root.join("store.json").exists()
     }
 
-    pub fn peek_object(root: &Path, kind: &str, name: &str) -> Result<bool, StoreError> {
-        let path = object_path_in(root, kind, name);
-        path.try_exists().map_err(|e| io_failure(&path, e))
+    pub fn peek_object(root: &Path, kind: &str, name: &str) -> Observation<Option<Object>> {
+        let reader = FileStore {
+            root: root.to_path_buf(),
+            clock: Arc::new(SystemClock),
+            plugins: BTreeMap::new(),
+            plugin_rights: BTreeMap::new(),
+        };
+        read_object(&reader, &object_path_in(root, kind, name), kind, name)
     }
 
     pub fn peek_lease(root: &Path) -> Result<Option<LeaseToken>, StoreError> {

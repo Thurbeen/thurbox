@@ -17,8 +17,10 @@ and only the store's typed append writes the log.
 give no `--board`. `fleet init` also makes the Board `fleet`, where
 TaskController and WorkflowController publish Fleet's own events. `fleet up`
 makes each of the two Boards again when it is missing, so a store from an
-older release gets them at the next start. Until it can make them, such as
-on a full disk, `fleet up` waits and reconciles nothing. See
+older release gets them at the next start. While the store is full or busy,
+`fleet up` waits and reconciles nothing. Any other error, such as a Board
+record that cannot be read, does not stop it: `fleet up` prints why and goes
+on, and `fleet doctor` warns about that Board. See
 [Board `fleet`](#board-fleet). Write a Board of your own when a group of events needs
 other limits, or when its readers must not see other events.
 
