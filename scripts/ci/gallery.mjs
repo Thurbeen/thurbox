@@ -12,6 +12,7 @@ const SEARCH_RESULT_CAP = 1000;
 const REQUEST_TIMEOUT_MS = 15000;
 export const OFFICIAL_OWNER = 'Thurbeen';
 const DEFAULT_MEDIA_PATH = 'media/demo.gif';
+const RELEASE_MEDIA_ASSET = 'demo.gif';
 const CONCURRENT_REPOSITORIES = 8;
 
 class FetchError extends Error {}
@@ -159,21 +160,31 @@ export function defineCatalog({
 }) {
   const searchQuery = `topic:${topic} is:public fork:false archived:false`;
 
-  async function describe(request, repository, curatedEntry, tagged) {
+  async function previewOf(request, token, repository, listing) {
+    const base = `${RAW}/${repository.full_name}/${repository.default_branch}`;
+    const listed = mediaUrl(listing.media, base);
+    if (listed)
+      return { url: listed, alt: nonEmptyString(listing.media_alt) ?? `${repository.name} preview` };
+    const alt = nonEmptyString(listing.media_alt) ?? defaultMediaAlt(repository);
+    if ((await raw(request, `${base}/${DEFAULT_MEDIA_PATH}`, 'HEAD')) !== null)
+      return { url: `${base}/${DEFAULT_MEDIA_PATH}`, alt };
+    const release = await api(
+      request,
+      token,
+      `/repos/${repository.full_name}/releases/latest`,
+    ).catch(() => null);
+    const asset = release?.assets?.find((a) => a.name === RELEASE_MEDIA_ASSET);
+    return asset ? { url: asset.browser_download_url, alt } : null;
+  }
+
+  async function describe(request, token, repository, curatedEntry, tagged) {
     const fullName = repository.full_name;
     const base = `${RAW}/${fullName}/${repository.default_branch}`;
     const manifest = readManifest(await raw(request, `${base}/${manifestFile}`));
     const listing =
       manifest.gallery && typeof manifest.gallery === 'object' ? manifest.gallery : {};
     const official = repository.owner.login === OFFICIAL_OWNER;
-    let media = curatedEntry.media ?? null;
-    if (!media) {
-      const url = mediaUrl(listing.media, base);
-      if (url)
-        media = { url, alt: nonEmptyString(listing.media_alt) ?? `${repository.name} preview` };
-    }
-    if (!media && (await raw(request, `${base}/${DEFAULT_MEDIA_PATH}`, 'HEAD')) !== null)
-      media = { url: `${base}/${DEFAULT_MEDIA_PATH}`, alt: defaultMediaAlt(repository) };
+    const media = curatedEntry.media ?? (await previewOf(request, token, repository, listing));
     return {
       repo: repository.html_url,
       fullName,
@@ -223,7 +234,7 @@ export function defineCatalog({
       [...repositories.entries()],
       CONCURRENT_REPOSITORIES,
       ([key, { repository, tagged }]) =>
-        describe(request, repository, overlay.get(key) ?? {}, tagged),
+        describe(request, token, repository, overlay.get(key) ?? {}, tagged),
     );
     return gallery.sort(byPopularity);
   }
