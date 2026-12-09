@@ -292,7 +292,7 @@ impl FileStore {
     }
 
     pub fn peek_object(root: &Path, kind: &str, name: &str) -> Result<bool, StoreError> {
-        let path = root.join("objects").join(kind).join(format!("{name}.json"));
+        let path = object_path_in(root, kind, name);
         path.try_exists().map_err(|e| io_failure(&path, e))
     }
 

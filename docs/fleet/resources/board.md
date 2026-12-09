@@ -70,6 +70,12 @@ minute makes 1440 Tasks a day, so about 8640 events a day. The 200000
 events of the Board `fleet` keep 7 days of about 3 such CronTasks. Apply a
 larger `maxCount` for more, up to 1000000.
 
+A larger `maxCount` makes each keyed publish slower. To find a key that
+the Board already holds, the store reads the keys of every segment of the
+Board, and it holds the store's lock while it reads. Each Task publishes
+its events to the Board `fleet` with keys. On a full Board, one keyed
+publish took about 5 ms at 10000 events and about 94 ms at 200000.
+
 `fleet init` and `fleet up` change the Board `fleet` to 200000 only when its
 spec has all the default values, as `fleet init` made it before. They do not
 change a spec that you applied.
