@@ -180,11 +180,13 @@ object through `fleet apply` on the Fleet that thurbox uses:
 - An agent with `extends` gets the profile of its resolved entry, as 2.x
   resolved it: it takes each field of its base, a field of its own replaces
   the base's, its `vars` add to the base's, and its `append_args` come after
-  the resolved `args`.
+  the resolved `args`. Its `vars` fill the `{name}` placeholders of its
+  command, arguments and environment.
 
 A second run imports nothing twice: each object carries the 2.x session's or
 automation's id as a label. The report lists a session whose Task already
-exists as already imported, whatever its agent. Without `sqlite3`, it says so and does the rest.
+exists as already imported, whatever its agent. Without `sqlite3`, it says
+so and does the rest.
 Until a run imports each session and automation that it can import, thurbox
 names `thurbox-cli migrate` at startup.
 

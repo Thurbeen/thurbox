@@ -447,7 +447,9 @@ fn a_second_run_imports_nothing_again() {
     v2.migrate(&[]).ok();
     let files = v2.files();
     let run = v2.migrate(&[]);
-    run.ok().has("Already imported");
+    run.ok()
+        .has("Already imported")
+        .has("cd /src/app-wt && claude --resume abc-123");
     assert_eq!(files, v2.files());
     let tasks = v2.fleet_json(&["list", "task", "--json"]).expect("tasks");
     assert_eq!(tasks.as_array().map(Vec::len), Some(5), "{tasks:#}");

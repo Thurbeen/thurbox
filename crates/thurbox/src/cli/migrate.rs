@@ -248,16 +248,13 @@ fn tasks(
     }
     let mut out = Vec::new();
     for (id, mut group) in sessions {
-        if let Some(existing) = imported.get(&(SESSION_LABEL.to_string(), id.to_string())) {
-            report.already.push(existing.clone());
-            continue;
-        }
         let first = group[0];
         let name = text(first, "name").unwrap_or(id);
         let cwd = text(first, "cwd");
         group.sort_by_key(|row| text(row, "worktree_path") != cwd);
         let agent = text(first, "agent");
-        if let (Some(agent), Some(shipped)) = (agent, shipped) {
+        let already = imported.contains_key(&(SESSION_LABEL.to_string(), id.to_string()));
+        if let (Some(agent), Some(shipped), false) = (agent, shipped, already) {
             if !shipped.contains(agent) && !printed.contains(agent) {
                 report.not_imported.push(format!(
                     "session {name:?}: its agent {agent} has no Fleet harness profile"
@@ -728,7 +725,11 @@ fn resolve_extends(entries: &[&toml::Table], index: usize) -> Result<toml::Table
     for member in chain.into_iter().rev() {
         let mut own = entries[member].clone();
         own.remove("extends");
-        let append = own.remove("append_args");
+        let append = match own.remove("append_args") {
+            None => Vec::new(),
+            Some(toml::Value::Array(append)) => append,
+            Some(_) => return Err("its append_args is not a list".into()),
+        };
         if let (Some(toml::Value::Table(base)), Some(toml::Value::Table(vars))) =
             (merged.get("vars"), own.get("vars"))
         {
@@ -737,16 +738,39 @@ fn resolve_extends(entries: &[&toml::Table], index: usize) -> Result<toml::Table
             own.insert("vars".into(), toml::Value::Table(all));
         }
         merged.extend(own);
-        if let Some(toml::Value::Array(append)) = append {
-            if let toml::Value::Array(args) = merged
-                .entry("args")
-                .or_insert_with(|| toml::Value::Array(Vec::new()))
-            {
-                args.extend(append);
-            }
+        if let toml::Value::Array(args) = merged
+            .entry("args")
+            .or_insert_with(|| toml::Value::Array(Vec::new()))
+        {
+            args.extend(append);
         }
     }
+    if let Some(toml::Value::Table(vars)) = merged.remove("vars") {
+        fill_vars(&mut merged, &vars);
+    }
     Ok(merged)
+}
+
+fn fill_vars(entry: &mut toml::Table, vars: &toml::Table) {
+    let fill = |value: &mut toml::Value| {
+        if let toml::Value::String(text) = value {
+            for (name, var) in vars {
+                if let Some(var) = var.as_str() {
+                    *text = text.replace(&format!("{{{name}}}"), var);
+                }
+            }
+        }
+    };
+    for (key, value) in entry.iter_mut() {
+        match (key.as_str(), value) {
+            ("command", value) => fill(value),
+            ("args" | "resume_args" | "additional_dir_args", toml::Value::Array(list)) => {
+                list.iter_mut().for_each(fill)
+            }
+            ("env", toml::Value::Table(env)) => env.iter_mut().for_each(|(_, v)| fill(v)),
+            _ => {}
+        }
+    }
 }
 
 fn places(doc: &toml::Table, report: &mut Report) {
@@ -904,4 +928,92 @@ fn output(report: &Report, dry_run: bool) -> CommandOutput {
             .collect::<Vec<_>>(),
     });
     CommandOutput::new(json, human)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_extends;
+
+    fn resolve(doc: &str, name: &str) -> Result<toml::Table, String> {
+        let doc: toml::Table = doc.parse().expect("agents.toml");
+        let entries: Vec<&toml::Table> = doc["agents"]
+            .as_array()
+            .expect("agents")
+            .iter()
+            .filter_map(toml::Value::as_table)
+            .collect();
+        let index = entries
+            .iter()
+            .position(|e| e["name"].as_str() == Some(name))
+            .expect("entry");
+        resolve_extends(&entries, index)
+    }
+
+    fn strings(entry: &toml::Table, key: &str) -> Vec<String> {
+        entry[key]
+            .as_array()
+            .expect(key)
+            .iter()
+            .map(|v| v.as_str().expect("string").to_string())
+            .collect()
+    }
+
+    #[test]
+    fn a_base_defined_later_is_merged_first_with_each_level_appending() {
+        let entry = resolve(
+            r#"
+[[agents]]
+name = "strict"
+extends = "base"
+append_args = ["--strict"]
+
+[[agents]]
+name = "base"
+command = "agent"
+args = ["--a"]
+append_args = ["--b"]
+"#,
+            "strict",
+        )
+        .expect("resolved");
+        assert_eq!(entry["name"].as_str(), Some("strict"));
+        assert_eq!(entry["command"].as_str(), Some("agent"));
+        assert_eq!(strings(&entry, "args"), ["--a", "--b", "--strict"]);
+        assert!(!entry.contains_key("extends"));
+    }
+
+    #[test]
+    fn a_variant_fills_its_base_template_with_the_merged_vars() {
+        let entry = resolve(
+            r#"
+[[agents]]
+name = "template"
+command = "agent"
+args = ["--role", "{role}", "--model", "{model}"]
+vars = { role = "writer", model = "big" }
+
+[[agents]]
+name = "reviewer"
+extends = "template"
+vars = { role = "reviewer" }
+"#,
+            "reviewer",
+        )
+        .expect("resolved");
+        assert_eq!(
+            strings(&entry, "args"),
+            ["--role", "reviewer", "--model", "big"]
+        );
+        assert!(!entry.contains_key("vars"));
+    }
+
+    #[test]
+    fn a_cycle_an_unknown_base_and_a_bad_append_args_are_refused() {
+        let cycle = "[[agents]]\nname = \"a\"\nextends = \"b\"\n\n[[agents]]\nname = \"b\"\nextends = \"a\"\n";
+        assert!(resolve(cycle, "a").unwrap_err().contains("cycle"));
+        let unknown = "[[agents]]\nname = \"a\"\nextends = \"nope\"\n";
+        assert!(resolve(unknown, "a").unwrap_err().contains("\"nope\""));
+        let bad = "[[agents]]\nname = \"a\"\ncommand = \"x\"\nappend_args = \"--y\"\n";
+        assert!(resolve(bad, "a").unwrap_err().contains("append_args"));
+    }
 }
