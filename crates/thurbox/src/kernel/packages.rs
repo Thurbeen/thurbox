@@ -425,20 +425,21 @@ pub fn mod_name(dir: &Path, entry: &ModEntry) -> String {
 }
 
 pub fn entry_key(dir: &Path, key: &str) -> Result<String, String> {
-    if read_spec(dir)?.find(key).is_some() {
-        return Ok(key.to_string());
-    }
-    let declaring: Vec<String> = read_lock(dir)?
+    let spec = read_spec(dir)?;
+    let matching: Vec<&str> = spec
         .mods
-        .into_iter()
-        .filter(|entry| declared_name(dir, &entry.src, &entry.file).as_deref() == Some(key))
-        .map(|entry| entry.file)
+        .iter()
+        .filter(|entry| {
+            entry.answers_to(key)
+                || declared_name(dir, &entry.src, &entry.file).as_deref() == Some(key)
+        })
+        .map(|entry| entry.file.as_str())
         .collect();
-    match declaring.as_slice() {
+    match matching.as_slice() {
         [] => Ok(key.to_string()),
-        [file] => Ok(file.clone()),
+        [file] => Ok(file.to_string()),
         several => Err(format!(
-            "{key} is the name of {} mods ({}) — name one by its file",
+            "{key} names {} mods ({}) — name one by its file",
             several.len(),
             several.join(", ")
         )),

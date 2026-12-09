@@ -1804,6 +1804,12 @@ fn mod_commands_name_a_cloned_mod_as_its_manifest_does() {
     assert_eq!(one.json["mods"][0]["name"], "zen-rail");
     assert_eq!(one.json["mods"][0]["text"], recipe("zen-rail"));
 
+    let by_old_name = run(Action::Guide {
+        name: Some("zen_rail".into()),
+    })
+    .expect("the entry name still answers");
+    assert_eq!(by_old_name.json["mods"][0]["name"], "zen-rail");
+
     let updated = run(Action::Update {
         name: Some("zen-rail".into()),
     })
@@ -1837,7 +1843,7 @@ fn mod_list_gives_a_cloned_mods_entry_its_manifest_name() {
 }
 
 #[test]
-fn an_entry_name_wins_over_a_cloned_mods_declared_name() {
+fn a_name_an_entry_shares_with_a_cloned_mods_declared_name_is_refused() {
     let home = tempfile::tempdir().expect("tempdir");
     let ui = interface(home.path());
     install_reporting(
@@ -1856,16 +1862,39 @@ fn an_entry_name_wins_over_a_cloned_mods_declared_name() {
         .display()
     ));
 
-    let removed = run(Action::Remove {
+    let error = run(Action::Remove {
         name: "quota".into(),
     })
-    .expect("remove runs");
-    assert_eq!(
-        removed.json["file"], "mods/50_quota.lua",
-        "{:?}",
-        removed.json
+    .expect_err("an ambiguous name is refused");
+    assert!(error.contains("mods/50_quota.lua"), "{error}");
+    assert!(
+        error.contains("thurbox-quota-plus/mods/56_plus.lua"),
+        "{error}"
     );
+    assert!(ui.join("mods/50_quota.lua").is_file());
     assert!(ui.join("thurbox-quota-plus/mod.toml").is_file());
+}
+
+#[test]
+fn a_cloned_mods_pane_stem_shared_with_another_declared_name_is_refused() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = interface(home.path());
+    install_reporting(format!(
+        "git+{}",
+        cloned_mod(home.path(), "thurbox-a", "quota-plus", "mods/56_quota.lua").display()
+    ));
+    install_reporting(format!(
+        "git+{}",
+        cloned_mod(home.path(), "thurbox-b", "quota", "mods/20_b.lua").display()
+    ));
+
+    let error = run(Action::Remove {
+        name: "quota".into(),
+    })
+    .expect_err("an ambiguous name is refused");
+    assert!(error.contains("thurbox-a/mods/56_quota.lua"), "{error}");
+    assert!(ui.join("thurbox-a/mod.toml").is_file());
+    assert!(ui.join("thurbox-b/mod.toml").is_file());
 }
 
 #[test]
