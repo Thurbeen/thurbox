@@ -486,3 +486,28 @@ fn up_raises_board_fleet_left_on_the_old_default_retention() {
     .ok();
     assert_eq!(board_fleet_max_count_once_up(&env, 200_000), Some(200_000));
 }
+
+#[cfg(unix)]
+#[test]
+fn up_sweeps_nothing_until_it_can_make_board_fleet() {
+    use std::os::unix::fs::PermissionsExt;
+    let env = fleet_env("fleet-board-blocked");
+    env.fleet(&["delete", "board", "fleet"]).ok();
+    env.apply(task("a", true)).ok();
+    let boards = env.data.join("objects").join("Board");
+    let mode = |m| std::fs::set_permissions(&boards, std::fs::Permissions::from_mode(m)).unwrap();
+    mode(0o555);
+    let _up = Up(env.spawn(&["up", "--poll-ms", "100"]));
+    std::thread::sleep(Duration::from_secs(2));
+    let swept_while_blocked = env.status("a")["phase"].clone();
+    mode(0o755);
+    assert!(swept_while_blocked.is_null(), "{swept_while_blocked:#}");
+    let deadline = Instant::now() + Duration::from_secs(40);
+    while env.status("a")["phase"] != "Briefed" {
+        assert!(Instant::now() < deadline, "{:#}", env.status("a"));
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let record = env.get("a")["status"]["fleetEvents"].clone();
+    assert!(record["skipped"].is_null(), "{record:#}");
+    env.fleet(&["get", "board", "fleet"]).ok();
+}

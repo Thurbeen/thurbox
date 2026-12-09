@@ -2213,8 +2213,11 @@ fn serve_up(
         "reconciling all Tasks; config {}; Ctrl-C stops Fleet and retains sessions",
         config_path.display()
     );
+    if !boards_ensured(file_store, &stopped, poll_ms) {
+        println!("Fleet stopped; Tasks and sessions retained");
+        return Ok(());
+    }
     let mut last = Vec::new();
-    let mut boards = ensure_boards(file_store);
     let mut wake_before_sweep = file_store.last_wake();
     let mut profiles = ProfileWatch::new(harness_dir(Some(config_path)));
     manager.serve(
@@ -2263,12 +2266,6 @@ fn serve_up(
                 }
                 Observation::Unknown { why } => diagnostics.push(format!("the Tasks are unknown: {why}")),
             }
-            if boards.is_err() {
-                boards = ensure_boards(file_store);
-            }
-            if let Err(e) = &boards {
-                diagnostics.push(format!("Boards shared and fleet: {}", e.message));
-            }
             if diagnostics != last {
                 for line in &diagnostics {
                     eprintln!("could not reconcile: {line}");
@@ -2284,6 +2281,30 @@ fn serve_up(
     )?;
     println!("Fleet stopped; Tasks and sessions retained");
     Ok(())
+}
+
+fn boards_ensured(
+    store: &dyn Store,
+    stopped: &std::sync::atomic::AtomicBool,
+    poll_ms: u64,
+) -> bool {
+    let mut told = None;
+    loop {
+        match ensure_boards(store) {
+            Ok(()) => return true,
+            Err(e) if told.as_ref() != Some(&e.message) => {
+                eprintln!(
+                    "waiting for Boards shared and fleet before the first sweep: {}",
+                    e.message
+                );
+                told = Some(e.message);
+            }
+            Err(_) => {}
+        }
+        if !wait_unless_stopped(stopped, poll_ms.max(1_000), || false) {
+            return false;
+        }
+    }
 }
 
 fn wait_unless_stopped(
