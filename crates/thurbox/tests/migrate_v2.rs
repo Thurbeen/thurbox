@@ -694,12 +694,13 @@ fn the_2x_theme_editor_and_manual_order_reach_interface_json() {
 }
 
 #[test]
-fn a_value_the_user_already_set_and_a_theme_3x_lacks_are_kept_out() {
+fn a_value_the_user_already_set_is_kept_and_a_custom_theme_is_carried() {
     let Some(v2) = setup() else { return };
     v2.sql(
         "CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
          INSERT INTO metadata VALUES ('active_theme', 'my-own');
-         INSERT INTO metadata VALUES ('editor_command', 'code --wait');",
+         INSERT INTO metadata VALUES ('editor_command', 'code --wait');
+         ALTER TABLE sessions ADD COLUMN display_order INTEGER;",
     );
     std::fs::write(
         v2.path("config/interface.json"),
@@ -710,6 +711,6 @@ fn a_value_the_user_already_set_and_a_theme_3x_lacks_are_kept_out() {
     let text = std::fs::read_to_string(v2.path("config/interface.json")).expect("interface.json");
     let interface: Value = serde_json::from_str(&text).expect("interface JSON");
     assert_eq!(interface["editor_command"], "hx", "{interface:#}");
-    assert!(interface["theme"].is_null(), "{interface:#}");
+    assert_eq!(interface["theme"], "my-own", "{interface:#}");
     assert!(interface.get("order").is_none(), "{interface:#}");
 }

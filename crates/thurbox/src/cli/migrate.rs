@@ -127,7 +127,10 @@ pub fn run(
                     fleet.import(cron, AUTOMATION_LABEL, &mut report);
                 }
                 complete = fleet.reachable && !fleet.failed;
-                interface(&db, &fleet_name, &session_tasks, dry_run, &mut report)?;
+                if !complete {
+                    session_tasks.clear();
+                }
+                interface(&db, &fleet_name, &session_tasks, dry_run, &mut report);
             }
             (Err(why), _) | (_, Err(why)) => report.to_do.push(why),
         }
@@ -586,7 +589,7 @@ fn interface(
     session_tasks: &BTreeMap<String, String>,
     dry_run: bool,
     report: &mut Report,
-) -> Result<(), String> {
+) {
     use crate::config::interface_state::{self, InterfaceState};
     use crate::session::settings::EditorMode;
     let metadata: BTreeMap<String, String> = query(db, METADATA_QUERY)
@@ -604,16 +607,11 @@ fn interface(
         Vec::new()
     };
     if metadata.is_empty() && order.is_empty() {
-        return Ok(());
+        return;
     }
     let fill = |state: &mut InterfaceState, report: &mut Report| {
         if let Some(theme) = metadata.get("active_theme") {
-            if crate::theme::ThemePreset::from_str(theme).is_none() {
-                report.to_do.push(format!(
-                    "interface.json: thurbox 3.x ships no theme {theme:?}, the 2.x one; pick \
-                     a theme with Ctrl+Y"
-                ));
-            } else if state.theme.is_none() {
+            if state.theme.is_none() {
                 state.theme = Some(theme.clone());
                 report.interface.push(format!("theme: {theme}"));
             }
@@ -644,9 +642,17 @@ fn interface(
     };
     if dry_run {
         fill(&mut interface_state::load(), report);
-        return Ok(());
+        return;
     }
-    interface_state::update(|state| fill(state, report)).map_err(|e| format!("interface.json: {e}"))
+    let mut filled = Report::default();
+    if let Err(why) = interface_state::update(|state| fill(state, &mut filled)) {
+        report.to_do.push(format!(
+            "interface.json: {why}; nothing from 2.x was written to it, so run thurbox-cli \
+             migrate again"
+        ));
+        return;
+    }
+    report.interface.extend(filled.interface);
 }
 
 fn fleet_harnesses(link: &FleetLink) -> Option<BTreeSet<String>> {

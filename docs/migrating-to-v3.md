@@ -173,8 +173,9 @@ object through `fleet apply` on the Fleet that thurbox uses:
 - It copies the 2.x theme, `Ctrl+O` editor and editor mode into
   `interface.json`, and the 2.x manual session order as the order of the
   imported Tasks. It sets only a value that `interface.json` does not have
-  yet. A 2.x theme that thurbox 3.x does not ship gets a to-do: pick a theme
-  again with `Ctrl+Y`.
+  yet, and the order only once every session that it can import is imported.
+  A custom theme needs its `themes.toml` entry. thurbox shows the default
+  theme for a name that it does not know.
 - It prints a `[runtimes.mux.places.<name>]` table for each `hosts.toml` host,
   and a harness profile for each `agents.toml` agent that Fleet has no
   profile for. thurbox does not write Fleet's config: paste each table into
