@@ -311,7 +311,7 @@ fn tasks(
             }
         }
         if let (Some(agent), Some(conversation)) = (agent, text(first, "agent_session_id")) {
-            if worktrees.is_empty() {
+            if worktrees.is_empty() && resumes(agent, agents) {
                 spec["resumeConversation"] = json!(conversation);
             } else {
                 report.resume.push(format!(
@@ -334,6 +334,11 @@ fn tasks(
         }));
     }
     out
+}
+
+fn resumes(agent: &str, agents: &BTreeMap<String, Agent>) -> bool {
+    agents.get(agent).is_some_and(|a| !a.resume_args.is_empty())
+        || KNOWN_RESUME.iter().any(|(name, _)| *name == agent)
 }
 
 fn resume_command(

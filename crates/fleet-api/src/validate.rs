@@ -170,6 +170,14 @@ pub fn validate_spec(kind: &str, spec: &Value) -> Result<(), StoreError> {
     validate_workspace(&s.workspace)
         .map_err(|e| StoreError::Invalid(format!("spec.workspace{e}")))?;
     validate_amendments(&s)?;
+    if s.resume_conversation
+        .as_ref()
+        .is_some_and(|id| id.trim().is_empty() || id.starts_with('-') || id.contains('\0'))
+    {
+        return Err(StoreError::Invalid(
+            "invalid spec.resumeConversation: empty, flag-shaped or NUL".into(),
+        ));
+    }
     for (field, value) in [("spec.harness", &s.harness), ("spec.host", &s.host)] {
         if value.starts_with('-') {
             return Err(StoreError::Invalid(format!(
@@ -245,6 +253,7 @@ fn validate_cron_task_spec(spec: &Value) -> Result<(), StoreError> {
             "spec.template.spec.amendments: a template has no amendments; `fleet amend` adds them to one Task".into(),
         ));
     }
+    refuse_resume_conversation("spec.template.spec", &s.template.spec)?;
     validate_spec(task::KIND, &s.template.spec)
         .map_err(|e| StoreError::Invalid(format!("spec.template.spec: {e}")))
 }
@@ -301,6 +310,15 @@ fn refuse_amendments(at: &str, spec: &Value) -> Result<(), StoreError> {
     if spec["amendments"].as_array().is_some_and(|a| !a.is_empty()) {
         return Err(StoreError::Invalid(format!(
             "{at}.amendments: a Workflow names no amendments; `fleet amend` adds them to one Task"
+        )));
+    }
+    refuse_resume_conversation(at, spec)
+}
+
+fn refuse_resume_conversation(at: &str, spec: &Value) -> Result<(), StoreError> {
+    if spec.get("resumeConversation").is_some() {
+        return Err(StoreError::Invalid(format!(
+            "{at}.resumeConversation: a template makes many Tasks, and a conversation belongs to one"
         )));
     }
     Ok(())
@@ -599,6 +617,25 @@ mod tests {
             let err = validate_workspace(&Workspace::of([refused])).unwrap_err();
             assert!(err.contains("a list of absolute URLs"), "{refused}: {err}");
         }
+    }
+
+    #[test]
+    fn a_conversation_to_resume_is_an_id_and_belongs_to_one_task() {
+        let task_with = |id: &str| serde_json::json!({"harness": "claude-code", "workspace": [], "resumeConversation": id});
+        assert!(validate_spec(task::KIND, &task_with("c-1")).is_ok());
+        for refused in ["", " ", "-p", "c\0"] {
+            let err = validate_spec(task::KIND, &task_with(refused)).unwrap_err();
+            assert!(
+                err.to_string().contains("spec.resumeConversation"),
+                "{refused:?}: {err}"
+            );
+        }
+        let cron = serde_json::json!({
+            "schedule": "0 3 * * *",
+            "template": {"spec": task_with("c-1")}
+        });
+        let err = validate_spec(cron_task::KIND, &cron).unwrap_err();
+        assert!(err.to_string().contains("resumeConversation"), "{err}");
     }
 
     fn amended(amendments: serde_json::Value) -> Value {

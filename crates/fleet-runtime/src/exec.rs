@@ -1030,7 +1030,7 @@ impl Runtime for ExecRuntime {
 
     fn spawn(&self, spec: &SpawnSpec) -> Observation<EffectOutcome> {
         let argv = match spec.launch_argv() {
-            Ok(argv) => argv,
+            Ok(argv) => profile(&spec.harness).resume(&argv, spec.conversation.as_deref()),
             Err(why) => return Observation::Known(EffectOutcome::Failed { why }),
         };
         self.start(spec, &argv).map(|started| match started {

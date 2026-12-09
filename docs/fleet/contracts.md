@@ -170,8 +170,9 @@ spec.outputs        optional: the structured outputs a result must carry
 spec.forge          optional: relay and draft overrides for declared changes
 spec.subscriptions  optional: the Boards whose new events reach the inbox,
                     one notice per subscription
-spec.resumeConversation optional: the conversation the first spawn
-                    resumes; it seeds status.conversation
+spec.resumeConversation
+                    optional: the conversation the first spawn resumes;
+                    it seeds status.conversation
 ```
 
 The spec is immutable once created, except `dispatch`, `forge` and

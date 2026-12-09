@@ -525,7 +525,7 @@ impl Runtime for FakeRuntime {
     fn spawn(&self, spec: &SpawnSpec) -> Observation<EffectOutcome> {
         let spec = spec.clone();
         let argv = match spec.launch_argv() {
-            Ok(argv) => argv,
+            Ok(argv) => profile(&spec.harness).resume(&argv, spec.conversation.as_deref()),
             Err(why) => return Observation::Known(EffectOutcome::Failed { why }),
         };
         self.effect("spawn", move |s| {

@@ -1634,6 +1634,48 @@ fn a_held_task_is_not_revived_and_unknown_is_not_lost() {
 }
 
 #[test]
+fn a_conversation_from_the_spec_that_cannot_resume_gives_way_to_a_new_one() {
+    let mut obj = briefed_with(&[], |st| st.conversation = Some("old".into()));
+    obj.spec["resumeConversation"] = json!("old");
+    let mut now = NOW;
+    for attempt in 1..=MAX_ATTEMPTS {
+        let (plan, st) = run_at(&obj, lost_obs(true), now);
+        assert_eq!(plan.effects[0].key, format!("task/t/u7/revive/{attempt}"));
+        assert!(
+            matches!(&plan.effects[0].action, Action::Revive { conversation: Some(c), .. } if c == "old"),
+            "{plan:#?}"
+        );
+        let mut st = st;
+        st.receipts.insert(
+            plan.effects[0].key.clone(),
+            Receipt {
+                action: "revive".into(),
+                at: now,
+                outcome: Observation::Known(EffectOutcome::Revived),
+            },
+        );
+        obj = with_status(&obj, &st);
+        now += RETRY_DELAY_MS;
+    }
+    let (plan, st) = run_at(&obj, lost_obs(true), now);
+    assert_eq!(plan.effects.len(), 1, "{plan:#?}");
+    assert!(
+        matches!(
+            &plan.effects[0].action,
+            Action::Revive {
+                conversation: None,
+                ..
+            }
+        ),
+        "{plan:#?}"
+    );
+    assert_eq!(st.conversation, None);
+    assert_eq!(st.retired_conversation.as_deref(), Some("old"));
+    assert_eq!(cond(&st, "NeedsAttention").reason, "CannotResume");
+    assert_ne!(cond(&st, "SessionLost").reason, "CannotResume");
+}
+
+#[test]
 fn revives_wait_between_attempts_and_stop_once_the_session_cannot_resume() {
     let mut obj = briefed_with(&[], |_| {});
     let mut now = NOW;
