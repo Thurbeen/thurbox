@@ -265,7 +265,9 @@ re-running the installer (`docs/thurbox/config.md`, auto-update).
   release from before it shipped. A fleet-only install adds to `bin/` and
   copies `thurbox` and `thurbox-cli` from the release it replaces. An
   `INSTALL_DIR` link to `current/bin/<program>` that the new release lacks is
-  removed.
+  removed. When the new release has no `fleet` and the replaced one has, the
+  installer warns with `<replaced release>/bin/fleet service uninstall`: the
+  service unit runs `current/bin/fleet`, which the rollback removed.
 - Non-interactive (safe pipe-to-shell), cleanup via `trap`
 - Tested by `scripts/install.bats` (bats-core, ~40 tests, a fake release
   installed end to end among them; CI `install-script` job)

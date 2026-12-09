@@ -13,6 +13,9 @@ setups that 3.x allows.
 - You run thurbox 2.x or Fleet 2, and you want 3.x.
 - You want to stay on 2.x. A 2.x install never updates itself to 3.x.
   Install with `VERSION=v2.x.y` (`THURBOX_VERSION` on Windows) to keep 2.x.
+  When you go back from 3.x with `install.sh`, it names the 3.x `fleet`.
+  If that Fleet runs a user service, run the named
+  `fleet service uninstall` to remove it.
 - A new user has nothing to migrate. Start at
   [Install](../README.md#install).
 
