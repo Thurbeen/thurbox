@@ -57,6 +57,8 @@ pub struct TaskSpec {
     pub forge: Option<ForgeSpec>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub subscriptions: Vec<crate::subscription::Subscription>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resume_conversation: Option<String>,
 }
 
 fn local_host() -> String {

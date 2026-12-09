@@ -261,7 +261,7 @@ fn tasks(
         }
         let task = unique_name(name, "session", id, &mut taken);
         let key = format!("Task/{task}");
-        let mut workspace: Vec<String> = group
+        let worktrees: Vec<String> = group
             .iter()
             .filter_map(|row| {
                 let repo = text(row, "repo_path")?;
@@ -272,6 +272,7 @@ fn tasks(
                 ))
             })
             .collect();
+        let mut workspace = worktrees.clone();
         if workspace.is_empty() {
             match cwd {
                 Some(cwd) => workspace.push(crate::kernel::command::fleet::dir_url(
@@ -310,10 +311,14 @@ fn tasks(
             }
         }
         if let (Some(agent), Some(conversation)) = (agent, text(first, "agent_session_id")) {
-            report.resume.push(format!(
-                "{key}: {}",
-                resume_command(agent, conversation, cwd, agents)
-            ));
+            if worktrees.is_empty() {
+                spec["resumeConversation"] = json!(conversation);
+            } else {
+                report.resume.push(format!(
+                    "{key}: {}",
+                    resume_command(agent, conversation, cwd, agents)
+                ));
+            }
         }
         let mut labels = serde_json::Map::new();
         labels.insert(

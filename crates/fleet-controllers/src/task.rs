@@ -672,7 +672,11 @@ impl Pass<'_, '_> {
             .workspace
             .as_ref()
             .map_or_else(|| self.spec.host.clone(), |w| w.host.clone());
-        let spec = self.launch(host);
+        if attempt == 1 && self.st.conversation.is_none() {
+            self.st.conversation = self.spec.resume_conversation.clone();
+        }
+        let mut spec = self.launch(host);
+        spec.conversation = self.st.conversation.clone();
         self.intend(key, Action::Spawn(spec));
     }
 
@@ -687,6 +691,7 @@ impl Pass<'_, '_> {
             env: self.spec.env.clone(),
             environment_frozen: false,
             telemetry_args: Vec::new(),
+            conversation: None,
         }
     }
 

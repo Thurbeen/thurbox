@@ -189,6 +189,8 @@ pub struct SpawnSpec {
     pub environment_frozen: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub telemetry_args: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conversation: Option<String>,
 }
 
 impl SpawnSpec {
@@ -197,11 +199,11 @@ impl SpawnSpec {
             Some(r) => (r.extra_dirs().to_vec(), r.dir()),
             None => (Vec::new(), None),
         };
-        let mut argv = crate::harness::find(&self.harness)
-            .ok_or_else(|| crate::harness::unknown(&self.harness))?
-            .launch(&extra, root)?;
+        let profile = crate::harness::find(&self.harness)
+            .ok_or_else(|| crate::harness::unknown(&self.harness))?;
+        let mut argv = profile.launch(&extra, root)?;
         argv.extend(self.telemetry_args.iter().cloned());
-        Ok(argv)
+        Ok(profile.resume(&argv, self.conversation.as_deref()))
     }
 }
 
