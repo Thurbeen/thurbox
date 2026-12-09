@@ -226,7 +226,7 @@ show_success() {
     [ -n "${FLEET_SERVICE:-}" ] || step "• Set up Fleet:      ${C_CYAN}fleet init${C_RESET}"
   else
     warn "This release has no Fleet. thurbox v3 needs a 3.x release: VERSION=v3.x.y"
-    [ -z "${OLD_FLEET:-}" ] || warn "If the Fleet it replaced runs a user service, remove it: ${C_BOLD}$OLD_FLEET service uninstall${C_RESET}"
+    [ -z "${OLD_FLEET:-}" ] || warn "If the Fleet it replaced runs a user service, remove it: ${C_BOLD}\"$OLD_FLEET\" service uninstall${C_RESET}"
   fi
   step "• Check the setup:   ${C_CYAN}thurbox-cli doctor${C_RESET}"
   step "• Launch the TUI:    ${C_CYAN}thurbox${C_RESET}"

@@ -453,7 +453,7 @@ rollback_left_no_fleet() {
   [ ! -e "$tmpdir/fleet-calls" ]
   [ ! -L "$dest/fleet" ]
   [[ "$log" == *"This release has no Fleet"* ]]
-  [[ "$log" == *"$tmpdir/lib/thurbox/releases/9.9.9/bin/fleet service uninstall"* ]]
+  [[ "$log" == *"\"$tmpdir/lib/thurbox/releases/9.9.9/bin/fleet\" service uninstall"* ]]
 }
 
 @test "a rollback to a release without Fleet carries no Fleet over and starts no service" {
