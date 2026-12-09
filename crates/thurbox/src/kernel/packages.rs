@@ -407,6 +407,19 @@ fn converge_and_record(
     Ok((outcome, commit, from))
 }
 
+pub fn declared_name(dir: &Path, entry: &LockEntry) -> Option<String> {
+    let name = repository_name(&entry.resolved).ok()?;
+    if !is_repository(&entry.src) || !entry.file.starts_with(&format!("{name}/")) {
+        return None;
+    }
+    let root = dir.join(name);
+    let text = [PackageManifest::FILE, PackageManifest::LEGACY_FILE]
+        .into_iter()
+        .find_map(|file| std::fs::read_to_string(root.join(file)).ok())?;
+    let value: toml::Value = toml::from_str(&text).ok()?;
+    Some(value.get("name")?.as_str()?.to_string())
+}
+
 fn repository_agent(dir: &Path, name: &str) -> Result<Option<AgentManifest>, String> {
     let root = dir.join(name);
     let Some((manifest_file, text)) = [PackageManifest::FILE, PackageManifest::LEGACY_FILE]

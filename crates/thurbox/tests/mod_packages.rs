@@ -1733,6 +1733,71 @@ fn mod_guide_lists_every_installed_mods_topics_and_matches() {
     assert!(one.human.contains("## Remove"), "{}", one.human);
 }
 
+fn rail_repository(root: &Path) -> PathBuf {
+    let repo = root.join("src").join("thurbox-zen-rail");
+    std::fs::create_dir_all(repo.join("mods")).expect("mkdir");
+    std::fs::write(
+        repo.join("mod.toml"),
+        "name = \"zen-rail\"\n\
+         pane = { source = \"mods/56_zen_rail.lua\", path = \"mods/56_zen_rail.lua\" }\n\
+         [agent]\n\
+         recipe = \"RECIPE.md\"\n\
+         provides = [\"accounts\"]\n",
+    )
+    .expect("manifest");
+    std::fs::write(repo.join("mods/56_zen_rail.lua"), pane("zen-rail")).expect("pane");
+    std::fs::write(repo.join("RECIPE.md"), recipe("zen-rail")).expect("recipe");
+    git(&repo, &["init", "--initial-branch=main"]);
+    git(&repo, &["config", "user.email", "t@example.com"]);
+    git(&repo, &["config", "user.name", "T"]);
+    git(&repo, &["config", "commit.gpgsign", "false"]);
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-m", "seed"]);
+    repo
+}
+
+#[test]
+fn mod_guide_names_a_cloned_mod_as_its_manifest_does() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let _ui = interface(home.path());
+    install_reporting(format!("git+{}", rail_repository(home.path()).display()));
+    install_reporting(format!("git+{}", quota_repository(home.path()).display()));
+
+    let guide = run(Action::Guide { name: None }).expect("guide runs");
+    assert!(guide.failure.is_none(), "{:?}", guide.json);
+    let names: Vec<&str> = guide.json["mods"]
+        .as_array()
+        .expect("mods")
+        .iter()
+        .filter_map(|row| row["name"].as_str())
+        .collect();
+    assert!(names.contains(&"zen-rail"), "{names:?}");
+    assert!(!names.contains(&"zen_rail"), "{names:?}");
+    let quota = guide.json["mods"]
+        .as_array()
+        .expect("mods")
+        .iter()
+        .find(|row| row["name"] == "quota")
+        .expect("quota is listed");
+    assert_eq!(
+        quota["matches"],
+        json!([{ "topic": "accounts", "provided_by": ["zen-rail"], "accepted_by": [] }])
+    );
+    assert!(
+        guide.human.contains("zen-rail  provides"),
+        "{}",
+        guide.human
+    );
+
+    let one = run(Action::Guide {
+        name: Some("zen-rail".into()),
+    })
+    .expect("guide runs");
+    assert!(one.failure.is_none(), "{:?}", one.json);
+    assert_eq!(one.json["mods"][0]["name"], "zen-rail");
+    assert_eq!(one.json["mods"][0]["text"], recipe("zen-rail"));
+}
+
 #[test]
 fn removing_a_mod_shows_its_recipe_after_its_files_are_gone() {
     let home = tempfile::tempdir().expect("tempdir");

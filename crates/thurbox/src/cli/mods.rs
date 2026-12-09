@@ -747,7 +747,10 @@ fn install(src: &str, as_file: Option<&str>, pin: Option<&str>) -> Result<Comman
     ))
 }
 
-fn entry_name(entry: &crate::session::LockEntry) -> String {
+fn entry_name(dir: &Path, entry: &crate::session::LockEntry) -> String {
+    if let Some(name) = crate::kernel::packages::declared_name(dir, entry) {
+        return name;
+    }
     crate::session::ModEntry {
         src: entry.src.clone(),
         file: entry.file.clone(),
@@ -769,7 +772,7 @@ fn agent_view(
         .mods
         .iter()
         .filter(|other| other.file != file)
-        .filter_map(|other| Some((entry_name(other), other.agent.as_ref()?)))
+        .filter_map(|other| Some((entry_name(dir, other), other.agent.as_ref()?)))
         .collect();
     let holding = |topic: &str, side: fn(&crate::session::AgentManifest) -> &Vec<String>| {
         others
@@ -796,7 +799,7 @@ fn agent_view(
         .and_then(|recipe| std::fs::read_to_string(dir.join(recipe)).ok())
         .map(|text| text.replace("\r\n", "\n"));
     Some(json!({
-        "name": entry_name(entry),
+        "name": entry_name(dir, entry),
         "recipe": agent.recipe,
         "text": text,
         "provides": agent.provides,
@@ -844,16 +847,23 @@ fn guide(name: Option<&str>) -> Result<CommandOutput, String> {
     let (dir, _chosen) = resolve()?;
     let lock = crate::kernel::packages::read_lock(&dir)?;
     let entries: Vec<&crate::session::LockEntry> = match name {
-        Some(name) => {
-            let spec = crate::kernel::packages::read_spec(&dir)?;
-            let entry = spec.find(name).ok_or_else(|| {
-                format!(
-                    "{name} is not listed in {}",
-                    crate::session::mod_spec::SPEC_FILE
-                )
-            })?;
-            lock.entry(&entry.file).into_iter().collect()
-        }
+        Some(name) => match lock
+            .mods
+            .iter()
+            .find(|entry| entry_name(&dir, entry) == name)
+        {
+            Some(entry) => vec![entry],
+            None => {
+                let spec = crate::kernel::packages::read_spec(&dir)?;
+                let entry = spec.find(name).ok_or_else(|| {
+                    format!(
+                        "{name} is not listed in {}",
+                        crate::session::mod_spec::SPEC_FILE
+                    )
+                })?;
+                lock.entry(&entry.file).into_iter().collect()
+            }
+        },
         None => lock.mods.iter().collect(),
     };
     let views: Vec<Value> = entries
