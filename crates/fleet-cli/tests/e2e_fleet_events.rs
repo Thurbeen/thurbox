@@ -488,8 +488,9 @@ fn up_raises_board_fleet_left_on_the_old_default_retention() {
 }
 
 #[test]
-fn a_torn_board_record_warns_in_doctor_and_up_still_serves() {
+fn a_torn_board_shared_warns_in_doctor_and_up_still_makes_board_fleet() {
     let env = fleet_env("fleet-board-torn");
+    env.fleet(&["delete", "board", "fleet"]).ok();
     env.apply(task("a", true)).ok();
     std::fs::write(env.object_path("Board", "shared"), "{\"torn").unwrap();
 
@@ -506,4 +507,7 @@ fn a_torn_board_record_warns_in_doctor_and_up_still_serves() {
         assert!(Instant::now() < deadline, "{:#}", env.status("a"));
         std::thread::sleep(Duration::from_millis(50));
     }
+    env.fleet(&["get", "board", "fleet"]).ok();
+    let record = env.get("a")["status"]["fleetEvents"].clone();
+    assert!(record["skipped"].is_null(), "{record:#}");
 }

@@ -2995,8 +2995,9 @@ fn cmd_migrate(path: &Path, dry_run: bool) -> Result<(), Failure> {
 }
 
 fn ensure_boards(store: &dyn Store) -> Result<(), StoreError> {
-    fleet_manager::verbs::ensure_board(store, fleet_api::board::SHARED)?;
-    fleet_manager::verbs::ensure_board(store, fleet_api::board::FLEET)
+    let shared = fleet_manager::verbs::ensure_board(store, fleet_api::board::SHARED);
+    let fleet = fleet_manager::verbs::ensure_board(store, fleet_api::board::FLEET);
+    fleet.and(shared)
 }
 
 fn publish_of(
