@@ -284,6 +284,9 @@ pub trait Signals {
     fn written(&self, _session: &SessionRef) -> Option<u64> {
         None
     }
+    fn remove(&self, _session: &SessionRef) -> Result<(), String> {
+        Ok(())
+    }
     fn outbox(
         &self,
         _session: &SessionRef,

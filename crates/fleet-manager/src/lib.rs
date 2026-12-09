@@ -2247,6 +2247,7 @@ impl Manager<'_> {
             step.wrote += 1;
         }
         if let Some(finalizer) = plan.remove_finalizer {
+            self.remove_signals(&current, report);
             let rv = current.metadata.resource_version;
             self.store.remove_finalizer(
                 task::KIND,
@@ -2259,6 +2260,18 @@ impl Manager<'_> {
             step.wrote += 1;
         }
         Ok(step)
+    }
+
+    fn remove_signals(&self, task: &Object, report: &mut RunReport) {
+        let session = serde_json::from_value::<SessionRef>(task.status["session"].clone());
+        let (Some(signals), Ok(session)) = (self.signals, session) else {
+            return;
+        };
+        if let Err(why) = signals.remove(&session) {
+            report
+                .unknowns
+                .push(format!("{} removeSignals: {why}", task.key()));
+        }
     }
 
     fn observe(

@@ -169,6 +169,30 @@ impl Signals for FileSignals {
         }
     }
 
+    fn remove(&self, session: &SessionRef) -> Result<(), String> {
+        self.forget(&session.key);
+        let Some(signal) = self.path(&session.key) else {
+            return Ok(());
+        };
+        let mut files = vec![
+            signal.with_extension("started"),
+            signal.with_extension("started.tmp"),
+        ];
+        if session.host == LOCAL_HOST {
+            files.push(PathBuf::from(outbox_file(&signal.to_string_lossy())));
+            files.push(signal);
+        }
+        for file in files {
+            match fs::remove_file(&file) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => {
+                    return Err(format!("{}: {e}", file.display()));
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
     fn written(&self, session: &SessionRef) -> Option<u64> {
         if session.host != LOCAL_HOST {
             return None;
@@ -360,6 +384,55 @@ mod place_read_tests {
             Some(State::Prompt),
             "a file that shrank is folded again from its start"
         );
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn left_in(dir: &Path) -> Vec<String> {
+        let mut left: Vec<String> = fs::read_dir(dir)
+            .expect("dir")
+            .map(|e| e.expect("entry").file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        left
+    }
+
+    #[test]
+    fn removing_a_session_deletes_the_files_this_machine_keeps_for_its_key_and_no_other() {
+        let dir = std::env::temp_dir().join(format!("fleet-signals-remove-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let signals = FileSignals::open(&dir).expect("signals");
+        let names = |key: &str| {
+            ["jsonl", "jsonl.events", "started", "started.tmp"].map(|ext| format!("{key}.{ext}"))
+        };
+        for key in ["local.u1", "remote.u2", "kept.u3"] {
+            for name in names(key) {
+                fs::write(dir.join(name), "x").expect("write");
+            }
+        }
+        let session = |host: &str, key: &str| SessionRef {
+            id: format!("fleet.{key}"),
+            host: host.into(),
+            key: key.into(),
+        };
+
+        for _ in 0..2 {
+            signals
+                .remove(&session(LOCAL_HOST, "local.u1"))
+                .expect("local");
+            signals
+                .remove(&session("box/main", "remote.u2"))
+                .expect("remote");
+        }
+
+        let mut kept = names("kept.u3").to_vec();
+        kept.extend(["remote.u2.jsonl", "remote.u2.jsonl.events"].map(String::from));
+        kept.sort();
+        assert_eq!(left_in(&dir), kept);
         let _ = fs::remove_dir_all(&dir);
     }
 }
