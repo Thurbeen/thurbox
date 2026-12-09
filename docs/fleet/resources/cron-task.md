@@ -17,6 +17,22 @@ review, a weekly dependency update, a check every hour. To prompt one
 long-lived session on a timer instead, use `fleet send TASK TEXT` from a
 cron job or a systemd timer.
 
+### Each Task must end with a result
+
+Only a [worker result](task.md#worker-result) makes a Task Concluded.
+The harness of the template must call `fleet result` before its program
+exits. A program that exits without a result leaves the Task open:
+
+1. Fleet sees a lost session and revives it. Each revive starts the
+   program again.
+2. After three revives, the Task gets `NeedsAttention` with the reason
+   `CannotResume`. The Task stays not Concluded.
+3. The CronTask counts the Task in `active`. Under `Forbid`, it skips every
+   later scheduled time.
+
+A plain command, such as a backup script, does not call `fleet result`. Run
+it from cron or a systemd timer, not from a CronTask.
+
 ## Example
 
 ```json
