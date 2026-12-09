@@ -150,11 +150,13 @@ object through `fleet apply` on the Fleet that thurbox uses:
   other automation: one that sends to a session, runs a command, runs once,
   or runs in another time zone. 2.x ran an automation with no time zone in
   the machine's local time. Write a CronTask by hand for each one that
-  starts a session on a schedule, and a Task for one that runs once. For
-  one that sends to a session, run `fleet send` from cron or a systemd
-  timer. Run one that runs a command from cron or a systemd timer too: a
-  CronTask's Task is Concluded only when its harness calls `fleet result`,
-  and a plain command never does
+  starts a session on a schedule. A Task has no start time: for one that
+  runs once, run `fleet apply` on a Task with `spec.dispatch = true` at that
+  time, from a one-shot systemd timer or `at`. For one that sends to a
+  session, run `fleet send` from cron or a systemd timer. Run one that runs
+  a command from cron or a systemd timer too: a CronTask's Task is
+  Concluded only when its harness calls `fleet result`, and a plain command
+  never does
   ([CronTask](fleet/resources/cron-task.md#each-task-must-end-with-a-result)).
 - It removes the [retired keys](thurbox/config.md#retired-keys) from
   `settings.toml`, and keeps the file before as `settings.toml.v2`.
