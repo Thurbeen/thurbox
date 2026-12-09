@@ -716,3 +716,37 @@ fn a_value_the_user_already_set_is_kept_and_a_custom_theme_is_carried() {
     assert_eq!(interface["theme"], "my-own", "{interface:#}");
     assert!(interface.get("order").is_none(), "{interface:#}");
 }
+
+#[test]
+fn an_import_with_a_refused_task_leaves_the_order_for_a_later_run() {
+    let Some(v2) = setup() else { return };
+    let picky = v2.path("fleet-refuses-notes.sh");
+    std::fs::write(
+        &picky,
+        format!(
+            "#!/bin/sh\nif [ \"$1\" = apply ]; then\n  /bin/cat > '{r}/tmp/manifest.json'\n  if /bin/grep -q '\"name\":\"notes\"' '{r}/tmp/manifest.json'; then echo 'error: refused' >&2; exit 1; fi\n  exec '{fleet}' \"$@\" < '{r}/tmp/manifest.json'\nfi\nexec '{fleet}' \"$@\"\n",
+            r = v2.path("").display(),
+            fleet = v2.fleet.display()
+        ),
+    )
+    .expect("picky fleet");
+    make_executable(&picky);
+    let settings = v2.path("config/settings.toml");
+    let text = std::fs::read_to_string(&settings).expect("settings");
+    let fleet = v2.fleet.display().to_string();
+    std::fs::write(
+        &settings,
+        text.replace(&fleet, &picky.display().to_string()),
+    )
+    .expect("settings");
+    v2.sql(
+        "ALTER TABLE sessions ADD COLUMN display_order INTEGER;
+         UPDATE sessions SET display_order = 0 WHERE id = 's1';",
+    );
+    v2.migrate(&[])
+        .ok()
+        .has("Task/notes: fleet apply: refused")
+        .lacks("order:");
+    assert!(v2.fleet_json(&["get", "task", "fix-login"]).is_some());
+    assert!(!v2.path("config/interface.json").exists());
+}

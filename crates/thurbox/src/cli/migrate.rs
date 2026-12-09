@@ -623,13 +623,9 @@ fn interface(
                     EditorMode::parse_stored(metadata.get("editor_mode").map(String::as_str));
                 if mode != state.editor_mode {
                     state.editor_mode = mode;
-                    report.interface.push(format!(
-                        "editor_mode: {}",
-                        serde_json::to_value(mode)
-                            .ok()
-                            .and_then(|v| v.as_str().map(str::to_string))
-                            .unwrap_or_default()
-                    ));
+                    report
+                        .interface
+                        .push(format!("editor_mode: {}", mode.as_db_value()));
                 }
             }
         }
