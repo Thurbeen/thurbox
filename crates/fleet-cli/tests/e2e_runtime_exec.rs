@@ -1009,6 +1009,39 @@ fn a_task_on_runtime_mux_reports_through_fleet_signal_and_revives_on_its_convers
     );
 }
 
+#[test]
+fn a_task_with_a_conversation_to_resume_starts_its_agent_on_it() {
+    let (Some(program), Some(_)) = (runtime_mux(), tmux()) else {
+        return;
+    };
+    let sockets = Sockets::new("carried");
+    let mut env = mux_env("runtime-mux-carried", &program, &sockets);
+    stand_in(&mut env, "claude", "claude", CLAUDE);
+    let work = env.root.join("work").join("t1");
+    fs::create_dir_all(&work).expect("workspace");
+    let mut task = support::task("t1", true);
+    task["spec"]["brief"] = json!("");
+    task["spec"]["outputs"] = json!({});
+    task["spec"]["workspace"] = json!([format!("file://{}", work.display())]);
+    task["spec"]["resumeConversation"] = json!("conv-2x");
+    env.apply(json!([task.clone()])).ok();
+
+    reconcile_until(&env, "idle, as its hooks report", |env| {
+        env.get("t1")["status"]["sessionState"] == "Idle"
+    });
+    let first = &starts(&work)[0];
+    assert_eq!(
+        &first[first.len() - 2..],
+        ["--resume", "conv-2x"],
+        "{first:?}"
+    );
+    assert_eq!(env.get("t1")["status"]["conversation"], "conv-2x");
+    task["spec"]["resumeConversation"] = json!("another");
+    env.apply(json!([task]))
+        .code(1)
+        .stderr_has("Task spec is immutable");
+}
+
 const PASTING_CLAUDE: &str = r#"#!/bin/sh
 fleet signal idle
 stty raw -echo

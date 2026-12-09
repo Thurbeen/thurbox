@@ -337,6 +337,7 @@ impl Pass<'_, '_> {
             let fresh_start_seen =
                 self.st.conversation.is_none() && self.fresh_restart_unconfirmed();
             self.st.conversation = r.conversation.clone();
+            self.st.conversation_reported = true;
             if fresh_start_seen {
                 self.restarted(true);
             }
@@ -672,7 +673,11 @@ impl Pass<'_, '_> {
             .workspace
             .as_ref()
             .map_or_else(|| self.spec.host.clone(), |w| w.host.clone());
-        let spec = self.launch(host);
+        if attempt == 1 && self.st.conversation.is_none() {
+            self.st.conversation = self.spec.resume_conversation.clone();
+        }
+        let mut spec = self.launch(host);
+        spec.conversation = self.st.conversation.clone();
         self.intend(key, Action::Spawn(spec));
     }
 
@@ -687,6 +692,7 @@ impl Pass<'_, '_> {
             env: self.spec.env.clone(),
             environment_frozen: false,
             telemetry_args: Vec::new(),
+            conversation: None,
         }
     }
 
@@ -1487,7 +1493,15 @@ impl Pass<'_, '_> {
                 }
             }
             if self.st.revive_attempts >= MAX_ATTEMPTS {
-                if self.started_revives_left_lost() {
+                if self.started_revives_left_lost() && self.resuming_the_spec_conversation() {
+                    let why = format!(
+                        "{MAX_ATTEMPTS} revives could not resume spec.resumeConversation: its agent starts on a new conversation"
+                    );
+                    self.needs_attention(CANNOT_RESUME, why);
+                    self.st.retired_conversation = self.st.conversation.take();
+                    self.st.revive_attempts = 0;
+                    self.restarted(true);
+                } else if self.started_revives_left_lost() {
                     let why = format!(
                         "{MAX_ATTEMPTS} revives started its agent and left the session without a window: its agent cannot resume it"
                     );
@@ -1499,14 +1513,15 @@ impl Pass<'_, '_> {
                     );
                     self.needs_attention(CANNOT_RESUME, why);
                     return true;
+                } else {
+                    self.needs_attention(
+                        REVIVE_FAILED,
+                        format!(
+                            "{} revives left the session without a window",
+                            self.st.revive_attempts
+                        ),
+                    );
                 }
-                self.needs_attention(
-                    REVIVE_FAILED,
-                    format!(
-                        "{} revives left the session without a window",
-                        self.st.revive_attempts
-                    ),
-                );
             }
         }
         self.st.revivals += 1;
@@ -1522,6 +1537,12 @@ impl Pass<'_, '_> {
             },
         );
         true
+    }
+
+    fn resuming_the_spec_conversation(&self) -> bool {
+        !self.st.conversation_reported
+            && self.st.conversation.is_some()
+            && self.st.conversation == self.spec.resume_conversation
     }
 
     fn started_revives_left_lost(&self) -> bool {
@@ -1629,7 +1650,7 @@ impl Pass<'_, '_> {
     }
 
     fn rebrief_text(&self, generation: u64) -> String {
-        let head = "Fleet: your session was restarted on request, in a new conversation: you \
+        let head = "Fleet: your session was restarted in a new conversation: you \
                     remember nothing of the previous one. Background shells, Monitors and loops \
                     you started did not survive. Work you did not commit, push or declare may be \
                     lost. Read your worktree, the changes you declared and your inbox";

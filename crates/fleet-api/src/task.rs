@@ -57,6 +57,8 @@ pub struct TaskSpec {
     pub forge: Option<ForgeSpec>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub subscriptions: Vec<crate::subscription::Subscription>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resume_conversation: Option<String>,
 }
 
 fn local_host() -> String {
@@ -358,6 +360,8 @@ pub struct TaskStatus {
     pub activity: Option<crate::screen::AgentActivity>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conversation: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub conversation_reported: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace: Option<crate::workspace::WorkspaceRef>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

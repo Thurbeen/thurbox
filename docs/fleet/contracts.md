@@ -170,6 +170,9 @@ spec.outputs        optional: the structured outputs a result must carry
 spec.forge          optional: relay and draft overrides for declared changes
 spec.subscriptions  optional: the Boards whose new events reach the inbox,
                     one notice per subscription
+spec.resumeConversation
+                    optional: the conversation the first spawn resumes;
+                    it seeds status.conversation
 ```
 
 The spec is immutable once created, except `dispatch`, `forge` and
@@ -1206,7 +1209,8 @@ outlast it.
 
 - **exec:** every call is one bounded `<program> <verb>` of the
   [runtime protocol](../runtime/README.md#the-runtime-protocol), the program
-  chosen by the host. `spawn` is `start` of the harness profile's launch argv
+  chosen by the host. `spawn` is `start` of the harness profile's launch argv,
+  or of its resume argv on `spec.resumeConversation` for the first spawn,
   with the spawn's environment, `FLEET_SIGNAL_FILE` included; `revive` and
   `resume` are `start` of its resume argv. A session's id is its runtime key,
   `<keyPrefix>.<uid>`, so a restart keeps it. `ready`, `workspace_trust` and

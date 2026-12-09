@@ -189,6 +189,8 @@ pub struct SpawnSpec {
     pub environment_frozen: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub telemetry_args: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conversation: Option<String>,
 }
 
 impl SpawnSpec {

@@ -138,9 +138,15 @@ object through `fleet apply` on the Fleet that thurbox uses:
 - A session whose agent has no Fleet harness profile, such as a 2.x shell
   session, is not imported. A session whose agent gets a printed profile is
   imported. Write that profile before you dispatch the Task.
-- A Task cannot carry a 2.x conversation. The agent keeps a conversation
-  with the directory it ran in. The report prints the command that resumes
-  each one there, for example `cd /src/app-wt && claude --resume <id>`.
+- A session with no worktree keeps its 2.x conversation when its agent has a
+  resume command. Its Task runs in the same directory, and
+  `spec.resumeConversation` names the conversation. The Task's first spawn
+  resumes it.
+- A worktree session cannot keep its 2.x conversation. The agent keeps a
+  conversation with the directory it ran in, and the Task runs in a new
+  worktree. The report prints the command that resumes each one in its 2.x
+  directory, for example `cd /src/app-wt && claude --resume <id>`. It also
+  prints the id of a conversation whose agent has no resume command.
 - The 2.x worktree keeps its branch checked out. While it exists, the Task's
   worktree gets the branch `<branch>-2`, and uncommitted work stays in the
   2.x worktree. Do these steps in this order:

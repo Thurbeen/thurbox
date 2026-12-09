@@ -1634,6 +1634,96 @@ fn a_held_task_is_not_revived_and_unknown_is_not_lost() {
 }
 
 #[test]
+fn a_conversation_from_the_spec_that_cannot_resume_gives_way_to_a_new_one() {
+    let mut obj = briefed_with(&[], |st| {
+        st.conversation = Some("old".into());
+        st.brief = Some(fleet_api::task::BriefRecord {
+            key: "task/t/u7/brief".into(),
+            generation: 1,
+            recovered: false,
+        });
+    });
+    obj.spec["resumeConversation"] = json!("old");
+    let mut now = NOW;
+    for attempt in 1..=MAX_ATTEMPTS {
+        let (plan, st) = run_at(&obj, lost_obs(true), now);
+        assert_eq!(plan.effects[0].key, format!("task/t/u7/revive/{attempt}"));
+        assert!(
+            matches!(&plan.effects[0].action, Action::Revive { conversation: Some(c), .. } if c == "old"),
+            "{plan:#?}"
+        );
+        let mut st = st;
+        st.receipts.insert(
+            plan.effects[0].key.clone(),
+            Receipt {
+                action: "revive".into(),
+                at: now,
+                outcome: Observation::Known(EffectOutcome::Revived),
+            },
+        );
+        obj = with_status(&obj, &st);
+        now += RETRY_DELAY_MS;
+    }
+    let (plan, st) = run_at(&obj, lost_obs(true), now);
+    assert_eq!(plan.effects.len(), 1, "{plan:#?}");
+    assert!(
+        matches!(
+            &plan.effects[0].action,
+            Action::Revive {
+                conversation: None,
+                ..
+            }
+        ),
+        "{plan:#?}"
+    );
+    assert_eq!(st.conversation, None);
+    assert_eq!(st.retired_conversation.as_deref(), Some("old"));
+    assert_eq!(st.catch_up.as_deref(), Some("task/t/u7/rebrief/1"));
+    assert_eq!(cond(&st, "Restarted").reason, "Fresh");
+    assert_eq!(cond(&st, "NeedsAttention").reason, "CannotResume");
+    assert_ne!(cond(&st, "SessionLost").reason, "CannotResume");
+}
+
+#[test]
+fn a_conversation_from_the_spec_the_agent_reported_is_never_given_up() {
+    let mut obj = briefed_with(&[], |_| {});
+    obj.spec["resumeConversation"] = json!("old");
+    let reported = fleet_api::signal::Reported {
+        conversation: Some("old".into()),
+        ..Default::default()
+    };
+    let (_, st) = run(
+        &obj,
+        Observations {
+            find: live(),
+            signals: Some(Observation::Known(reported)),
+            ..Default::default()
+        },
+    );
+    assert_eq!(st.conversation.as_deref(), Some("old"));
+    obj = with_status(&obj, &st);
+    let mut now = NOW;
+    for _ in 1..=MAX_ATTEMPTS {
+        let (plan, st) = run_at(&obj, lost_obs(true), now);
+        let mut st = st;
+        st.receipts.insert(
+            plan.effects[0].key.clone(),
+            Receipt {
+                action: "revive".into(),
+                at: now,
+                outcome: Observation::Known(EffectOutcome::Revived),
+            },
+        );
+        obj = with_status(&obj, &st);
+        now += RETRY_DELAY_MS;
+    }
+    let (plan, st) = run_at(&obj, lost_obs(true), now);
+    assert!(plan.effects.is_empty(), "{plan:#?}");
+    assert_eq!(st.conversation.as_deref(), Some("old"));
+    assert_eq!(cond(&st, "SessionLost").reason, "CannotResume");
+}
+
+#[test]
 fn revives_wait_between_attempts_and_stop_once_the_session_cannot_resume() {
     let mut obj = briefed_with(&[], |_| {});
     let mut now = NOW;

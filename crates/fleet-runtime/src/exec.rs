@@ -1030,7 +1030,7 @@ impl Runtime for ExecRuntime {
 
     fn spawn(&self, spec: &SpawnSpec) -> Observation<EffectOutcome> {
         let argv = match spec.launch_argv() {
-            Ok(argv) => argv,
+            Ok(argv) => profile(&spec.harness).resume(&argv, spec.conversation.as_deref()),
             Err(why) => return Observation::Known(EffectOutcome::Failed { why }),
         };
         self.start(spec, &argv).map(|started| match started {
@@ -2278,6 +2278,7 @@ mod tests {
             env: BTreeMap::new(),
             environment_frozen: false,
             telemetry_args: Vec::new(),
+            conversation: None,
         };
         let session = runtime.session("local", "k");
         let outcome = runtime.restart(&session, Some("c1"), &launch);
@@ -2371,6 +2372,7 @@ mod tests {
                 env: BTreeMap::new(),
                 environment_frozen: false,
                 telemetry_args: Vec::new(),
+                conversation: None,
             },
             &["agent".to_string()],
         );

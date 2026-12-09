@@ -47,7 +47,7 @@ INSERT INTO sessions VALUES ('s1', 'Fix Login', 'claude', 'tmux', 'abc-123', '/s
 INSERT INTO sessions VALUES ('s2', 'notes', 'aider-x', 'ssh:devbox', NULL, '/home/me/notes', 2, NULL);
 INSERT INTO sessions VALUES ('s3', 'gone', 'claude', 'tmux', NULL, '/tmp/gone', 3, 99);
 INSERT INTO sessions VALUES ('s4', 'multi', 'claude', 'tmux', NULL, '/src/zeta-wt', 4, NULL);
-INSERT INTO sessions VALUES ('s5', 'fix-login', 'claude', 'tmux', NULL, '/src/other', 5, NULL);
+INSERT INTO sessions VALUES ('s5', 'fix-login', 'claude', 'tmux', 'def-456', '/src/other', 5, NULL);
 INSERT INTO sessions VALUES ('s6', 'win', 'claude', 'wsl:Ubuntu-22.04', NULL, '/home/me/win', 6, NULL);
 INSERT INTO sessions VALUES ('s7', 'term', 'shell', 'tmux', NULL, '/home/me', 7, NULL);
 INSERT INTO worktrees VALUES ('s1', '/src/app', '/src/app-wt', 'thurbox/fix-login', 1, NULL);
@@ -305,6 +305,7 @@ fn the_2x_state_becomes_fleet_objects_and_ready_to_paste_tables() {
         .has("Task/notes")
         .lacks("Task/gone")
         .has("cd /src/app-wt && claude --resume abc-123")
+        .lacks("def-456")
         .has("local time zone")
         .has("CronTask/off: it was disabled")
         .lacks("harnesses/claude.toml")
@@ -383,6 +384,8 @@ fn the_2x_state_becomes_fleet_objects_and_ready_to_paste_tables() {
         .fleet_json(&["get", "task", "fix-login-s5"])
         .expect("Task fix-login-s5");
     assert_eq!(twin["metadata"]["labels"]["thurbox.dev/name"], "fix-login");
+    assert_eq!(twin["spec"]["resumeConversation"], "def-456");
+    assert!(fix["spec"].get("resumeConversation").is_none(), "{fix:#}");
     let win = v2.fleet_json(&["get", "task", "win"]).expect("Task win");
     assert_eq!(win["spec"]["host"], "mux/ubuntu-22.04");
     assert!(v2.path("data/thurbox.db.migrated").exists());
