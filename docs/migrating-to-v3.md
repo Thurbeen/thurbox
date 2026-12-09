@@ -37,6 +37,7 @@ Two commands do the move, and neither deletes a 2.x file:
 | A Task's `spec.workspace` is an object: `dir` or `repositories`. | `spec.workspace` is a list of absolute URLs. `fleet apply` refuses the old shapes, and `fleet migrate` converts them. |
 | Sessions run on the `thurbox` tmux socket. | `runtime-mux` runs Task sessions on its own socket, `runtime-mux`. |
 | `hosts.toml` lists remote machines. | thurbox lists Fleets under `[fleets.<name>]` in `settings.toml`. A Fleet's runtime lists its places. |
+| `thurbox.db` keeps the theme, the `Ctrl+O` editor and the manual session order. | `interface.json` keeps them ([Files at a glance](thurbox/config.md#files-at-a-glance)). `thurbox-cli migrate` copies them. |
 | `agents.toml` defines agents. | Agents are Fleet's harness profiles ([Agents](thurbox/agents.md)). |
 | Automations in `thurbox.db`, and `thurbox-cli automation tick`. | Nothing in thurbox. Use a [CronTask](fleet/resources/cron-task.md) for an automation that starts an agent session. Use cron or a systemd timer for one that runs a command. |
 | `spec.model` and `runtime.modelEnv`. | No runtime passes a model. Fleet refuses a Task that sets `spec.model`. Set the model in the harness's own configuration. |
@@ -169,6 +170,11 @@ object through `fleet apply` on the Fleet that thurbox uses:
   ([CronTask](fleet/resources/cron-task.md#each-task-must-end-with-a-result)).
 - It removes the [retired keys](thurbox/config.md#retired-keys) from
   `settings.toml`, and keeps the file before as `settings.toml.v2`.
+- It copies the 2.x theme, `Ctrl+O` editor and editor mode into
+  `interface.json`, and the 2.x manual session order as the order of the
+  imported Tasks. It sets only a value that `interface.json` does not have
+  yet. A 2.x theme that thurbox 3.x does not ship gets a to-do: pick a theme
+  again with `Ctrl+Y`.
 - It prints a `[runtimes.mux.places.<name>]` table for each `hosts.toml` host,
   and a harness profile for each `agents.toml` agent that Fleet has no
   profile for. thurbox does not write Fleet's config: paste each table into
