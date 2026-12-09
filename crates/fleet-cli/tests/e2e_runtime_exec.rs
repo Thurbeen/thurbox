@@ -837,6 +837,21 @@ fn a_task_starts_and_is_released_through_runtime_mux() {
         Vec::<String>::new(),
         "the release removes the session's signal files"
     );
+    let key_locks: Vec<String> = fs::read_dir(&sockets.0)
+        .expect("socket dir")
+        .flat_map(|dir| {
+            fs::read_dir(dir.expect("entry").path())
+                .into_iter()
+                .flatten()
+        })
+        .map(|e| e.expect("entry").file_name().to_string_lossy().into_owned())
+        .filter(|name| name.contains(".key-") && name.ends_with(".lock"))
+        .collect();
+    assert_eq!(
+        key_locks,
+        Vec::<String>::new(),
+        "the release removes the session's key lock"
+    );
 }
 
 #[test]
