@@ -424,15 +424,25 @@ pub fn mod_name(dir: &Path, entry: &ModEntry) -> String {
     declared_name(dir, &entry.src, &entry.file).unwrap_or_else(|| entry.name().to_string())
 }
 
-pub fn entry_key(dir: &Path, key: &str) -> String {
-    read_lock(dir)
-        .ok()
-        .and_then(|lock| {
-            lock.mods
-                .into_iter()
-                .find(|entry| declared_name(dir, &entry.src, &entry.file).as_deref() == Some(key))
-        })
-        .map_or_else(|| key.to_string(), |entry| entry.file)
+pub fn entry_key(dir: &Path, key: &str) -> Result<String, String> {
+    if read_spec(dir)?.find(key).is_some() {
+        return Ok(key.to_string());
+    }
+    let declaring: Vec<String> = read_lock(dir)?
+        .mods
+        .into_iter()
+        .filter(|entry| declared_name(dir, &entry.src, &entry.file).as_deref() == Some(key))
+        .map(|entry| entry.file)
+        .collect();
+    match declaring.as_slice() {
+        [] => Ok(key.to_string()),
+        [file] => Ok(file.clone()),
+        several => Err(format!(
+            "{key} is the name of {} mods ({}) — name one by its file",
+            several.len(),
+            several.join(", ")
+        )),
+    }
 }
 
 fn repository_agent(dir: &Path, name: &str) -> Result<Option<AgentManifest>, String> {
@@ -1049,7 +1059,7 @@ fn withdraw_stale(
 }
 
 pub fn update(dir: &Path, key: Option<&str>) -> Result<Vec<EntryReport>, String> {
-    let key = key.map(|key| entry_key(dir, key));
+    let key = key.map(|key| entry_key(dir, key)).transpose()?;
     let key = key.as_deref();
     let spec = read_spec(dir)?;
     let mut lock = read_lock(dir)?;
@@ -1111,7 +1121,7 @@ pub fn update(dir: &Path, key: Option<&str>) -> Result<Vec<EntryReport>, String>
 }
 
 pub fn remove(dir: &Path, key: &str) -> Result<EntryReport, String> {
-    let removed = remove_from_spec(dir, &entry_key(dir, key))?;
+    let removed = remove_from_spec(dir, &entry_key(dir, key)?)?;
     let mut lock = read_lock(dir)?;
     let record = lock.forget(&removed.file);
 

@@ -1733,20 +1733,22 @@ fn mod_guide_lists_every_installed_mods_topics_and_matches() {
     assert!(one.human.contains("## Remove"), "{}", one.human);
 }
 
-fn rail_repository(root: &Path) -> PathBuf {
-    let repo = root.join("src").join("thurbox-zen-rail");
+fn cloned_mod(root: &Path, dir: &str, name: &str, pane_file: &str) -> PathBuf {
+    let repo = root.join("src").join(dir);
     std::fs::create_dir_all(repo.join("mods")).expect("mkdir");
     std::fs::write(
         repo.join("mod.toml"),
-        "name = \"zen-rail\"\n\
-         pane = { source = \"mods/56_zen_rail.lua\", path = \"mods/56_zen_rail.lua\" }\n\
-         [agent]\n\
-         recipe = \"RECIPE.md\"\n\
-         provides = [\"accounts\"]\n",
+        format!(
+            "name = \"{name}\"\n\
+             pane = {{ source = \"{pane_file}\", path = \"{pane_file}\" }}\n\
+             [agent]\n\
+             recipe = \"RECIPE.md\"\n\
+             provides = [\"accounts\"]\n"
+        ),
     )
     .expect("manifest");
-    std::fs::write(repo.join("mods/56_zen_rail.lua"), pane("zen-rail")).expect("pane");
-    std::fs::write(repo.join("RECIPE.md"), recipe("zen-rail")).expect("recipe");
+    std::fs::write(repo.join(pane_file), pane(name)).expect("pane");
+    std::fs::write(repo.join("RECIPE.md"), recipe(name)).expect("recipe");
     git(&repo, &["init", "--initial-branch=main"]);
     git(&repo, &["config", "user.email", "t@example.com"]);
     git(&repo, &["config", "user.name", "T"]);
@@ -1754,6 +1756,10 @@ fn rail_repository(root: &Path) -> PathBuf {
     git(&repo, &["add", "-A"]);
     git(&repo, &["commit", "-m", "seed"]);
     repo
+}
+
+fn rail_repository(root: &Path) -> PathBuf {
+    cloned_mod(root, "thurbox-zen-rail", "zen-rail", "mods/56_zen_rail.lua")
 }
 
 #[test]
@@ -1812,6 +1818,78 @@ fn mod_commands_name_a_cloned_mod_as_its_manifest_does() {
     assert!(removed.failure.is_none(), "{:?}", removed.json);
     assert!(removed.human.contains("## Remove"), "{}", removed.human);
     assert_eq!(removed.json["name"], "zen-rail");
+}
+
+#[test]
+fn mod_list_gives_a_cloned_mods_entry_its_manifest_name() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let _ui = interface(home.path());
+    install_reporting(format!("git+{}", rail_repository(home.path()).display()));
+
+    let listing = run(Action::List).expect("list runs");
+    let row = listing.json["files"]
+        .as_array()
+        .expect("files")
+        .iter()
+        .find(|row| row["file"] == "thurbox-zen-rail/mods/56_zen_rail.lua")
+        .expect("the rail is listed");
+    assert_eq!(row["entry"], "zen-rail");
+}
+
+#[test]
+fn an_entry_name_wins_over_a_cloned_mods_declared_name() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = interface(home.path());
+    install_reporting(
+        ledger_named(home.path(), "plain", "quota", "mods/50_quota.lua", "")
+            .display()
+            .to_string(),
+    );
+    install_reporting(format!(
+        "git+{}",
+        cloned_mod(
+            home.path(),
+            "thurbox-quota-plus",
+            "quota",
+            "mods/56_plus.lua"
+        )
+        .display()
+    ));
+
+    let removed = run(Action::Remove {
+        name: "quota".into(),
+    })
+    .expect("remove runs");
+    assert_eq!(
+        removed.json["file"], "mods/50_quota.lua",
+        "{:?}",
+        removed.json
+    );
+    assert!(ui.join("thurbox-quota-plus/mod.toml").is_file());
+}
+
+#[test]
+fn a_name_two_cloned_mods_declare_is_refused() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = interface(home.path());
+    for (dir, pane_file) in [
+        ("thurbox-a", "mods/10_a.lua"),
+        ("thurbox-b", "mods/20_b.lua"),
+    ] {
+        install_reporting(format!(
+            "git+{}",
+            cloned_mod(home.path(), dir, "twin", pane_file).display()
+        ));
+    }
+
+    let error = run(Action::Remove {
+        name: "twin".into(),
+    })
+    .expect_err("an ambiguous name is refused");
+    assert!(error.contains("thurbox-a/mods/10_a.lua"), "{error}");
+    assert!(error.contains("thurbox-b/mods/20_b.lua"), "{error}");
+    assert!(ui.join("thurbox-a/mod.toml").is_file());
+    assert!(ui.join("thurbox-b/mod.toml").is_file());
 }
 
 #[test]

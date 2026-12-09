@@ -544,7 +544,12 @@ fn list() -> Result<CommandOutput, String> {
             .map(|spec| {
                 spec.mods
                     .iter()
-                    .map(|entry| (entry.file.clone(), entry.name().to_string()))
+                    .map(|entry| {
+                        (
+                            entry.file.clone(),
+                            crate::kernel::packages::mod_name(&dir, entry),
+                        )
+                    })
                     .collect()
             })
             .unwrap_or_default();
@@ -847,7 +852,7 @@ fn guide(name: Option<&str>) -> Result<CommandOutput, String> {
     let entries: Vec<&crate::session::LockEntry> = match name {
         Some(name) => {
             let spec = crate::kernel::packages::read_spec(&dir)?;
-            let key = crate::kernel::packages::entry_key(&dir, name);
+            let key = crate::kernel::packages::entry_key(&dir, name)?;
             let entry = spec.find(&key).ok_or_else(|| {
                 format!(
                     "{name} is not listed in {}",
@@ -987,8 +992,8 @@ fn remove(name: &str) -> Result<CommandOutput, String> {
     let agent = crate::kernel::packages::read_spec(&dir)
         .ok()
         .and_then(|spec| {
-            spec.find(&crate::kernel::packages::entry_key(&dir, name))
-                .map(|entry| entry.file.clone())
+            let key = crate::kernel::packages::entry_key(&dir, name).ok()?;
+            spec.find(&key).map(|entry| entry.file.clone())
         })
         .and_then(|file| {
             let lock = crate::kernel::packages::read_lock(&dir).ok()?;
