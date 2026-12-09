@@ -21,10 +21,10 @@ function galleryCards(html) {
     }));
 }
 
-async function mediaProblem(url) {
+async function mediaProblem(url, request) {
   let response;
   try {
-    response = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(30000) });
+    response = await request(url, { redirect: 'follow', signal: AbortSignal.timeout(30000) });
   } catch (error) {
     return `${url} could not be fetched: ${error.message}`;
   }
@@ -34,10 +34,10 @@ async function mediaProblem(url) {
   return null;
 }
 
-async function brokenOfficialMedia(html) {
+export async function brokenOfficialMedia(html, request = fetch) {
   const problems = [];
   for (const { name, media } of galleryCards(html).filter((card) => card.official)) {
-    const problem = media ? await mediaProblem(media) : 'no preview';
+    const problem = media ? await mediaProblem(media, request) : 'no preview';
     if (problem) problems.push(`${name}: ${problem}`);
   }
   return problems;
