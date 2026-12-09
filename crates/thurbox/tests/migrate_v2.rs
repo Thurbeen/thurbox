@@ -749,4 +749,22 @@ fn an_import_with_a_refused_task_leaves_the_order_for_a_later_run() {
         .lacks("order:");
     assert!(v2.fleet_json(&["get", "task", "fix-login"]).is_some());
     assert!(!v2.path("config/interface.json").exists());
+
+    std::fs::write(&settings, &text).expect("settings");
+    v2.migrate(&[]).ok().has("Task/notes");
+    let interface: Value = serde_json::from_str(
+        &std::fs::read_to_string(v2.path("config/interface.json")).expect("interface.json"),
+    )
+    .expect("interface JSON");
+    assert_eq!(
+        interface["order"],
+        serde_json::json!([
+            "local:fix-login",
+            "local:notes",
+            "local:multi",
+            "local:fix-login-s5",
+            "local:win"
+        ]),
+        "{interface:#}"
+    );
 }
