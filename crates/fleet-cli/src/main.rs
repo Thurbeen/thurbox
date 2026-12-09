@@ -147,7 +147,9 @@ enum Command {
     )]
     Send {
         task: String,
-        #[arg(help = "The message, delivered as typed; it may start with a dash")]
+        #[arg(
+            help = "The message; it may start with a dash. It goes to the agent's inbox when the harness has one. A command such as /compact is typed"
+        )]
         #[arg(allow_hyphen_values = true, required_unless_present_any = ["retry", "drop"])]
         text: Option<String>,
         #[arg(help = "Queue an entry given up on again, under a new key, by its key")]

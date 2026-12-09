@@ -872,6 +872,37 @@ fn an_entry_goes_to_the_inbox_the_agent_reported_and_the_brief_is_typed() {
 }
 
 #[test]
+fn a_command_entry_is_typed_and_awaits_no_prompt_report() {
+    let obj = briefed_with(&[], |st| {
+        let mut command = entry("task/t/u7/send/1");
+        command.text = "/compact".into();
+        st.inbox = vec![command];
+    });
+    let reported = fleet_api::signal::Reported {
+        inbox: Some("/run/s.sock".into()),
+        ..Default::default()
+    };
+    let (plan, st) = run(
+        &obj,
+        Observations {
+            find: live(),
+            ready: Some(Observation::Known(true)),
+            workspace_trust: trusted(),
+            signals: Some(Observation::Known(reported)),
+            ..Default::default()
+        },
+    );
+    match &plan.effects[0].action {
+        Action::Brief { inbox, text, .. } => {
+            assert_eq!(text, "/compact");
+            assert_eq!(*inbox, None, "a command is typed");
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(!st.prompts.contains_key("task/t/u7/send/1"), "{st:#?}");
+}
+
+#[test]
 fn the_oldest_inbox_entry_is_sent_to_a_ready_session_under_its_key() {
     let obj = briefed_with(&["task/t/u7/send/1", "task/t/u7/send/2"], |_| {});
     assert_eq!(

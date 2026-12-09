@@ -3109,6 +3109,76 @@ fn a_message_claude_codes_socket_refuses_is_typed_instead() {
     );
 }
 
+const COMMAND_CLAUDE: &str = r#"#!/bin/bash
+export CLAUDE_CODE_MESSAGING_SOCKET="/tmp/fleet-inbox-cmd-$$.sock"
+trap 'rm -f "$CLAUDE_CODE_MESSAGING_SOCKET"' EXIT
+perl -MIO::Socket::UNIX -MJSON::PP -e '
+my $s = IO::Socket::UNIX->new(Type => SOCK_STREAM(), Local => $ARGV[0], Listen => 5) or die;
+while (my $c = $s->accept) {
+  while (my $line = <$c>) {
+    my $text = decode_json($line)->{message}{content};
+    open(my $log, ">>", "inbox.log") or die; print $log "$text\n"; close $log;
+    system("fleet", "signal", "prompt", encode_json({prompt => $text, session_id => "conv-1"}));
+    system("fleet", "signal", "idle");
+  }
+}' "$CLAUDE_CODE_MESSAGING_SOCKET" &
+while [ ! -S "$CLAUDE_CODE_MESSAGING_SOCKET" ]; do sleep 0.05; done
+fleet signal idle
+while IFS= read -r line; do
+  text=$(printf '%s' "$line" | tr -d '\033' | sed 's/\[20[01]~//g')
+  printf '%s\n' "$text" >> "$PWD/typed.log"
+  case "$text" in
+    /*) ;;
+    *) fleet signal prompt "{\"prompt\":\"$text\",\"session_id\":\"conv-1\"}" ;;
+  esac
+  fleet signal idle
+done
+"#;
+
+#[test]
+fn a_slash_command_is_typed_into_claude_codes_composer_not_posted_to_its_inbox() {
+    let (Some(program), Some(_)) = (runtime_mux(), tmux()) else {
+        return;
+    };
+    let sockets = Sockets::new("command");
+    let mut env = mux_env("runtime-mux-command", &program, &sockets);
+    stand_in(&mut env, "claude", "claude", COMMAND_CLAUDE);
+    let work = env.root.join("work").join("t1");
+    fs::create_dir_all(&work).expect("workspace");
+    let mut task = support::task("t1", true);
+    task["spec"]["brief"] = json!("Find the cause.");
+    task["spec"]["workspace"] = json!([format!("file://{}", work.display())]);
+    env.apply(json!([task])).ok();
+    reconcile_until(&env, "briefed", |env| {
+        env.get("t1")["status"]["phase"] == "Briefed"
+    });
+
+    env.fleet(&["send", "t1", "/compact"]).ok();
+    reconcile_until(&env, "the command delivered or given up", |env| {
+        let status = env.get("t1")["status"].clone();
+        status["deliveries"]["receipts"]
+            .as_array()
+            .is_some_and(|r| !r.is_empty())
+            || status["conditions"]
+                .as_array()
+                .is_some_and(|cs| cs.iter().any(|c| c["reason"] == "DeliveryUnconfirmed"))
+    });
+    let read = |name: &str| fs::read_to_string(work.join(name)).unwrap_or_default();
+    assert_eq!(read("inbox.log"), "", "nothing is posted to the inbox");
+    assert_eq!(read("typed.log"), "Find the cause.\n/compact\n");
+    let status = env.get("t1")["status"].clone();
+    assert_eq!(
+        status["deliveries"]["receipts"][0]["deliveredVia"], "input",
+        "{status:#}"
+    );
+    assert!(
+        status["conditions"].as_array().is_some_and(|cs| !cs
+            .iter()
+            .any(|c| c["type"] == "NeedsAttention" && c["status"] == "True")),
+        "{status:#}"
+    );
+}
+
 fn agent(name: &str) -> Option<PathBuf> {
     if std::env::var_os("FLEET_REAL_AGENTS").is_none_or(|v| v != "1") {
         eprintln!("skipping: drives the real {name}; set FLEET_REAL_AGENTS=1 to run it");

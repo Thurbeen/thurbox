@@ -77,6 +77,8 @@ pub struct Payload {
     pub conversation: Vec<String>,
     #[serde(default)]
     pub paste: Option<String>,
+    #[serde(default)]
+    pub command_prefix: Option<String>,
 }
 
 fn default_prompt_fields() -> Vec<String> {
@@ -93,6 +95,7 @@ impl Default for Payload {
             prompt: default_prompt_fields(),
             conversation: default_conversation_fields(),
             paste: None,
+            command_prefix: None,
         }
     }
 }
@@ -577,6 +580,15 @@ impl Profile {
             && !self.payload.prompt.is_empty()
     }
 
+    pub fn is_command(&self, text: &str) -> bool {
+        let Some(prefix) = self.payload.command_prefix.as_deref() else {
+            return false;
+        };
+        text.strip_prefix(prefix)
+            .and_then(|rest| rest.split(char::is_whitespace).next())
+            .is_some_and(|name| !name.is_empty() && !name.contains(prefix))
+    }
+
     pub fn trust(&self) -> Trust {
         self.trust.mode
     }
@@ -868,6 +880,18 @@ pub fn codex_trust_dialog(output: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_command_is_the_prefix_and_a_name_and_a_path_is_a_message() {
+        let claude = Profiles::bundled().get("claude");
+        for command in ["/compact", "/review 12", "/clear\n"] {
+            assert!(claude.is_command(command), "{command:?}");
+        }
+        for message in ["/tmp/x is full", "/ compact", "/", "please /compact", ""] {
+            assert!(!claude.is_command(message), "{message:?}");
+        }
+        assert!(!Profiles::bundled().get("codex").is_command("/compact"));
+    }
 
     #[test]
     fn claude_composer_is_its_placeholder_between_rules_with_the_cursor_after_its_prompt() {

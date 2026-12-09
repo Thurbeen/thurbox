@@ -470,7 +470,7 @@ impl Pass<'_, '_> {
         self.st.loose_prompts.remove(&key);
         let profile = fleet_api::harness::profile(&self.spec.harness);
         match &action {
-            Action::Brief { text, .. } if profile.prompt_hook() => {
+            Action::Brief { text, .. } if profile.prompt_hook() && !profile.is_command(text) => {
                 self.st
                     .prompts
                     .insert(key.clone(), fleet_api::signal::prompt_digest(text));
@@ -1368,17 +1368,14 @@ impl Pass<'_, '_> {
         attempt.idle_since = None;
         self.st.not_before = None;
         self.st.receipts.remove(key);
+        let profile = fleet_api::harness::profile(&self.spec.harness);
         let inbox = match &self.input.observations.signals {
-            Some(Observation::Known(r)) => {
+            Some(Observation::Known(r)) if !profile.is_command(&text) => {
                 let conversation = r
                     .conversation
                     .as_deref()
                     .filter(|c| self.st.retired_conversation.as_deref() != Some(*c));
-                fleet_api::harness::profile(&self.spec.harness).inbox(
-                    r.inbox.as_deref(),
-                    conversation,
-                    &text,
-                )
+                profile.inbox(r.inbox.as_deref(), conversation, &text)
             }
             _ => None,
         };

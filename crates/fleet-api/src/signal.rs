@@ -379,6 +379,7 @@ mod tests {
             prompt: vec!["user_message".into()],
             conversation: vec!["sessionID".into()],
             paste: None,
+            command_prefix: None,
         };
         let hook = json!({"user_message": "brief", "sessionID": "o1", "session_id": "no"});
         let s = Signal::from_hook_with(1, State::Prompt, Some(&hook), &fields);
