@@ -21,12 +21,13 @@ cron job or a systemd timer.
 
 Only a [worker result](task.md#worker-result) makes a Task Concluded.
 The harness of the template must call `fleet result` before its program
-exits. A program that exits without a result leaves the Task open:
+exits. When the program exits without a result, the Task does not become
+Concluded:
 
 1. Fleet sees a lost session and revives it. Each revive starts the
    program again.
 2. After three revives, the Task gets `NeedsAttention` with the reason
-   `CannotResume`. The Task stays not Concluded.
+   `CannotResume`. Fleet does not revive it again.
 3. The CronTask counts the Task in `active`. Under `Forbid`, it skips every
    later scheduled time.
 
