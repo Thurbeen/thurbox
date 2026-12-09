@@ -22,7 +22,8 @@ TaskController records it in `status.workspace`.
   remote's default branch, as a fetch just before shows it.
 - **Where it lives.** On the place, under the runtime's root:
   `<root>/<key>/<repository name>/`. For `runtime-mux` the default root is
-  `~/.local/share/runtime-mux/workspaces`.
+  `workspaces/` in its data directory, `~/.local/share/runtime-mux` by
+  default ([runtime-mux's workspaces](../../runtime/README.md#runtime-muxs-workspaces)).
 - **How a Task gets one.** Each Task gets its own, under its own key. Two
   Tasks never share a git worktree. Two Tasks can name the same `file://`
   directory: the runtime uses that directory as it is.

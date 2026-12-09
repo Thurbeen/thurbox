@@ -10,6 +10,10 @@ use crate::session::SessionRef;
 
 pub const SIGNAL_FILE_ENV: &str = "FLEET_SIGNAL_FILE";
 
+pub const TASK_ENV: &str = "FLEET_TASK";
+
+pub const TASK_UID_ENV: &str = "FLEET_TASK_UID";
+
 pub const MAX_LINE: usize = 4096;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

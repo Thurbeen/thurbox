@@ -2146,6 +2146,14 @@ impl Manager<'_> {
                 spawn.env = env;
                 spawn.telemetry_args = t.args;
             }
+            spawn.env.insert(
+                fleet_api::signal::TASK_ENV.to_string(),
+                obj.metadata.name.clone(),
+            );
+            spawn.env.insert(
+                fleet_api::signal::TASK_UID_ENV.to_string(),
+                obj.metadata.uid.clone(),
+            );
             if let Some(file) = self.signals.and_then(|s| s.file(&spawn.host, &spawn.key)) {
                 spawn.env.insert(
                     fleet_api::event::EVENT_FILE_ENV.to_string(),

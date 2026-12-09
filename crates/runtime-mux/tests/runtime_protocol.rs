@@ -48,6 +48,7 @@ impl Runtime {
         let mut command = Command::new(program);
         self.server.scope(&mut command);
         command.env("XDG_DATA_HOME", self.server.tmpdir().join("data"));
+        command.env_remove("RUNTIME_MUX_DATA_DIR");
         command.envs(self.env.iter().map(|(k, v)| (k, v)));
         command
             .arg(verb)
@@ -494,6 +495,31 @@ fn a_stop_on_another_server_keeps_a_started_keys_record() {
     );
 }
 
+#[test]
+fn the_data_directory_override_holds_the_start_records() {
+    let Some(mut rt) = Runtime::new() else { return };
+    let data = rt.server.tmpdir().join("mux-data");
+    rt.env
+        .push(("RUNTIME_MUX_DATA_DIR".into(), data.display().to_string()));
+    started(&rt.start("kept-here", &["sleep", "300"]));
+    assert!(data.join("started").is_dir(), "no start record in {data:?}");
+    let xdg = rt.server.tmpdir().join("data/runtime-mux");
+    assert!(
+        !xdg.exists(),
+        "a record landed under XDG_DATA_HOME: {xdg:?}"
+    );
+}
+
+#[test]
+fn a_relative_data_directory_override_is_ignored() {
+    let Some(mut rt) = Runtime::new() else { return };
+    rt.env
+        .push(("RUNTIME_MUX_DATA_DIR".into(), "relative-data".into()));
+    started(&rt.start("kept-in-xdg", &["sleep", "300"]));
+    let xdg = rt.server.tmpdir().join("data/runtime-mux/started");
+    assert!(xdg.is_dir(), "no start record under XDG_DATA_HOME: {xdg:?}");
+}
+
 fn kill_runtime_server(rt: &Runtime) {
     Command::new("tmux")
         .env("TMUX_TMPDIR", rt.server.tmpdir())
@@ -856,6 +882,8 @@ fn concurrent_starts_under_different_tmpdirs_leave_one_process() {
             .env_remove("THURBOX_SOCKET")
             .env_remove("THURBOX_SOCKET_FOR")
             .env("TMPDIR", &tmpdir)
+            .env("XDG_DATA_HOME", tmpdir.join("data"))
+            .env_remove("RUNTIME_MUX_DATA_DIR")
             .env("RUNTIME_MUX_SOCKET", &server.0)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -914,6 +942,8 @@ fn a_start_killed_holding_the_lock_does_not_block_the_next_one() {
         .arg("start")
         .env_remove("TMUX")
         .env_remove("RUNTIME_MUX_SOCKET")
+        .env("XDG_DATA_HOME", rt.server.tmpdir().join("data"))
+        .env_remove("RUNTIME_MUX_DATA_DIR")
         .env("PATH", format!("{}:{path}", hang.display()))
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
