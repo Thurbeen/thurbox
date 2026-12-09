@@ -35,7 +35,7 @@ Two commands do the move, and neither deletes a 2.x file:
 | Sessions run on the `thurbox` tmux socket. | `runtime-mux` runs Task sessions on its own socket, `runtime-mux`. |
 | `hosts.toml` lists remote machines. | thurbox lists Fleets under `[fleets.<name>]` in `settings.toml`. A Fleet's runtime lists its places. |
 | `agents.toml` defines agents. | Agents are Fleet's harness profiles ([Agents](thurbox/agents.md)). |
-| Automations in `thurbox.db`, and `thurbox-cli automation tick`. | Nothing in thurbox. Use a [CronTask](fleet/resources/cron-task.md). |
+| Automations in `thurbox.db`, and `thurbox-cli automation tick`. | Nothing in thurbox. Use a [CronTask](fleet/resources/cron-task.md) for an automation that starts an agent session. Use cron or a systemd timer for one that runs a command. |
 | `spec.model` and `runtime.modelEnv`. | No runtime passes a model. Fleet refuses a Task that sets `spec.model`. Set the model in the harness's own configuration. |
 | VEGA ships inside Fleet 2, and `fleet init` writes its workspace. | VEGA installs from [its own repository](https://github.com/Thurbeen/vega). |
 
@@ -149,7 +149,15 @@ object through `fleet apply` on the Fleet that thurbox uses:
   UTC, becomes a CronTask with `spec.suspend = true`. The report names each
   other automation: one that sends to a session, runs a command, runs once,
   or runs in another time zone. 2.x ran an automation with no time zone in
-  the machine's local time. Write a CronTask for each one by hand.
+  the machine's local time. Write a CronTask by hand for each one that
+  starts a session on a schedule. A Task has no start time: for one that
+  runs once, run `fleet apply` on a Task with `spec.dispatch = true` at that
+  time, from a one-shot systemd timer or `at`. For one that sends to a
+  session, run `fleet send` from cron or a systemd timer. Run one that runs
+  a command from cron or a systemd timer too: a CronTask's Task is
+  Concluded only when its harness calls `fleet result`, and a plain command
+  never does
+  ([CronTask](fleet/resources/cron-task.md#each-task-must-end-with-a-result)).
 - It removes the [retired keys](thurbox/config.md#retired-keys) from
   `settings.toml`, and keeps the file before as `settings.toml.v2`.
 - It prints a `[runtimes.mux.places.<name>]` table for each `hosts.toml` host,
