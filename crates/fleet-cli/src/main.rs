@@ -1111,8 +1111,7 @@ fn run(cli: Cli) -> Result<(), Failure> {
             .ok_or_else(|| fail("no data directory: set data.dir in the config file"))?;
         let store = FileStore::open(&data_dir)?;
         default_task_config(&store)?;
-        ensure_board(&store, fleet_api::board::SHARED)?;
-        ensure_board(&store, fleet_api::board::FLEET)?;
+        ensure_boards(&store)?;
         let harnesses = harness_dir(Some(&path));
         let user = user_profiles(harnesses.as_deref(), true).map_err(fail)?;
         let profiles = fleet_api::harness::Profiles::bundled().with(user);
@@ -2214,6 +2213,10 @@ fn serve_up(
         "reconciling all Tasks; config {}; Ctrl-C stops Fleet and retains sessions",
         config_path.display()
     );
+    if !boards_ensured(|| ensure_boards(file_store), &stopped, poll_ms) {
+        println!("Fleet stopped; Tasks and sessions retained");
+        return Ok(());
+    }
     let mut last = Vec::new();
     let mut wake_before_sweep = file_store.last_wake();
     let mut profiles = ProfileWatch::new(harness_dir(Some(config_path)));
@@ -2278,6 +2281,32 @@ fn serve_up(
     )?;
     println!("Fleet stopped; Tasks and sessions retained");
     Ok(())
+}
+
+fn boards_ensured(
+    mut ensure: impl FnMut() -> Result<(), StoreError>,
+    stopped: &std::sync::atomic::AtomicBool,
+    poll_ms: u64,
+) -> bool {
+    let mut told = None;
+    loop {
+        let why = match ensure() {
+            Ok(()) => return true,
+            Err(e @ (StoreError::Full(_) | StoreError::Busy(_))) => e.to_string(),
+            Err(e) => {
+                eprintln!("could not ensure Boards shared and fleet: {e}");
+                return true;
+            }
+        };
+        if told.as_ref() != Some(&why) {
+            eprintln!("waiting for Boards shared and fleet before the first sweep: {why}");
+            supervisor::tell(supervisor::Phase::Paused(&why));
+            told = Some(why);
+        }
+        if !wait_unless_stopped(stopped, poll_ms, || false) {
+            return false;
+        }
+    }
 }
 
 fn wait_unless_stopped(
@@ -2956,8 +2985,7 @@ fn cmd_migrate(path: &Path, dry_run: bool) -> Result<(), Failure> {
     if !dry_run {
         let seed = |store: &dyn Store| {
             default_task_config(store)
-                .and_then(|()| ensure_board(store, fleet_api::board::SHARED))
-                .and_then(|()| ensure_board(store, fleet_api::board::FLEET))
+                .and_then(|()| ensure_boards(store).map_err(Failure::from))
                 .map_err(|f| f.message)
         };
         migration.run(&seed).map_err(fail)?;
@@ -2966,18 +2994,20 @@ fn cmd_migrate(path: &Path, dry_run: bool) -> Result<(), Failure> {
     Ok(())
 }
 
-fn ensure_board(store: &dyn Store, name: &str) -> Result<(), Failure> {
-    use fleet_api::board::{BoardSpec, KIND};
-    let obj: Object = serde_json::from_value(json!({
-        "apiVersion": fleet_api::API_VERSION,
-        "kind": KIND,
-        "metadata": {"name": name},
-        "spec": BoardSpec::default(),
-    }))
-    .map_err(|e| fail(e.to_string()))?;
-    match fleet_manager::verbs::apply(store, obj, &BTreeSet::new(), true) {
-        Ok(_) | Err(StoreError::AlreadyExists(_)) => Ok(()),
-        Err(e) => Err(e.into()),
+fn ensure_boards(store: &dyn Store) -> Result<(), StoreError> {
+    let shared = fleet_manager::verbs::ensure_board(store, fleet_api::board::SHARED);
+    let fleet = fleet_manager::verbs::ensure_board(store, fleet_api::board::FLEET);
+    boards_outcome(fleet, shared)
+}
+
+fn boards_outcome(
+    fleet: Result<(), StoreError>,
+    shared: Result<(), StoreError>,
+) -> Result<(), StoreError> {
+    match (fleet, shared) {
+        (Err(e @ (StoreError::Full(_) | StoreError::Busy(_))), _)
+        | (_, Err(e @ (StoreError::Full(_) | StoreError::Busy(_)))) => Err(e),
+        (fleet, shared) => fleet.and(shared),
     }
 }
 
@@ -3498,6 +3528,15 @@ fn cmd_doctor(
             &data_dir.display().to_string(),
             Err(e.to_string()),
         )),
+    }
+    if FileStore::holds_store(data_dir) {
+        for name in [fleet_api::board::SHARED, fleet_api::board::FLEET] {
+            let found = match FileStore::peek_object(data_dir, fleet_api::board::KIND, name) {
+                Observation::Known(board) => Ok(board.is_some()),
+                Observation::Unknown { why } => Err(why),
+            };
+            checks.push(doctor::board(name, found));
+        }
     }
     let manager = manager_lease(None, false, Some(data_dir.to_path_buf()));
     checks.push(doctor::versions(
@@ -4671,6 +4710,68 @@ fn print_json(v: &Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_board_error_that_clears_wins_over_one_that_does_not() {
+        let torn = || Err(StoreError::Unknown("torn".into()));
+        let full = || Err(StoreError::Full("disk".into()));
+        assert!(matches!(
+            boards_outcome(torn(), full()),
+            Err(StoreError::Full(_))
+        ));
+        assert!(matches!(
+            boards_outcome(full(), torn()),
+            Err(StoreError::Full(_))
+        ));
+        assert!(matches!(
+            boards_outcome(Err(StoreError::Unknown("fleet".into())), Err(StoreError::Unknown("shared".into()))),
+            Err(StoreError::Unknown(why)) if why == "fleet"
+        ));
+        assert!(matches!(
+            boards_outcome(Ok(()), torn()),
+            Err(StoreError::Unknown(_))
+        ));
+        assert!(boards_outcome(Ok(()), Ok(())).is_ok());
+    }
+
+    #[test]
+    fn up_waits_through_a_full_store_and_serves_past_an_error_that_does_not_clear() {
+        let stopped = std::sync::atomic::AtomicBool::new(false);
+        let mut tries = 0;
+        let ensured = boards_ensured(
+            || {
+                tries += 1;
+                match tries {
+                    1 => Err(StoreError::Full("disk".into())),
+                    2 => Err(StoreError::Busy("lock".into())),
+                    _ => Ok(()),
+                }
+            },
+            &stopped,
+            1,
+        );
+        assert!(ensured);
+        assert_eq!(tries, 3);
+
+        let mut tries = 0;
+        let ensured = boards_ensured(
+            || {
+                tries += 1;
+                Err(StoreError::Unknown("torn".into()))
+            },
+            &stopped,
+            1,
+        );
+        assert!(ensured);
+        assert_eq!(tries, 1);
+
+        stopped.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert!(!boards_ensured(
+            || Err(StoreError::Full("disk".into())),
+            &stopped,
+            1
+        ));
+    }
 
     #[test]
     fn a_lease_ttl_must_outlast_an_operation_after_a_skipped_renewal() {

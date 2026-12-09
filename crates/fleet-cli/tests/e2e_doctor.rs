@@ -28,6 +28,7 @@ text = '{{"version":{{version}}}}'
 
 fn setup(name: &str) -> Env {
     let mut env = Env::new(name);
+    env.fleet(&["init"]).ok();
     let harnesses = env.root.join("harnesses");
     fs::create_dir_all(&harnesses).expect("harnesses");
     fs::write(harnesses.join("stub.toml"), stub_profile(1)).expect("profile");
@@ -160,6 +161,7 @@ fn left_behind(
     std::collections::BTreeMap<PathBuf, Option<Vec<u8>>>,
 ) {
     let env = Env::new(name);
+    env.fleet(&["init"]).ok();
     let harnesses = env.root.join("harnesses");
     fs::create_dir_all(&harnesses).expect("harnesses");
     let profile = format!(

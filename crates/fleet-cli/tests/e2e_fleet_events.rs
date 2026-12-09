@@ -1,6 +1,7 @@
 mod support;
 
 use serde_json::{Value, json};
+use std::time::{Duration, Instant};
 use support::{Env, task};
 
 const CONTROLLER: &str = "controller/task-controller";
@@ -73,7 +74,7 @@ fn init_ensures_the_fleet_board_beside_the_shared_one() {
     assert_eq!(
         board["spec"],
         json!({
-            "retention": {"maxAgeSeconds": 604_800, "maxCount": 10_000},
+            "retention": {"maxAgeSeconds": 604_800, "maxCount": 200_000},
             "maxDataBytes": 16_384
         })
     );
@@ -412,4 +413,101 @@ fn without_board_fleet_the_events_are_skipped_and_counted_and_nothing_fails() {
         record["lastSkipped"].as_str().unwrap().contains("/phase/"),
         "{record:#}"
     );
+}
+
+struct Up(std::process::Child);
+
+impl Drop for Up {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn board_fleet_max_count_once_up(env: &Env, want: u64) -> Option<u64> {
+    let _up = Up(env.spawn(&["up", "--poll-ms", "100"]));
+    let deadline = Instant::now() + Duration::from_secs(40);
+    let mut seen = None;
+    while Instant::now() < deadline && seen != Some(want) {
+        let got = env.fleet(&["get", "board", "fleet"]);
+        if got.code == Some(0) {
+            seen = got.json()["spec"]["retention"]["maxCount"].as_u64();
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    seen
+}
+
+fn doctor_check(report: &Value, name: &str) -> Value {
+    report["checks"]
+        .as_array()
+        .expect("checks")
+        .iter()
+        .find(|c| c["area"] == "store" && c["name"] == name)
+        .unwrap_or_else(|| panic!("no store check for {name}: {report:#}"))
+        .clone()
+}
+
+#[test]
+fn a_store_without_board_fleet_fails_doctor_until_up_recreates_it() {
+    let env = fleet_env("fleet-board-heal");
+    env.fleet(&["delete", "board", "fleet"]).ok();
+
+    let run = env.fleet(&["doctor", "--json"]);
+    run.code(1);
+    let report = run.json();
+    let check = doctor_check(&report, "board fleet");
+    assert_eq!(check["level"], "fail", "{report:#}");
+    assert!(
+        check["hint"]
+            .as_str()
+            .is_some_and(|h| h.contains("fleet init")),
+        "{report:#}"
+    );
+    assert_eq!(doctor_check(&report, "board shared")["level"], "ok");
+
+    assert_eq!(board_fleet_max_count_once_up(&env, 200_000), Some(200_000));
+    let report = env.fleet(&["doctor", "--json"]).json();
+    assert_eq!(doctor_check(&report, "board fleet")["level"], "ok");
+}
+
+#[test]
+fn up_raises_board_fleet_left_on_the_old_default_retention() {
+    let env = fleet_env("fleet-board-raise");
+    env.apply(json!({
+        "apiVersion": "fleet/v1alpha1",
+        "kind": "Board",
+        "metadata": {"name": "fleet"},
+        "spec": {
+            "retention": {"maxAgeSeconds": 604_800, "maxCount": 10_000},
+            "maxDataBytes": 16_384
+        }
+    }))
+    .ok();
+    assert_eq!(board_fleet_max_count_once_up(&env, 200_000), Some(200_000));
+}
+
+#[test]
+fn a_torn_board_shared_warns_in_doctor_and_up_still_makes_board_fleet() {
+    let env = fleet_env("fleet-board-torn");
+    env.fleet(&["delete", "board", "fleet"]).ok();
+    env.apply(task("a", true)).ok();
+    std::fs::write(env.object_path("Board", "shared"), "{\"torn").unwrap();
+
+    let report = env.fleet(&["doctor", "--json"]).json();
+    assert_eq!(
+        doctor_check(&report, "board shared")["level"],
+        "warn",
+        "{report:#}"
+    );
+
+    let _up = Up(env.spawn(&["up", "--poll-ms", "100"]));
+    let deadline = Instant::now() + Duration::from_secs(40);
+    while env.status("a")["phase"] != "Briefed" {
+        assert!(Instant::now() < deadline, "{:#}", env.status("a"));
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    env.fleet(&["get", "board", "fleet"]).ok();
+    let record = env.get("a")["status"]["fleetEvents"].clone();
+    assert!(record["skipped"].is_null(), "{record:#}");
 }

@@ -10,6 +10,7 @@ pub const FLEET: &str = "fleet";
 
 pub const DEFAULT_MAX_AGE_SECONDS: u64 = 7 * 24 * 60 * 60;
 pub const DEFAULT_MAX_COUNT: u64 = 10_000;
+pub const FLEET_MAX_COUNT: u64 = 200_000;
 pub const DEFAULT_MAX_DATA_BYTES: u64 = 16 * 1024;
 
 pub const MAX_COUNT_LIMIT: u64 = 1_000_000;
@@ -33,6 +34,19 @@ impl Default for BoardSpec {
             max_data_bytes: DEFAULT_MAX_DATA_BYTES,
         }
     }
+}
+
+pub fn bundled_spec(board: &str) -> BoardSpec {
+    let mut spec = BoardSpec::default();
+    if board == FLEET {
+        spec.retention.max_count = FLEET_MAX_COUNT;
+    }
+    spec
+}
+
+pub fn healed_spec(board: &str, current: &BoardSpec) -> Option<BoardSpec> {
+    let bundled = bundled_spec(board);
+    (*current == BoardSpec::default() && *current != bundled).then_some(bundled)
 }
 
 impl BoardSpec {
@@ -116,8 +130,20 @@ fn first_seq() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     use serde_json::json;
 
+    #[test]
+    fn board_fleet_on_the_old_default_heals_and_a_chosen_spec_stays() {
+        let raised = healed_spec(FLEET, &BoardSpec::default()).expect("healed");
+        assert_eq!(raised.retention.max_count, FLEET_MAX_COUNT);
+        assert_eq!(healed_spec(FLEET, &raised), None);
+        let mut chosen = BoardSpec::default();
+        chosen.retention.max_count = 50_000;
+        assert_eq!(healed_spec(FLEET, &chosen), None);
+        assert_eq!(healed_spec(SHARED, &BoardSpec::default()), None);
+        assert!(bundled_spec(FLEET).validate().is_ok());
+    }
     #[test]
     fn an_empty_spec_takes_the_defaults() {
         let spec: BoardSpec = serde_json::from_value(json!({})).unwrap();

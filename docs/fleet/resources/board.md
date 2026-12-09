@@ -15,7 +15,12 @@ and only the store's typed append writes the log.
 
 `fleet init` makes the Board `shared`, and `fleet event` uses it when you
 give no `--board`. `fleet init` also makes the Board `fleet`, where
-TaskController and WorkflowController publish Fleet's own events. See
+TaskController and WorkflowController publish Fleet's own events. `fleet up`
+makes each of the two Boards again when it is missing, so a store from an
+older release gets them at the next start. While the store is full or busy,
+`fleet up` waits and reconciles nothing. Any other error, such as a Board
+record that cannot be read, does not stop it: `fleet up` prints why and goes
+on, and `fleet doctor` warns about that Board. See
 [Board `fleet`](#board-fleet). Write a Board of your own when a group of events needs
 other limits, or when its readers must not see other events.
 
@@ -58,8 +63,25 @@ Retention runs only when someone publishes to the Board, and it drops whole
 segments. Until the next publish, a read can still show events that are
 older than `maxAgeSeconds`.
 
-The `shared` and `fleet` Boards that `fleet init` makes have the default
-values.
+The Board `shared` that `fleet init` makes has the default values. The
+Board `fleet` has the default values, except `retention.maxCount`, which is
+200000.
+
+To size `maxCount`, multiply the events a day by the days to keep. Each Task
+publishes about 6 events to the Board `fleet`. A CronTask that runs each
+minute makes 1440 Tasks a day, so about 8640 events a day. The 200000
+events of the Board `fleet` keep 7 days of about 3 such CronTasks. Apply a
+larger `maxCount` for more, up to 1000000.
+
+A larger `maxCount` makes each keyed publish slower. To find a key that
+the Board already holds, the store reads the keys of every segment of the
+Board, and it holds the store's lock while it reads. Each Task publishes
+its events to the Board `fleet` with keys. On a full Board, one keyed
+publish took about 5 ms at 10000 events and about 94 ms at 200000.
+
+`fleet init` and `fleet up` change the Board `fleet` to 200000 only when its
+spec has all the default values, as `fleet init` made it before. They do not
+change a spec that you applied.
 
 ## Status
 
@@ -364,8 +386,9 @@ These rules apply:
 - When the Board refuses an event, such as when the Board `fleet` does not
   exist or its `maxDataBytes` is too small, TaskController skips that event.
   It counts it in `status.fleetEvents.skipped` and writes its key and why in
-  `lastSkipped`. A skipped event is not published again. Run `fleet init`
-  to make a missing Board `fleet`.
+  `lastSkipped`. A skipped event is not published again. Run `fleet init`,
+  or start `fleet up` again, to make a missing Board `fleet`. `fleet doctor`
+  fails while the Board is missing.
 - `pending` holds at most 64 phase events. A new one past 64 drops the
   oldest. A gap in the numbers of the phase keys shows a dropped event.
 - A Task that a release removes in one pass still publishes its change to

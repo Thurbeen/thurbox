@@ -122,6 +122,10 @@ apply ──▶ Scheduled ──(each scheduled time)──▶ create a Task, or
   for a time before it existed.
 - When the manager was down for several scheduled times, only the latest
   one is decided. The earlier ones are dropped.
+- Each Task publishes about 6 events to the
+  [Board `fleet`](board.md#board-fleet). A CronTask that runs each minute
+  publishes about 8640 events a day. Size the Board's `retention.maxCount`
+  for all your CronTasks, as the [Board page](board.md#spec) says.
 - A CronTask has no finalizer. A delete removes it at once.
 - The Tasks of a deleted CronTask stay. A Task holds a session and maybe
   work that is not merged, so Fleet does not delete it for you. Delete the

@@ -199,11 +199,11 @@ impl FileStore {
     }
 
     fn kind_dir(&self, kind: &str) -> PathBuf {
-        self.root.join("objects").join(kind)
+        kind_dir_in(&self.root, kind)
     }
 
     fn object_path(&self, kind: &str, name: &str) -> PathBuf {
-        self.kind_dir(kind).join(format!("{name}.json"))
+        object_path_in(&self.root, kind, name)
     }
 
     fn lock(&self) -> Result<LockGuard, StoreError> {
@@ -285,6 +285,20 @@ impl FileStore {
 
     fn read_lease(&self) -> Result<Option<LeaseToken>, StoreError> {
         FileStore::peek_lease(&self.root)
+    }
+
+    pub fn holds_store(root: &Path) -> bool {
+        root.join("store.json").exists()
+    }
+
+    pub fn peek_object(root: &Path, kind: &str, name: &str) -> Observation<Option<Object>> {
+        let reader = FileStore {
+            root: root.to_path_buf(),
+            clock: Arc::new(SystemClock),
+            plugins: BTreeMap::new(),
+            plugin_rights: BTreeMap::new(),
+        };
+        read_object(&reader, &object_path_in(root, kind, name), kind, name)
     }
 
     pub fn peek_lease(root: &Path) -> Result<Option<LeaseToken>, StoreError> {
@@ -393,6 +407,14 @@ fn encode(obj: &Object) -> Result<Vec<u8>, StoreError> {
         serde_json::to_vec_pretty(obj).map_err(|e| StoreError::Invalid(e.to_string()))?;
     bytes.push(b'\n');
     Ok(bytes)
+}
+
+fn kind_dir_in(root: &Path, kind: &str) -> PathBuf {
+    root.join("objects").join(kind)
+}
+
+fn object_path_in(root: &Path, kind: &str, name: &str) -> PathBuf {
+    kind_dir_in(root, kind).join(format!("{name}.json"))
 }
 
 fn io_failure(path: &Path, e: io::Error) -> StoreError {

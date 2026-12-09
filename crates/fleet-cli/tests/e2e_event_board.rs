@@ -2225,3 +2225,150 @@ fn a_subscription_behind_a_long_backlog_renews_the_lease_before_each_page() {
         3000
     );
 }
+
+struct PublishAfterFirstRead<'a> {
+    inner: &'a fleet_store::FileStore,
+    reads: std::cell::Cell<u32>,
+}
+
+impl Store for PublishAfterFirstRead<'_> {
+    fn get(&self, kind: &str, name: &str) -> Observation<Option<Object>> {
+        let read = self.inner.get(kind, name);
+        self.reads.set(self.reads.get() + 1);
+        if self.reads.get() == 1 {
+            let note = Publish {
+                event_type: "note".into(),
+                subject: None,
+                key: None,
+                correlation: None,
+                data: json!(null),
+            };
+            let source = Source::Cli(CliSource::new("racer").unwrap());
+            self.inner
+                .append_events(name, &source, vec![note], FieldManager::Cli, None)
+                .expect("publish");
+        }
+        read
+    }
+    fn list(&self, kind: &str) -> Observation<Vec<Object>> {
+        self.inner.list(kind)
+    }
+    fn validate(&self, obj: &Object) -> Result<(), StoreError> {
+        self.inner.validate(obj)
+    }
+    fn create(&self, obj: Object, by: FieldManager) -> Result<Object, StoreError> {
+        self.inner.create(obj, by)
+    }
+    fn update_spec(
+        &self,
+        kind: &str,
+        name: &str,
+        spec: Value,
+        labels: Option<std::collections::BTreeMap<String, String>>,
+        expected: u64,
+        by: FieldManager,
+    ) -> Result<Object, StoreError> {
+        self.inner
+            .update_spec(kind, name, spec, labels, expected, by)
+    }
+    fn update_status(
+        &self,
+        _: &str,
+        _: &str,
+        _: Value,
+        _: u64,
+        _: FieldManager,
+        _: Option<&LeaseToken>,
+    ) -> Result<Object, StoreError> {
+        unreachable!()
+    }
+    fn delete(&self, _: &str, _: &str, _: FieldManager) -> Result<DeleteOutcome, StoreError> {
+        unreachable!()
+    }
+    fn delete_fenced(
+        &self,
+        _: &str,
+        _: &str,
+        _: &str,
+        _: u64,
+        _: FieldManager,
+        _: &LeaseToken,
+    ) -> Result<DeleteOutcome, StoreError> {
+        unreachable!()
+    }
+    fn append_inbox(
+        &self,
+        _: &str,
+        _: fleet_api::inbox::InboxEntry,
+        _: u64,
+        _: FieldManager,
+        _: Option<&LeaseToken>,
+    ) -> Result<Object, StoreError> {
+        unreachable!()
+    }
+    fn record_delivery(
+        &self,
+        _: &str,
+        _: Value,
+        _: fleet_api::inbox::DeliveryReceipt,
+        _: u64,
+        _: FieldManager,
+        _: &LeaseToken,
+    ) -> Result<Object, StoreError> {
+        unreachable!()
+    }
+    fn record_relay(
+        &self,
+        _: &str,
+        _: Value,
+        _: Vec<fleet_api::inbox::InboxEntry>,
+        _: u64,
+        _: FieldManager,
+        _: &LeaseToken,
+    ) -> Result<Object, StoreError> {
+        unreachable!()
+    }
+    fn remove_finalizer(
+        &self,
+        _: &str,
+        _: &str,
+        _: &str,
+        _: u64,
+        _: FieldManager,
+        _: &LeaseToken,
+    ) -> Result<DeleteOutcome, StoreError> {
+        unreachable!()
+    }
+    fn acquire_lease(&self, _: &str, _: u64) -> Result<LeaseToken, StoreError> {
+        unreachable!()
+    }
+    fn renew_lease(&self, _: &LeaseToken, _: u64) -> Result<LeaseToken, StoreError> {
+        unreachable!()
+    }
+    fn release_lease(&self, _: &LeaseToken) -> Result<(), StoreError> {
+        unreachable!()
+    }
+}
+
+#[test]
+fn a_publish_between_the_read_and_the_raise_does_not_cancel_the_raise() {
+    let env = board_env("board-raise-race");
+    env.apply(json!({
+        "apiVersion": "fleet/v1alpha1",
+        "kind": "Board",
+        "metadata": {"name": "fleet"},
+        "spec": {
+            "retention": {"maxAgeSeconds": 604_800, "maxCount": 10_000},
+            "maxDataBytes": 16_384
+        }
+    }))
+    .ok();
+    let inner = fleet_store::FileStore::open(&env.data).expect("store");
+    let racing = PublishAfterFirstRead {
+        inner: &inner,
+        reads: std::cell::Cell::new(0),
+    };
+    fleet_manager::verbs::ensure_board(&racing, "fleet").expect("ensure");
+    let board = env.fleet(&["get", "board", "fleet"]).ok().json();
+    assert_eq!(board["spec"]["retention"]["maxCount"], 200_000, "{board:#}");
+}
