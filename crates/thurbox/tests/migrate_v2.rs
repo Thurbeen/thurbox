@@ -417,6 +417,7 @@ fn the_2x_state_becomes_fleet_objects_and_ready_to_paste_tables() {
     let win = v2.fleet_json(&["get", "task", "win"]).expect("Task win");
     assert_eq!(win["spec"]["host"], "mux/ubuntu-22.04");
     assert!(v2.path("data/thurbox.db.migrated").exists());
+    assert!(!v2.path("config/interface.json").exists());
     let second = v2
         .fleet_json(&["get", "crontask", "nightly-review-6"])
         .expect("CronTask nightly-review-6");
@@ -648,4 +649,122 @@ fn a_session_with_no_directory_whose_task_exists_is_already_imported() {
         .has("Already imported")
         .has("Task/my-loose")
         .lacks("session \"loose\"");
+}
+
+#[test]
+fn the_2x_theme_editor_and_manual_order_reach_interface_json() {
+    let Some(v2) = setup() else { return };
+    v2.sql(
+        "CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+         INSERT INTO metadata VALUES ('active_theme', 'nord');
+         INSERT INTO metadata VALUES ('editor_command', 'code --wait');
+         INSERT INTO metadata VALUES ('editor_mode', 'gui');
+         ALTER TABLE sessions ADD COLUMN display_order INTEGER;
+         UPDATE sessions SET display_order = 0 WHERE id = 's6';
+         UPDATE sessions SET display_order = 1 WHERE id = 's4';
+         UPDATE sessions SET display_order = 2 WHERE id = 's1';",
+    );
+    let before = v2.files();
+    v2.migrate(&["--dry-run"])
+        .ok()
+        .has("nord")
+        .has("code --wait");
+    assert_eq!(before, v2.files());
+
+    v2.migrate(&[])
+        .ok()
+        .has("theme: nord")
+        .has("editor_command: code --wait");
+    let text = std::fs::read_to_string(v2.path("config/interface.json")).expect("interface.json");
+    let interface: Value = serde_json::from_str(&text).expect("interface JSON");
+    assert_eq!(interface["theme"], "nord", "{interface:#}");
+    assert_eq!(interface["editor_command"], "code --wait", "{interface:#}");
+    assert_eq!(interface["editor_mode"], "gui", "{interface:#}");
+    assert_eq!(
+        interface["order"],
+        serde_json::json!([
+            "local:win",
+            "local:multi",
+            "local:fix-login",
+            "local:notes",
+            "local:fix-login-s5"
+        ]),
+        "{interface:#}"
+    );
+}
+
+#[test]
+fn a_value_the_user_already_set_is_kept_and_a_custom_theme_is_carried() {
+    let Some(v2) = setup() else { return };
+    v2.sql(
+        "CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+         INSERT INTO metadata VALUES ('active_theme', 'my-own');
+         INSERT INTO metadata VALUES ('editor_command', 'code --wait');
+         INSERT INTO metadata VALUES ('editor_mode', 'gui');
+         ALTER TABLE sessions ADD COLUMN display_order INTEGER;",
+    );
+    std::fs::write(
+        v2.path("config/interface.json"),
+        r#"{"editor_command": "hx", "editor_mode": "auto"}"#,
+    )
+    .expect("interface.json");
+    v2.migrate(&[]).ok().has("my-own").has("Task/fix-login");
+    let text = std::fs::read_to_string(v2.path("config/interface.json")).expect("interface.json");
+    let interface: Value = serde_json::from_str(&text).expect("interface JSON");
+    assert_eq!(interface["editor_command"], "hx", "{interface:#}");
+    assert_eq!(interface["editor_mode"], "auto", "{interface:#}");
+    assert_eq!(interface["theme"], "my-own", "{interface:#}");
+    assert!(interface.get("order").is_none(), "{interface:#}");
+}
+
+#[test]
+fn an_import_with_a_refused_task_leaves_the_order_for_a_later_run() {
+    let Some(v2) = setup() else { return };
+    let picky = v2.path("fleet-refuses-notes.sh");
+    std::fs::write(
+        &picky,
+        format!(
+            "#!/bin/sh\nif [ \"$1\" = apply ]; then\n  /bin/cat > '{r}/tmp/manifest.json'\n  if /bin/grep -q '\"name\":\"notes\"' '{r}/tmp/manifest.json'; then echo 'error: refused' >&2; exit 1; fi\n  exec '{fleet}' \"$@\" < '{r}/tmp/manifest.json'\nfi\nexec '{fleet}' \"$@\"\n",
+            r = v2.path("").display(),
+            fleet = v2.fleet.display()
+        ),
+    )
+    .expect("picky fleet");
+    make_executable(&picky);
+    let settings = v2.path("config/settings.toml");
+    let text = std::fs::read_to_string(&settings).expect("settings");
+    let fleet = v2.fleet.display().to_string();
+    std::fs::write(
+        &settings,
+        text.replace(&fleet, &picky.display().to_string()),
+    )
+    .expect("settings");
+    v2.sql(
+        "ALTER TABLE sessions ADD COLUMN display_order INTEGER;
+         UPDATE sessions SET display_order = 0 WHERE id = 's1';",
+    );
+    v2.migrate(&[])
+        .ok()
+        .has("Task/notes: fleet apply: refused")
+        .lacks("order:");
+    assert!(v2.fleet_json(&["get", "task", "fix-login"]).is_some());
+    assert!(!v2.path("config/interface.json").exists());
+
+    std::fs::write(&settings, &text).expect("settings");
+    v2.migrate(&[]).ok().has("Task/notes");
+    let interface: Value = serde_json::from_str(
+        &std::fs::read_to_string(v2.path("config/interface.json")).expect("interface.json"),
+    )
+    .expect("interface JSON");
+    assert_eq!(
+        interface["order"],
+        serde_json::json!([
+            "local:fix-login",
+            "local:notes",
+            "local:multi",
+            "local:fix-login-s5",
+            "local:win"
+        ]),
+        "{interface:#}"
+    );
 }

@@ -21,6 +21,12 @@ const AUTOMATIONS_QUERY: &str = "SELECT id, name, enabled, schedule_kind, schedu
      timezone, action_kind, repo_path, base_branch, agent, prompt, action_extra_repos \
      FROM automations ORDER BY id";
 
+const METADATA_QUERY: &str = "SELECT key, value FROM metadata \
+     WHERE key IN ('active_theme', 'editor_command', 'editor_mode')";
+
+const ORDER_QUERY: &str = "SELECT id, display_order FROM sessions WHERE deleted_at IS NULL \
+     ORDER BY display_order IS NULL, display_order, created_at, id";
+
 const PLACE_KEYS: [&str; 7] = [
     "kind",
     "destination",
@@ -64,6 +70,7 @@ struct Report {
     places: String,
     harnesses: Vec<(String, String)>,
     settings: Vec<String>,
+    interface: Vec<String>,
 }
 
 struct Agent {
@@ -82,6 +89,7 @@ pub fn run(
         .ok_or("no thurbox config directory")?;
     let data_dir = crate::paths::data_directory().ok_or("no thurbox data directory")?;
     let link = FleetLink::in_force(settings);
+    let fleet_name = link.name().to_string();
 
     let shipped = fleet_harnesses(&link);
     let agents = match read_toml(&config_dir.join("agents.toml"))? {
@@ -98,6 +106,7 @@ pub fn run(
         match (query(&db, SESSIONS_QUERY), query(&db, AUTOMATIONS_QUERY)) {
             (Ok(sessions), Ok(automations)) => {
                 let mut fleet = Fleet::read(link, dry_run, &mut report);
+                let mut session_tasks = BTreeMap::new();
                 for task in tasks(
                     &sessions,
                     &agents,
@@ -106,12 +115,22 @@ pub fn run(
                     fleet.names("task"),
                     &mut report,
                 ) {
-                    fleet.import(task, SESSION_LABEL, &mut report);
+                    let session = task["metadata"]["labels"][SESSION_LABEL]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_string();
+                    if let Some(name) = fleet.import(task, SESSION_LABEL, &mut report) {
+                        session_tasks.insert(session, name);
+                    }
                 }
                 for cron in cron_tasks(&automations, fleet.names("crontask"), &mut report) {
                     fleet.import(cron, AUTOMATION_LABEL, &mut report);
                 }
                 complete = fleet.reachable && !fleet.failed;
+                if !complete {
+                    session_tasks.clear();
+                }
+                interface(&db, &fleet_name, &session_tasks, dry_run, &mut report);
             }
             (Err(why), _) | (_, Err(why)) => report.to_do.push(why),
         }
@@ -521,7 +540,7 @@ impl Fleet {
             .map(|v| v.as_array().cloned().unwrap_or_default())
     }
 
-    fn import(&mut self, obj: Value, label: &str, report: &mut Report) {
+    fn import(&mut self, obj: Value, label: &str, report: &mut Report) -> Option<String> {
         let key = format!(
             "{}/{}",
             obj["kind"].as_str().unwrap_or_default(),
@@ -532,31 +551,104 @@ impl Fleet {
             .unwrap_or_default()
             .to_string();
         if !self.reachable {
-            return;
+            return None;
         }
         if let Some(existing) = self.imported.get(&(label.to_string(), id)) {
             report.already.push(existing.clone());
-            return;
+            return existing.split_once('/').map(|(_, name)| name.to_string());
         }
+        let name = obj["metadata"]["name"].as_str().map(str::to_string);
         let summary = match obj["kind"].as_str() {
             Some("Task") => format!("{key}: {}", obj["spec"]["workspace"]),
             _ => format!("{key}: {}", obj["spec"]["schedule"]),
         };
         if self.dry_run {
             report.imported.push(summary);
-            return;
+            return name;
         }
         match self.link.run(
             &["apply", "--create-only", "-f", "-"],
             Some(&obj.to_string()),
         ) {
-            Ok(()) => report.imported.push(summary),
+            Ok(()) => {
+                report.imported.push(summary);
+                name
+            }
             Err(why) => {
                 self.failed = true;
                 report.not_imported.push(format!("{key}: {why}"));
+                None
             }
         }
     }
+}
+
+fn interface(
+    db: &Path,
+    fleet: &str,
+    session_tasks: &BTreeMap<String, String>,
+    dry_run: bool,
+    report: &mut Report,
+) {
+    use crate::session::settings::EditorMode;
+    let metadata: BTreeMap<String, String> = query(db, METADATA_QUERY)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|row| Some((text(row, "key")?.into(), text(row, "value")?.into())))
+        .collect();
+    let rows = query(db, ORDER_QUERY).unwrap_or_default();
+    let order: Vec<String> = if rows.iter().any(|row| !row["display_order"].is_null()) {
+        rows.iter()
+            .filter_map(|row| session_tasks.get(text(row, "id")?))
+            .map(|task| crate::kernel::snapshot::row_id(fleet, task))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    if metadata.is_empty() && order.is_empty() {
+        return;
+    }
+    let fill = |state: &mut crate::config::interface_state::InterfaceState, report: &mut Report| {
+        if let Some(theme) = metadata.get("active_theme") {
+            if state.theme.is_none() {
+                state.theme = Some(theme.clone());
+                report.interface.push(format!("theme: {theme}"));
+            }
+        }
+        if let Some(command) = metadata.get("editor_command") {
+            if state.editor_command.is_none() {
+                state.editor_command = Some(command.clone());
+                report.interface.push(format!("editor_command: {command}"));
+                let mode =
+                    EditorMode::parse_stored(metadata.get("editor_mode").map(String::as_str));
+                if mode != state.editor_mode {
+                    state.editor_mode = mode;
+                    report
+                        .interface
+                        .push(format!("editor_mode: {}", mode.as_db_value()));
+                }
+            }
+        }
+        if state.order.is_empty() && !order.is_empty() {
+            report
+                .interface
+                .push(format!("order: {}", order.join(", ")));
+            state.order = order.clone();
+        }
+    };
+    if dry_run {
+        fill(&mut crate::config::interface_state::load(), report);
+        return;
+    }
+    let mut filled = Report::default();
+    if let Err(why) = crate::config::interface_state::update(|state| fill(state, &mut filled)) {
+        report.to_do.push(format!(
+            "interface.json: {why}; nothing from 2.x was written to it, so run thurbox-cli \
+             migrate again"
+        ));
+        return;
+    }
+    report.interface.extend(filled.interface);
 }
 
 fn fleet_harnesses(link: &FleetLink) -> Option<BTreeSet<String>> {
@@ -923,6 +1015,14 @@ fn output(report: &Report, dry_run: bool) -> CommandOutput {
         &report.settings,
     );
     section(
+        if dry_run {
+            "Sets in interface.json"
+        } else {
+            "Set in interface.json"
+        },
+        &report.interface,
+    );
+    section(
         "Resume a 2.x conversation in its 2.x directory",
         &report.resume,
     );
@@ -953,6 +1053,7 @@ fn output(report: &Report, dry_run: bool) -> CommandOutput {
         "already_imported": report.already,
         "not_imported": report.not_imported,
         "settings_removed": report.settings,
+        "interface": report.interface,
         "resume": report.resume,
         "to_do": to_do,
         "places": report.places,
