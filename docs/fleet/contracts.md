@@ -316,9 +316,10 @@ Guarantees, each with its test:
   A dispatched Task plans `Revive` under `revive/<n>`, at once and then
   after each `RETRY_DELAY_MS`. Three revives that leave the session lost
   raise `NeedsAttention/ReviveFailed`. A window seen again resets that count
-  only when the last revive is at least `RETRY_DELAY_MS` old. When each of them started the agent
-  and its window still went away, its agent cannot resume it, as when the conversation it resumes was
-  never saved: `SessionLost=True/CannotResume` and
+  only when the last revive is at least `RETRY_DELAY_MS` old. When each of
+  those three revives started the agent and its window still went away, its
+  agent cannot resume it, as when the conversation it resumes was never
+  saved: `SessionLost=True/CannotResume` and
   `NeedsAttention/CannotResume` are set, and nothing is revived until the
   window is seen again. `fleet attach` refuses such a Task with exit 3 and
   opens no view on its dead window. Back, a briefed
