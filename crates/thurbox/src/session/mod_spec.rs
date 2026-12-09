@@ -210,7 +210,10 @@ impl ModSpec {
     }
 
     pub fn index_of(&self, key: &str) -> Option<usize> {
-        self.mods.iter().position(|entry| entry.answers_to(key))
+        self.mods
+            .iter()
+            .position(|entry| entry.file == key)
+            .or_else(|| self.mods.iter().position(|entry| entry.answers_to(key)))
     }
 
     pub fn to_toml(&self) -> Result<String, String> {

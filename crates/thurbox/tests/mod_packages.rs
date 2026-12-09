@@ -1934,6 +1934,63 @@ fn a_cloned_mods_pane_stem_shared_with_another_declared_name_is_refused() {
 }
 
 #[test]
+fn a_resolved_file_acts_on_its_own_entry_not_one_whose_src_spells_it() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = interface(home.path());
+    install_reporting(
+        ledger_named(home.path(), "plain", "copy", "mods/90_copy.lua", "")
+            .display()
+            .to_string(),
+    );
+    install_reporting(format!("git+{}", rail_repository(home.path()).display()));
+    let spec_path = ui.join("mods.toml");
+    let spec = std::fs::read_to_string(&spec_path).expect("spec");
+    let plain_src = home.path().join("plain").display().to_string();
+    std::fs::write(
+        &spec_path,
+        spec.replace(&plain_src, "thurbox-zen-rail/mods/56_zen_rail.lua"),
+    )
+    .expect("hand-edit the spec");
+
+    let removed = run(Action::Remove {
+        name: "zen-rail".into(),
+    })
+    .expect("remove runs");
+    assert_eq!(
+        removed.json["file"], "thurbox-zen-rail/mods/56_zen_rail.lua",
+        "{:?}",
+        removed.json
+    );
+    assert!(ui.join("mods/90_copy.lua").is_file());
+}
+
+#[test]
+fn a_cloned_mod_written_with_backslashes_keeps_its_manifest_name() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = interface(home.path());
+    install_reporting(format!("git+{}", rail_repository(home.path()).display()));
+    for file in ["mods.toml", "mods.lock"] {
+        let path = ui.join(file);
+        let text = std::fs::read_to_string(&path).expect("read");
+        std::fs::write(
+            &path,
+            text.replace(
+                "\"thurbox-zen-rail/mods/56_zen_rail.lua\"",
+                "'thurbox-zen-rail\\mods\\56_zen_rail.lua'",
+            ),
+        )
+        .expect("write");
+    }
+
+    let guide = run(Action::Guide { name: None }).expect("guide runs");
+    assert_eq!(
+        guide.json["mods"][0]["name"], "zen-rail",
+        "{:?}",
+        guide.json
+    );
+}
+
+#[test]
 fn a_name_two_cloned_mods_declare_is_refused() {
     let home = tempfile::tempdir().expect("tempdir");
     let ui = interface(home.path());

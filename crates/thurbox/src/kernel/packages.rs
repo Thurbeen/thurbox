@@ -409,7 +409,10 @@ fn converge_and_record(
 
 fn declared_name(dir: &Path, src: &str, file: &str) -> Option<String> {
     let name = repository_name(&crate::agent::fetch::git_url(src)?).ok()?;
-    if !file.starts_with(&format!("{name}/")) {
+    if !file
+        .strip_prefix(name.as_str())
+        .is_some_and(|rest| rest.starts_with(['/', '\\']))
+    {
         return None;
     }
     let root = dir.join(name);
