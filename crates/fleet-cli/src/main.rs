@@ -2059,9 +2059,6 @@ fn cmd_up(
         Err(e @ StoreError::Full(_)) => eprintln!("could not record the manager's state: {e}"),
         recorded => recorded?,
     }
-    if let Err(e) = ensure_boards(file_store) {
-        eprintln!("could not ensure Boards shared and fleet: {}", e.message);
-    }
     let outcome = serve_up(
         file_store,
         (config, data_dir),
@@ -2217,6 +2214,7 @@ fn serve_up(
         config_path.display()
     );
     let mut last = Vec::new();
+    let mut boards = ensure_boards(file_store);
     let mut wake_before_sweep = file_store.last_wake();
     let mut profiles = ProfileWatch::new(harness_dir(Some(config_path)));
     manager.serve(
@@ -2264,6 +2262,12 @@ fn serve_up(
                     }
                 }
                 Observation::Unknown { why } => diagnostics.push(format!("the Tasks are unknown: {why}")),
+            }
+            if boards.is_err() {
+                boards = ensure_boards(file_store);
+            }
+            if let Err(e) = &boards {
+                diagnostics.push(format!("Boards shared and fleet: {}", e.message));
             }
             if diagnostics != last {
                 for line in &diagnostics {
