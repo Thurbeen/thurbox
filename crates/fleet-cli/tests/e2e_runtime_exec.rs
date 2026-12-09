@@ -779,6 +779,27 @@ fn a_task_starts_and_is_released_through_runtime_mux() {
         "{listed}"
     );
 
+    let signals = env.data.join("signals");
+    let signal_key = env.session_key("t1");
+    let mut cmd = env.command(&["signal", "working"]);
+    cmd.env(
+        "FLEET_SIGNAL_FILE",
+        signals.join(format!("{signal_key}.jsonl")),
+    );
+    support::wait(cmd.spawn().expect("fleet signal")).ok();
+    let key_files = || -> Vec<String> {
+        fs::read_dir(&signals)
+            .expect("signals dir")
+            .map(|e| e.expect("entry").file_name().to_string_lossy().into_owned())
+            .filter(|name| name.starts_with(&format!("{signal_key}.")))
+            .collect()
+    };
+    assert!(
+        key_files().contains(&format!("{signal_key}.jsonl")),
+        "{:?}",
+        key_files()
+    );
+
     env.fleet(&["delete", "task", "t1"]).ok();
     env.reconcile().ok();
     assert_eq!(env.get("t1")["status"]["phase"], "Releasing");
@@ -811,6 +832,11 @@ fn a_task_starts_and_is_released_through_runtime_mux() {
         .expect("inspect");
     let answer: Value = serde_json::from_slice(&inspect.stdout).expect("JSON");
     assert_eq!(answer, json!({"known": "none"}), "the release stopped it");
+    assert_eq!(
+        key_files(),
+        Vec::<String>::new(),
+        "the release removes the session's signal files"
+    );
 }
 
 #[test]

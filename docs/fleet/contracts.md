@@ -1102,6 +1102,12 @@ refused.
   The release stopped the session, so the read after it is the last one;
   a torn last line then never completes and is left. `e2e_event_board` drives it through the real
   binary.
+  Just before the finalizer goes, the manager deletes the session's files on
+  this machine (`Signals::remove`): a local session's signal file and outbox,
+  and the `.started` restart mark of a session on another place. The delete
+  is idempotent, so it is no intent: a pass that stops before the finalizer
+  write deletes again. A failed delete is one of the run's unknowns, not a
+  reason to keep the Task.
 - A Task's subscriptions are `spec.subscriptions`, which a spec update may
   change like `dispatch`; `subscription::validate` refuses more than 16, an
   invalid Board name and two with the same Board and filter. The manager's

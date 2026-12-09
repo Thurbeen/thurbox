@@ -143,6 +143,11 @@ file, and the bundled profile or the default names apply.
   the signal file's name with `.events` after it. `fleet event publish`
   appends to it. A hook never writes to it. See
   [Board](resources/board.md#publishing-from-a-session).
+- The manager deletes a released session's files on this machine just
+  before it removes the Task's release finalizer. The outbox is drained
+  before then. For a local session, these are the signal file and the outbox.
+  For a session on another place, this is the `.started` restart mark. The
+  signal file and the outbox on the other place stay.
 
 ## Examples
 
