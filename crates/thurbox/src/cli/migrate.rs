@@ -102,6 +102,7 @@ pub fn run(
                     &sessions,
                     &agents,
                     shipped.as_ref(),
+                    &fleet.imported,
                     fleet.names("task"),
                     &mut report,
                 ) {
@@ -224,6 +225,7 @@ fn tasks(
     rows: &[Value],
     agents: &BTreeMap<String, Agent>,
     shipped: Option<&BTreeSet<String>>,
+    imported: &BTreeMap<(String, String), String>,
     mut taken: BTreeSet<String>,
     report: &mut Report,
 ) -> Vec<Value> {
@@ -246,6 +248,10 @@ fn tasks(
     }
     let mut out = Vec::new();
     for (id, mut group) in sessions {
+        if let Some(existing) = imported.get(&(SESSION_LABEL.to_string(), id.to_string())) {
+            report.already.push(existing.clone());
+            continue;
+        }
         let first = group[0];
         let name = text(first, "name").unwrap_or(id);
         let cwd = text(first, "cwd");
@@ -592,15 +598,25 @@ fn harness_profiles(
             })
             .unwrap_or_default()
     };
-    for entry in doc
+    let entries: Vec<&toml::Table> = doc
         .get("agents")
         .and_then(toml::Value::as_array)
         .into_iter()
         .flatten()
         .filter_map(toml::Value::as_table)
-    {
-        let Some(name) = entry.get("name").and_then(toml::Value::as_str) else {
+        .collect();
+    for (index, raw) in entries.iter().enumerate() {
+        let Some(name) = raw.get("name").and_then(toml::Value::as_str) else {
             continue;
+        };
+        let entry = match resolve_extends(&entries, index) {
+            Ok(entry) => entry,
+            Err(why) => {
+                report.to_do.push(format!(
+                    "agents.toml {name:?}: {why}; write its harness profile by hand"
+                ));
+                continue;
+            }
         };
         let command = entry.get("command").and_then(toml::Value::as_str);
         let resume_args = strings(entry.get("resume_args"));
@@ -621,8 +637,7 @@ fn harness_profiles(
         }
         let Some(command) = command else {
             report.to_do.push(format!(
-                "agents.toml {name:?}: it names no command (extends another?); write its \
-                 harness profile by hand"
+                "agents.toml {name:?}: it names no command; write its harness profile by hand"
             ));
             continue;
         };
@@ -690,6 +705,48 @@ fn harness_profiles(
         ));
     }
     agents
+}
+
+fn resolve_extends(entries: &[&toml::Table], index: usize) -> Result<toml::Table, String> {
+    let mut chain = Vec::new();
+    let mut current = index;
+    loop {
+        if chain.contains(&current) {
+            return Err("its extends chain is a cycle".into());
+        }
+        chain.push(current);
+        let Some(base) = entries[current].get("extends") else {
+            break;
+        };
+        let base = base.as_str().ok_or("its extends names no agent")?;
+        current = entries
+            .iter()
+            .position(|e| e.get("name").and_then(toml::Value::as_str) == Some(base))
+            .ok_or_else(|| format!("it extends {base:?}, which agents.toml does not define"))?;
+    }
+    let mut merged = toml::Table::new();
+    for member in chain.into_iter().rev() {
+        let mut own = entries[member].clone();
+        own.remove("extends");
+        let append = own.remove("append_args");
+        if let (Some(toml::Value::Table(base)), Some(toml::Value::Table(vars))) =
+            (merged.get("vars"), own.get("vars"))
+        {
+            let mut all = base.clone();
+            all.extend(vars.clone());
+            own.insert("vars".into(), toml::Value::Table(all));
+        }
+        merged.extend(own);
+        if let Some(toml::Value::Array(append)) = append {
+            if let toml::Value::Array(args) = merged
+                .entry("args")
+                .or_insert_with(|| toml::Value::Array(Vec::new()))
+            {
+                args.extend(append);
+            }
+        }
+    }
+    Ok(merged)
 }
 
 fn places(doc: &toml::Table, report: &mut Report) {
