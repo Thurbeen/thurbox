@@ -23,6 +23,7 @@ mode = "dialog"
 prompt = ["prompt"]
 conversation = ["session_id"]
 paste = "pasted_content"
+command_prefix = "/"
 
 [inbox]
 address = "CLAUDE_CODE_MESSAGING_SOCKET"

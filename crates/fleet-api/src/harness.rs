@@ -77,6 +77,8 @@ pub struct Payload {
     pub conversation: Vec<String>,
     #[serde(default)]
     pub paste: Option<String>,
+    #[serde(default)]
+    pub command_prefix: Option<String>,
 }
 
 fn default_prompt_fields() -> Vec<String> {
@@ -93,6 +95,7 @@ impl Default for Payload {
             prompt: default_prompt_fields(),
             conversation: default_conversation_fields(),
             paste: None,
+            command_prefix: None,
         }
     }
 }
@@ -575,6 +578,13 @@ impl Profile {
     pub fn prompt_hook(&self) -> bool {
         matches!(self.authority, Authority::Full | Authority::Partial)
             && !self.payload.prompt.is_empty()
+    }
+
+    pub fn is_command(&self, text: &str) -> bool {
+        self.payload
+            .command_prefix
+            .as_deref()
+            .is_some_and(|prefix| text.starts_with(prefix))
     }
 
     pub fn trust(&self) -> Trust {
