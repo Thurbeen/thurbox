@@ -725,7 +725,9 @@ fn resolve_extends(entries: &[&toml::Table], index: usize) -> Result<toml::Table
     let mut merged = toml::Table::new();
     for member in chain.into_iter().rev() {
         let mut own = entries[member].clone();
-        own.remove("extends");
+        if own.remove("extends").is_none() {
+            upgrade_seeded(&mut own);
+        }
         let append = match own.remove("append_args") {
             None => Vec::new(),
             Some(toml::Value::Array(append)) => append,
@@ -750,6 +752,38 @@ fn resolve_extends(entries: &[&toml::Table], index: usize) -> Result<toml::Table
         fill_vars(&mut merged, &vars);
     }
     Ok(merged)
+}
+
+fn upgrade_seeded(entry: &mut toml::Table) {
+    let text = |key: &str| entry.get(key).and_then(toml::Value::as_str);
+    let words = |key: &str| -> Option<Vec<&str>> {
+        entry
+            .get(key)?
+            .as_array()?
+            .iter()
+            .map(toml::Value::as_str)
+            .collect()
+    };
+    let claude = text("name") == Some("claude") && text("command") == Some("claude");
+    let codex = text("name") == Some("codex")
+        && text("command") == Some("codex")
+        && words("resume_args").as_deref() == Some(&["resume", "--last"])
+        && words("fork_args").as_deref() == Some(&["fork", "--last"])
+        && entry.get("resume_latest").and_then(toml::Value::as_bool) == Some(true);
+    if claude && !entry.contains_key("additional_dir_args") {
+        entry.insert(
+            "additional_dir_args".into(),
+            toml::Value::from(vec!["--add-dir", "{dir}"]),
+        );
+    }
+    if codex {
+        entry.insert(
+            "resume_args".into(),
+            toml::Value::from(vec!["resume", "{id}"]),
+        );
+        entry.insert("fork_args".into(), toml::Value::from(vec!["fork", "{id}"]));
+        entry.insert("resume_latest".into(), toml::Value::Boolean(false));
+    }
 }
 
 fn fill_vars(entry: &mut toml::Table, vars: &toml::Table) {
@@ -1006,6 +1040,28 @@ vars = { role = "reviewer" }
             ["--role", "reviewer", "--model", "big"]
         );
         assert!(!entry.contains_key("vars"));
+    }
+
+    #[test]
+    fn a_variant_of_an_old_seeded_codex_resumes_its_own_conversation() {
+        let entry = resolve(
+            r#"
+[[agents]]
+name = "codex"
+command = "codex"
+resume_args = ["resume", "--last"]
+fork_args = ["fork", "--last"]
+resume_latest = true
+
+[[agents]]
+name = "codex-fast"
+extends = "codex"
+append_args = ["--fast"]
+"#,
+            "codex-fast",
+        )
+        .expect("resolved");
+        assert_eq!(strings(&entry, "resume_args"), ["resume", "{id}"]);
     }
 
     #[test]

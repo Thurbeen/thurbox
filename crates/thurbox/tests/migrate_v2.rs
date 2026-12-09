@@ -586,6 +586,11 @@ fn an_agent_that_extends_another_gets_the_resolved_profile_and_its_sessions() {
         .expect("profile TOML");
     assert_eq!(profile["program"].as_str(), Some("claude"), "{profile:#?}");
     assert_eq!(
+        profile["launch"]["add_dir"].as_str(),
+        Some("--add-dir"),
+        "{profile:#?}"
+    );
+    assert_eq!(
         profile["launch"]["args"],
         toml::Value::from(vec!["--permission-mode", "plan"]),
         "{profile:#?}"

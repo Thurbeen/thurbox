@@ -181,7 +181,8 @@ object through `fleet apply` on the Fleet that thurbox uses:
   resolved it: it takes each field of its base, a field of its own replaces
   the base's, its `vars` add to the base's, and its `append_args` come after
   the resolved `args`. Its `vars` fill the `{name}` placeholders of its
-  command, arguments and environment.
+  command, arguments and environment. Its base gets the upgrades 2.x gave
+  it: `--add-dir` for `claude`, and `resume {id}` for an old seeded `codex`.
 
 A second run imports nothing twice: each object carries the 2.x session's or
 automation's id as a label. The report lists a session whose Task already
