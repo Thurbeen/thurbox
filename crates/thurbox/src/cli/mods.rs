@@ -544,7 +544,12 @@ fn list() -> Result<CommandOutput, String> {
             .map(|spec| {
                 spec.mods
                     .iter()
-                    .map(|entry| (entry.file.clone(), entry.name().to_string()))
+                    .map(|entry| {
+                        (
+                            entry.file.clone(),
+                            crate::kernel::packages::mod_name(&dir, entry),
+                        )
+                    })
                     .collect()
             })
             .unwrap_or_default();
@@ -747,14 +752,15 @@ fn install(src: &str, as_file: Option<&str>, pin: Option<&str>) -> Result<Comman
     ))
 }
 
-fn entry_name(entry: &crate::session::LockEntry) -> String {
-    crate::session::ModEntry {
-        src: entry.src.clone(),
-        file: entry.file.clone(),
-        pin: None,
-    }
-    .name()
-    .to_string()
+fn entry_name(dir: &Path, entry: &crate::session::LockEntry) -> String {
+    crate::kernel::packages::mod_name(
+        dir,
+        &crate::session::ModEntry {
+            src: entry.src.clone(),
+            file: entry.file.clone(),
+            pin: None,
+        },
+    )
 }
 
 fn agent_view(
@@ -769,7 +775,7 @@ fn agent_view(
         .mods
         .iter()
         .filter(|other| other.file != file)
-        .filter_map(|other| Some((entry_name(other), other.agent.as_ref()?)))
+        .filter_map(|other| Some((entry_name(dir, other), other.agent.as_ref()?)))
         .collect();
     let holding = |topic: &str, side: fn(&crate::session::AgentManifest) -> &Vec<String>| {
         others
@@ -796,7 +802,7 @@ fn agent_view(
         .and_then(|recipe| std::fs::read_to_string(dir.join(recipe)).ok())
         .map(|text| text.replace("\r\n", "\n"));
     Some(json!({
-        "name": entry_name(entry),
+        "name": entry_name(dir, entry),
         "recipe": agent.recipe,
         "text": text,
         "provides": agent.provides,
@@ -846,7 +852,8 @@ fn guide(name: Option<&str>) -> Result<CommandOutput, String> {
     let entries: Vec<&crate::session::LockEntry> = match name {
         Some(name) => {
             let spec = crate::kernel::packages::read_spec(&dir)?;
-            let entry = spec.find(name).ok_or_else(|| {
+            let key = crate::kernel::packages::entry_key(&dir, name)?;
+            let entry = spec.find(&key).ok_or_else(|| {
                 format!(
                     "{name} is not listed in {}",
                     crate::session::mod_spec::SPEC_FILE
@@ -984,7 +991,10 @@ fn remove(name: &str) -> Result<CommandOutput, String> {
     let (dir, _chosen) = resolve()?;
     let agent = crate::kernel::packages::read_spec(&dir)
         .ok()
-        .and_then(|spec| spec.find(name).map(|entry| entry.file.clone()))
+        .and_then(|spec| {
+            let key = crate::kernel::packages::entry_key(&dir, name).ok()?;
+            spec.find(&key).map(|entry| entry.file.clone())
+        })
         .and_then(|file| {
             let lock = crate::kernel::packages::read_lock(&dir).ok()?;
             agent_view(&dir, &lock, &file, true)

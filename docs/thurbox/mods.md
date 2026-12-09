@@ -2278,6 +2278,16 @@ thurbox-cli shows the recipe to the agent:
 Each `matches` row is `{topic, provided_by, accepted_by}`: the other
 installed mods on each side of one of this mod's topics.
 
+thurbox-cli names a cloned mod by the `name` in its working copy's
+`mod.toml`. `install`, `update`, `sync`, `remove` and `guide` report that
+name, and `list` shows it as `entry`. A mod with no `mod.toml` on disk keeps
+its entry name: its pane file's stem without the order prefix.
+
+`update`, `remove` and `guide` find an entry by its declared name, its entry
+name, its pane file's stem, its file or its `src`. A key that matches more
+than one entry is refused, and the error lists their files. Name one of them
+by its file: an entry's file always names that entry.
+
 A cloned mod's recipe stays in its working copy, at `<name>/RECIPE.md`. A
 package fetched file by file keeps a copy in the interface directory's
 `recipes/`, at the entry's pane path (`mods/70_ledger.lua` keeps

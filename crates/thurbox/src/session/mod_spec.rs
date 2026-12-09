@@ -93,6 +93,10 @@ impl ModEntry {
         }
     }
 
+    pub fn answers_to(&self, key: &str) -> bool {
+        self.name() == key || self.file == key || self.src == key || file_stem(&self.file) == key
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         if self.src.trim().is_empty() {
             return Err(format!("{}: src is empty", self.file));
@@ -206,12 +210,10 @@ impl ModSpec {
     }
 
     pub fn index_of(&self, key: &str) -> Option<usize> {
-        self.mods.iter().position(|entry| {
-            entry.name() == key
-                || entry.file == key
-                || entry.src == key
-                || file_stem(&entry.file) == key
-        })
+        self.mods
+            .iter()
+            .position(|entry| entry.file == key)
+            .or_else(|| self.mods.iter().position(|entry| entry.answers_to(key)))
     }
 
     pub fn to_toml(&self) -> Result<String, String> {

@@ -1733,6 +1733,287 @@ fn mod_guide_lists_every_installed_mods_topics_and_matches() {
     assert!(one.human.contains("## Remove"), "{}", one.human);
 }
 
+fn cloned_mod(root: &Path, dir: &str, name: &str, pane_file: &str) -> PathBuf {
+    let repo = root.join("src").join(dir);
+    std::fs::create_dir_all(repo.join("mods")).expect("mkdir");
+    std::fs::write(
+        repo.join("mod.toml"),
+        format!(
+            "name = \"{name}\"\n\
+             pane = {{ source = \"{pane_file}\", path = \"{pane_file}\" }}\n\
+             [agent]\n\
+             recipe = \"RECIPE.md\"\n\
+             provides = [\"accounts\"]\n"
+        ),
+    )
+    .expect("manifest");
+    std::fs::write(repo.join(pane_file), pane(name)).expect("pane");
+    std::fs::write(repo.join("RECIPE.md"), recipe(name)).expect("recipe");
+    git(&repo, &["init", "--initial-branch=main"]);
+    git(&repo, &["config", "user.email", "t@example.com"]);
+    git(&repo, &["config", "user.name", "T"]);
+    git(&repo, &["config", "commit.gpgsign", "false"]);
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-m", "seed"]);
+    repo
+}
+
+fn rail_repository(root: &Path) -> PathBuf {
+    cloned_mod(root, "thurbox-zen-rail", "zen-rail", "mods/56_zen_rail.lua")
+}
+
+#[test]
+fn mod_commands_name_a_cloned_mod_as_its_manifest_does() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let _ui = interface(home.path());
+    let installed = install_reporting(format!("git+{}", rail_repository(home.path()).display()));
+    assert_eq!(installed["name"], "zen-rail");
+    install_reporting(format!("git+{}", quota_repository(home.path()).display()));
+
+    let guide = run(Action::Guide { name: None }).expect("guide runs");
+    assert!(guide.failure.is_none(), "{:?}", guide.json);
+    let names: Vec<&str> = guide.json["mods"]
+        .as_array()
+        .expect("mods")
+        .iter()
+        .filter_map(|row| row["name"].as_str())
+        .collect();
+    assert!(names.contains(&"zen-rail"), "{names:?}");
+    assert!(!names.contains(&"zen_rail"), "{names:?}");
+    let quota = guide.json["mods"]
+        .as_array()
+        .expect("mods")
+        .iter()
+        .find(|row| row["name"] == "quota")
+        .expect("quota is listed");
+    assert_eq!(
+        quota["matches"],
+        json!([{ "topic": "accounts", "provided_by": ["zen-rail"], "accepted_by": [] }])
+    );
+    assert!(
+        guide.human.contains("zen-rail  provides"),
+        "{}",
+        guide.human
+    );
+
+    let one = run(Action::Guide {
+        name: Some("zen-rail".into()),
+    })
+    .expect("guide runs");
+    assert!(one.failure.is_none(), "{:?}", one.json);
+    assert_eq!(one.json["mods"][0]["name"], "zen-rail");
+    assert_eq!(one.json["mods"][0]["text"], recipe("zen-rail"));
+
+    let by_old_name = run(Action::Guide {
+        name: Some("zen_rail".into()),
+    })
+    .expect("the entry name still answers");
+    assert_eq!(by_old_name.json["mods"][0]["name"], "zen-rail");
+
+    let updated = run(Action::Update {
+        name: Some("zen-rail".into()),
+    })
+    .expect("update runs");
+    assert!(updated.failure.is_none(), "{:?}", updated.json);
+    assert_eq!(updated.json["entries"][0]["name"], "zen-rail");
+
+    let removed = run(Action::Remove {
+        name: "zen-rail".into(),
+    })
+    .expect("remove runs");
+    assert!(removed.failure.is_none(), "{:?}", removed.json);
+    assert!(removed.human.contains("## Remove"), "{}", removed.human);
+    assert_eq!(removed.json["name"], "zen-rail");
+}
+
+#[test]
+fn mod_list_gives_a_cloned_mods_entry_its_manifest_name() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let _ui = interface(home.path());
+    install_reporting(format!("git+{}", rail_repository(home.path()).display()));
+
+    let listing = run(Action::List).expect("list runs");
+    let row = listing.json["files"]
+        .as_array()
+        .expect("files")
+        .iter()
+        .find(|row| row["file"] == "thurbox-zen-rail/mods/56_zen_rail.lua")
+        .expect("the rail is listed");
+    assert_eq!(row["entry"], "zen-rail");
+}
+
+#[test]
+fn a_name_an_entry_shares_with_a_cloned_mods_declared_name_is_refused() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = interface(home.path());
+    install_reporting(
+        ledger_named(home.path(), "plain", "quota", "mods/50_quota.lua", "")
+            .display()
+            .to_string(),
+    );
+    install_reporting(format!(
+        "git+{}",
+        cloned_mod(
+            home.path(),
+            "thurbox-quota-plus",
+            "quota",
+            "mods/56_plus.lua"
+        )
+        .display()
+    ));
+
+    let error = run(Action::Remove {
+        name: "quota".into(),
+    })
+    .expect_err("an ambiguous name is refused");
+    assert!(error.contains("mods/50_quota.lua"), "{error}");
+    assert!(
+        error.contains("thurbox-quota-plus/mods/56_plus.lua"),
+        "{error}"
+    );
+    assert!(ui.join("mods/50_quota.lua").is_file());
+    assert!(ui.join("thurbox-quota-plus/mod.toml").is_file());
+
+    let removed = run(Action::Remove {
+        name: "mods/50_quota.lua".into(),
+    })
+    .expect("a file names one entry");
+    assert_eq!(removed.json["file"], "mods/50_quota.lua");
+    assert!(!ui.join("mods/50_quota.lua").exists());
+    assert!(ui.join("thurbox-quota-plus/mod.toml").is_file());
+}
+
+#[test]
+fn a_file_names_its_entry_even_when_a_manifest_declares_that_name() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = interface(home.path());
+    install_reporting(
+        ledger_named(home.path(), "plain", "quota", "mods/50_quota.lua", "")
+            .display()
+            .to_string(),
+    );
+    install_reporting(format!(
+        "git+{}",
+        cloned_mod(
+            home.path(),
+            "thurbox-odd",
+            "mods/50_quota.lua",
+            "mods/56_odd.lua"
+        )
+        .display()
+    ));
+
+    let removed = run(Action::Remove {
+        name: "mods/50_quota.lua".into(),
+    })
+    .expect("remove runs");
+    assert_eq!(removed.json["file"], "mods/50_quota.lua");
+    assert!(ui.join("thurbox-odd/mod.toml").is_file());
+}
+
+#[test]
+fn a_cloned_mods_pane_stem_shared_with_another_declared_name_is_refused() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = interface(home.path());
+    install_reporting(format!(
+        "git+{}",
+        cloned_mod(home.path(), "thurbox-a", "quota-plus", "mods/56_quota.lua").display()
+    ));
+    install_reporting(format!(
+        "git+{}",
+        cloned_mod(home.path(), "thurbox-b", "quota", "mods/20_b.lua").display()
+    ));
+
+    let error = run(Action::Remove {
+        name: "quota".into(),
+    })
+    .expect_err("an ambiguous name is refused");
+    assert!(error.contains("thurbox-a/mods/56_quota.lua"), "{error}");
+    assert!(ui.join("thurbox-a/mod.toml").is_file());
+    assert!(ui.join("thurbox-b/mod.toml").is_file());
+}
+
+#[test]
+fn a_resolved_file_acts_on_its_own_entry_not_one_whose_src_spells_it() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = interface(home.path());
+    install_reporting(
+        ledger_named(home.path(), "plain", "copy", "mods/90_copy.lua", "")
+            .display()
+            .to_string(),
+    );
+    install_reporting(format!("git+{}", rail_repository(home.path()).display()));
+    let spec_path = ui.join("mods.toml");
+    let spec = std::fs::read_to_string(&spec_path).expect("spec");
+    let plain_src = home.path().join("plain").display().to_string();
+    std::fs::write(
+        &spec_path,
+        spec.replace(&plain_src, "thurbox-zen-rail/mods/56_zen_rail.lua"),
+    )
+    .expect("hand-edit the spec");
+
+    let removed = run(Action::Remove {
+        name: "zen-rail".into(),
+    })
+    .expect("remove runs");
+    assert_eq!(
+        removed.json["file"], "thurbox-zen-rail/mods/56_zen_rail.lua",
+        "{:?}",
+        removed.json
+    );
+    assert!(ui.join("mods/90_copy.lua").is_file());
+}
+
+#[test]
+fn a_cloned_mod_written_with_backslashes_keeps_its_manifest_name() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = interface(home.path());
+    install_reporting(format!("git+{}", rail_repository(home.path()).display()));
+    for file in ["mods.toml", "mods.lock"] {
+        let path = ui.join(file);
+        let text = std::fs::read_to_string(&path).expect("read");
+        std::fs::write(
+            &path,
+            text.replace(
+                "\"thurbox-zen-rail/mods/56_zen_rail.lua\"",
+                "'thurbox-zen-rail\\mods\\56_zen_rail.lua'",
+            ),
+        )
+        .expect("write");
+    }
+
+    let guide = run(Action::Guide { name: None }).expect("guide runs");
+    assert_eq!(
+        guide.json["mods"][0]["name"], "zen-rail",
+        "{:?}",
+        guide.json
+    );
+}
+
+#[test]
+fn a_name_two_cloned_mods_declare_is_refused() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = interface(home.path());
+    for (dir, pane_file) in [
+        ("thurbox-a", "mods/10_a.lua"),
+        ("thurbox-b", "mods/20_b.lua"),
+    ] {
+        install_reporting(format!(
+            "git+{}",
+            cloned_mod(home.path(), dir, "twin", pane_file).display()
+        ));
+    }
+
+    let error = run(Action::Remove {
+        name: "twin".into(),
+    })
+    .expect_err("an ambiguous name is refused");
+    assert!(error.contains("thurbox-a/mods/10_a.lua"), "{error}");
+    assert!(error.contains("thurbox-b/mods/20_b.lua"), "{error}");
+    assert!(ui.join("thurbox-a/mod.toml").is_file());
+    assert!(ui.join("thurbox-b/mod.toml").is_file());
+}
+
 #[test]
 fn removing_a_mod_shows_its_recipe_after_its_files_are_gone() {
     let home = tempfile::tempdir().expect("tempdir");
