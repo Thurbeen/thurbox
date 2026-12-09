@@ -608,6 +608,8 @@ jobs:
       - run: npm ci
       - name: Lint website
         run: npm run lint:website
+      - name: Check every mod preview on the built site loads as an image
+        run: npm run check:mods:media
       - name: Validate mod registry URLs and live topic discovery
         env:
           GITHUB_TOKEN: ${{ github.token }}

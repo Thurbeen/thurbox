@@ -129,7 +129,7 @@ test('mod catalog lists Fleet Lens in place of the Fleet v1 extension', () => {
   assert.match(text(parse(card.querySelector('pre').innerHTML)), /thurbox-cli mod install git\+https:\/\/github\.com\/Thurbeen\/thurbox-fleetlens/);
   assert.equal(
     card.querySelector('.plugin-preview img').getAttribute('src'),
-    'https://raw.githubusercontent.com/Thurbeen/thurbox-fleetlens/main/media/demo.gif',
+    'https://github.com/Thurbeen/thurbox-fleetlens/releases/download/v0.1.0/demo.gif',
   );
 });
 

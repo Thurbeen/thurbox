@@ -13,6 +13,7 @@
     "fmt:website": "prettier --write 'website/css/**/*.css' 'website/js/**/*.js' 'eleventy.config.js'",
     "test:mods": "node --test scripts/ci/mods.test.mjs scripts/ci/mods-gallery.test.mjs",
     "check:mods": "node scripts/ci/validate-mods.mjs",
+    "check:mods:media": "node scripts/ci/check-gallery-media.mjs _site/mods.html",
     "check:mods:links": "node scripts/ci/validate-mods.mjs website/_data/mods.json --links && node scripts/ci/mods-gallery.mjs",
     "test:website": "node --test scripts/ci/website.test.mjs scripts/ci/gallery-layout.test.mjs",
     "mods:snapshot": "node scripts/ci/mods-gallery.mjs --write",

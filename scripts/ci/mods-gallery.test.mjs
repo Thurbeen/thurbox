@@ -104,6 +104,7 @@ function githubMock(overrides = {}) {
       });
     }
     const route = routes[String(url)];
+    if (!route && parsed.pathname.endsWith('/releases/latest')) return response(404, {});
     if (!route) throw new Error(`unexpected request ${url}`);
     return route(parsed);
   };
@@ -188,6 +189,27 @@ test('media in mod.toml must stay inside the repository or be HTTPS', async () =
     const [alpha] = await collectGallery({ curated: [], request });
     assert.equal(alpha.media, null, media);
   }
+});
+
+test('without media in mod.toml or the repository, the preview is demo.gif on the latest release', async () => {
+  const asset = 'https://github.com/Thurbeen/thurbox-alpha/releases/download/v1.2.0/demo.gif';
+  const { request, calls } = githubMock({
+    [`${RAW}/Thurbeen/thurbox-alpha/main/mod.toml`]: () =>
+      response(200, alphaManifest.replace(/^media.*$/m, '')),
+    [`${RAW}/Thurbeen/thurbox-alpha/main/media/demo.gif`]: () => response(404, ''),
+    [`${API}/repos/Thurbeen/thurbox-alpha/releases/latest`]: () =>
+      response(200, {
+        assets: [
+          { name: 'demo.mp4', browser_download_url: asset.replace('.gif', '.mp4') },
+          { name: 'demo.gif', browser_download_url: asset },
+        ],
+      }),
+    search: () => response(200, { total_count: 1, incomplete_results: false, items: [official] }),
+  });
+  const [alpha] = await collectGallery({ curated: [], request, token: 'secret-token' });
+  assert.deepEqual(alpha.media, { url: asset, alt: 'Alpha in a pane' });
+  const releases = calls.find((c) => c.url.endsWith('/releases/latest'));
+  assert.equal(releases.init.headers.Authorization, 'Bearer secret-token');
 });
 
 test('a malformed mod.toml does not drop the repository', async () => {

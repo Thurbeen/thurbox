@@ -76,27 +76,54 @@
     }
   },
   {
-    "repo": "https://github.com/Thurbeen/thurbox-fleetlens",
-    "fullName": "Thurbeen/thurbox-fleetlens",
+    "repo": "https://github.com/Thurbeen/thurbox-contributions",
+    "fullName": "Thurbeen/thurbox-contributions",
     "owner": "Thurbeen",
-    "name": "thurbox-fleetlens",
-    "description": "Fleet Lens: browse Fleet v2 resources in a keyboard-first thurbox float",
+    "name": "thurbox-contributions",
+    "description": "Your contributions across GitHub and GitLab: today, this week and a 12-month daily heatmap, in a thurbox column",
     "stars": 0,
-    "pushedAt": "2026-11-26T08:48:17Z",
-    "createdAt": "2026-10-29T10:06:57Z",
-    "topics": [],
+    "pushedAt": "2026-12-09T20:14:06Z",
+    "createdAt": "2026-12-09T16:46:39Z",
+    "topics": [
+      "thurbox"
+    ],
     "official": true,
     "tagged": true,
-    "version": "v0.1.0",
-    "requiresThurbox": ">=3.24.0",
-    "install": "thurbox-cli mod install git+https://github.com/Thurbeen/thurbox-fleetlens\nthurbox-cli mod check",
+    "version": "v0.2.0",
+    "requiresThurbox": ">=3.42.6",
+    "install": "thurbox-cli mod install git+https://github.com/Thurbeen/thurbox-contributions",
     "platforms": [
-      "Linux"
+      "Linux",
+      "macOS"
     ],
-    "notes": "Reads Fleet only through fleet … --json. Alt+K opens it. Read-only. The fleetlens settings choose the fleet binary, its config, and the host it runs on (POSIX only).",
+    "notes": "Keys: F7 or the Contrib pill shows or hides the column; in it, v switches the detailed and simple views and r refreshes today's counts. Declares the run capability (python3 3.11+, gh, glab). Needs a layout column (see the README), a config file for GitLab instances, and thurbox 3.42.6 or later.",
     "media": {
-      "url": "https://raw.githubusercontent.com/Thurbeen/thurbox-fleetlens/main/media/demo.gif",
-      "alt": "thurbox-fleetlens in the Thurbox interface"
+      "url": "https://github.com/Thurbeen/thurbox-contributions/releases/download/v0.2.0/demo.gif",
+      "alt": "Contributions in the Doom theme: the detailed view with totals, a daily heatmap whose levels each have their own bar glyph, the legend with each level's range, streaks, a row per forge and the last 7 days; v switches to the simple view with only the totals, heatmap and legend; then the detailed view at 40 and at 80 columns"
+    }
+  },
+  {
+    "repo": "https://github.com/Thurbeen/thurbox-claude-accounts",
+    "fullName": "Thurbeen/thurbox-claude-accounts",
+    "owner": "Thurbeen",
+    "name": "thurbox-claude-accounts",
+    "description": "Several Claude Code accounts: login and quota per account, a session on the account you choose, and moving a session between accounts",
+    "stars": 0,
+    "pushedAt": "2026-12-09T15:03:39Z",
+    "createdAt": "2026-12-07T10:35:06Z",
+    "topics": [
+      "thurbox"
+    ],
+    "official": true,
+    "tagged": true,
+    "version": "v0.1.2",
+    "requiresThurbox": ">=3.42.1",
+    "install": "thurbox-cli mod install git+https://github.com/Thurbeen/thurbox-claude-accounts",
+    "platforms": [],
+    "notes": null,
+    "media": {
+      "url": "https://github.com/Thurbeen/thurbox-claude-accounts/releases/download/v0.1.0/after-accounts.png",
+      "alt": "The Claude accounts picker: plan, 5-hour and weekly quota bars, and sessions per account"
     }
   },
   {
@@ -104,17 +131,17 @@
     "fullName": "Thurbeen/thurbox-info-panel",
     "owner": "Thurbeen",
     "name": "thurbox-info-panel",
-    "description": "The info panel for thurbox v2: session, git, agent, usage and system readouts as a Lua pane",
+    "description": "Session, git, agent, account quota and system readouts",
     "stars": 0,
-    "pushedAt": "2026-11-25T10:50:30Z",
+    "pushedAt": "2026-12-09T13:51:13Z",
     "createdAt": "2026-08-19T17:22:33Z",
     "topics": [
       "thurbox"
     ],
     "official": true,
     "tagged": true,
-    "version": "v0.2.0",
-    "requiresThurbox": ">=3.24.0",
+    "version": "v0.5.2",
+    "requiresThurbox": ">=3.38.0",
     "install": "thurbox-cli mod install git+https://github.com/Thurbeen/thurbox-info-panel",
     "platforms": [
       "Linux",
@@ -123,36 +150,89 @@
     ],
     "notes": "Requires Thurbox ≥ 2.51.7. Add the info slot to layout.lua, then press F2. Account quotas need quota-axi ≥ 0.1.58; install the optional refresh extension from the cloned mod directory. See README for setup.",
     "media": {
-      "url": "https://raw.githubusercontent.com/Thurbeen/thurbox-info-panel/main/media/demo.gif",
-      "alt": "thurbox-info-panel in the Thurbox interface"
+      "url": "https://github.com/Thurbeen/thurbox-info-panel/releases/download/v0.5.1/demo.gif",
+      "alt": "The info panel beside the session tree: framed cards for the selected session, its agent, one quota line per window and the machine load, all within 38 columns; the selection steps through three sessions and F2 hides the panel and shows it again"
     }
   },
   {
-    "repo": "https://github.com/Thurbeen/thurbox-code-review",
-    "fullName": "Thurbeen/thurbox-code-review",
+    "repo": "https://github.com/Thurbeen/thurbox-mission-control",
+    "fullName": "Thurbeen/thurbox-mission-control",
     "owner": "Thurbeen",
-    "name": "thurbox-code-review",
-    "description": "A code-review pane for thurbox v2: the diff of a session's worktree against its base branch, reviewable in the TUI",
+    "name": "thurbox-mission-control",
+    "description": "Every session as a live tile: alt+o, three layouts, enter zooms",
     "stars": 0,
-    "pushedAt": "2026-11-25T08:55:06Z",
-    "createdAt": "2026-08-19T07:43:57Z",
+    "pushedAt": "2026-12-09T13:51:10Z",
+    "createdAt": "2026-12-06T18:07:31Z",
     "topics": [
       "thurbox"
     ],
     "official": true,
     "tagged": true,
-    "version": "v0.3.0",
-    "requiresThurbox": ">=3.24.0",
-    "install": "thurbox-cli mod install git+https://github.com/Thurbeen/thurbox-code-review",
+    "version": "v0.1.2",
+    "requiresThurbox": ">=3.38.0",
+    "install": "thurbox-cli mod install git+https://github.com/Thurbeen/thurbox-mission-control",
     "platforms": [
       "Linux",
-      "macOS",
-      "Windows (Lua pane; optional shell commands need a POSIX shell)"
+      "macOS"
     ],
-    "notes": "Requires Thurbox ≥ 2.35.0. Replaces the bundled agent pane; follow README setup. Cannot combine with the thurbox-files agent pane fork.",
+    "notes": "Global key alt+o. In the pane: h j k l or the arrows, g G, pageup pagedown, n, v, enter, esc; every key is rebindable. Declares no capability. Needs thurbox 3.38.0 or later; typing into a tile needs a thurbox that publishes thurbox.focused_surfaces.",
     "media": {
-      "url": "https://raw.githubusercontent.com/Thurbeen/thurbox-code-review/main/media/demo.gif",
-      "alt": "thurbox-code-review in the Thurbox interface"
+      "url": "https://github.com/Thurbeen/thurbox-mission-control/releases/download/v0.1.0/demo.gif",
+      "alt": "Six sessions as live tiles: alt+o opens the grid, v cycles three layouts, a click types into one tile, enter opens it"
+    }
+  },
+  {
+    "repo": "https://github.com/Thurbeen/thurbox-status-cards",
+    "fullName": "Thurbeen/thurbox-status-cards",
+    "owner": "Thurbeen",
+    "name": "thurbox-status-cards",
+    "description": "The session column as cards grouped by what needs you, with the tree one key away",
+    "stars": 0,
+    "pushedAt": "2026-12-09T13:49:35Z",
+    "createdAt": "2026-12-06T17:55:37Z",
+    "topics": [
+      "thurbox"
+    ],
+    "official": true,
+    "tagged": true,
+    "version": "v0.1.1",
+    "requiresThurbox": ">=3.38.0",
+    "install": "thurbox-cli mod install git+https://github.com/Thurbeen/thurbox-status-cards",
+    "platforms": [
+      "Linux",
+      "macOS"
+    ],
+    "notes": "Keys: alt+v opens the cards and leaves them; in the cards j/k, g/G, pageup/pagedown, enter, n, s, p, a, R, t and esc. No capabilities. Needs the shipped session tree (mods/10_sessions.lua) and thurbox 3.38.0 or later.",
+    "media": {
+      "url": "https://github.com/Thurbeen/thurbox-status-cards/releases/download/v0.1.1/demo.gif",
+      "alt": "Sessions as one-line rows grouped into Needs you, Working and Idle; the row under the pointer lights up, a blocked session slides to Needs you, t shows the tree and alt+v brings the cards back"
+    }
+  },
+  {
+    "repo": "https://github.com/Thurbeen/thurbox-modeline",
+    "fullName": "Thurbeen/thurbox-modeline",
+    "owner": "Thurbeen",
+    "name": "thurbox-modeline",
+    "description": "A one-row modeline: place, branch, diff, session states, agent, machine load and a clock",
+    "stars": 0,
+    "pushedAt": "2026-12-09T13:49:31Z",
+    "createdAt": "2026-12-06T18:01:53Z",
+    "topics": [
+      "thurbox"
+    ],
+    "official": true,
+    "tagged": true,
+    "version": "v0.1.0",
+    "requiresThurbox": ">=3.38.0",
+    "install": "thurbox-cli mod install git+https://github.com/Thurbeen/thurbox-modeline",
+    "platforms": [
+      "Linux",
+      "macOS"
+    ],
+    "notes": "Claims no keys. Declares one capability, run, for date +%z once an hour to show the local time. Needs thurbox 3.38.0 or later.",
+    "media": {
+      "url": "https://github.com/Thurbeen/thurbox-modeline/releases/download/v0.1.0/demo.gif",
+      "alt": "The modeline under thurbox's sessions list: focus moves from the agent to the sessions list and the selection steps through three sessions, and the row follows with the selected session's place, repository and diff, the count of sessions in each state, the agent, the machine's CPU and memory, and the clock"
     }
   },
   {
@@ -162,7 +242,7 @@
     "name": "thurbox-doom",
     "description": "DOOM as a thurbox v2 pane: a Lua plugin that frames a terminal DOOM port in a session surface",
     "stars": 0,
-    "pushedAt": "2026-11-25T08:55:03Z",
+    "pushedAt": "2026-12-09T13:49:26Z",
     "createdAt": "2026-08-18T07:19:11Z",
     "topics": [
       "thurbox"
@@ -178,8 +258,114 @@
     ],
     "notes": "Install code-review for the integrated Doom tab; its agent pane declares program. F5 opens Doom. GIF shows the earlier standalone pane; README documents current setup.",
     "media": {
-      "url": "https://raw.githubusercontent.com/Thurbeen/thurbox-doom/main/media/demo.gif",
+      "url": "https://github.com/Thurbeen/thurbox-doom/releases/download/v0.8.0/demo.gif",
       "alt": "thurbox-doom in the Thurbox interface"
+    }
+  },
+  {
+    "repo": "https://github.com/Thurbeen/thurbox-fleetlens",
+    "fullName": "Thurbeen/thurbox-fleetlens",
+    "owner": "Thurbeen",
+    "name": "thurbox-fleetlens",
+    "description": "Fleet Lens: browse Fleet v2 resources in a keyboard-first thurbox float",
+    "stars": 0,
+    "pushedAt": "2026-12-09T13:49:06Z",
+    "createdAt": "2026-10-29T10:06:57Z",
+    "topics": [],
+    "official": true,
+    "tagged": true,
+    "version": "v0.1.0",
+    "requiresThurbox": ">=3.24.0",
+    "install": "thurbox-cli mod install git+https://github.com/Thurbeen/thurbox-fleetlens\nthurbox-cli mod check",
+    "platforms": [
+      "Linux"
+    ],
+    "notes": "Reads Fleet only through fleet … --json. Alt+K opens it. Read-only. The fleetlens settings choose the fleet binary, its config, and the host it runs on (POSIX only).",
+    "media": {
+      "url": "https://github.com/Thurbeen/thurbox-fleetlens/releases/download/v0.1.0/demo.gif",
+      "alt": "thurbox-fleetlens in the Thurbox interface"
+    }
+  },
+  {
+    "repo": "https://github.com/Thurbeen/thurbox-code-review",
+    "fullName": "Thurbeen/thurbox-code-review",
+    "owner": "Thurbeen",
+    "name": "thurbox-code-review",
+    "description": "A code-review pane for thurbox v2: the diff of a session's worktree against its base branch, reviewable in the TUI",
+    "stars": 0,
+    "pushedAt": "2026-12-09T13:49:01Z",
+    "createdAt": "2026-08-19T07:43:57Z",
+    "topics": [
+      "thurbox"
+    ],
+    "official": true,
+    "tagged": true,
+    "version": "v0.4.0",
+    "requiresThurbox": ">=3.38.0",
+    "install": "thurbox-cli mod install git+https://github.com/Thurbeen/thurbox-code-review",
+    "platforms": [
+      "Linux",
+      "macOS",
+      "Windows (Lua pane; optional shell commands need a POSIX shell)"
+    ],
+    "notes": "Requires Thurbox ≥ 2.35.0. Replaces the bundled agent pane; follow README setup. Cannot combine with the thurbox-files agent pane fork.",
+    "media": {
+      "url": "https://github.com/Thurbeen/thurbox-code-review/releases/download/v0.4.0/demo.gif",
+      "alt": "thurbox-code-review in the Thurbox interface"
+    }
+  },
+  {
+    "repo": "https://github.com/Thurbeen/thurbox-zen-rail",
+    "fullName": "Thurbeen/thurbox-zen-rail",
+    "owner": "Thurbeen",
+    "name": "thurbox-zen-rail",
+    "description": "Swap the hidden session list for a rail of status dots, peek at a session, jump to the one that needs you",
+    "stars": 0,
+    "pushedAt": "2026-12-08T12:52:38Z",
+    "createdAt": "2026-12-06T17:57:32Z",
+    "topics": [
+      "thurbox"
+    ],
+    "official": true,
+    "tagged": true,
+    "version": "v0.1.0",
+    "requiresThurbox": ">=3.38.0",
+    "install": "thurbox-cli mod install git+https://github.com/Thurbeen/thurbox-zen-rail",
+    "platforms": [
+      "Linux",
+      "macOS"
+    ],
+    "notes": "Keys: F9, thurbox's own session-list key, shows the rail; alt+j jumps to the next session that needs you, or back. Peek is 'zen rail: peek' in thurbox's Ctrl+P palette; a click on a rail row opens that session. Declares no capability. Needs thurbox 3.38.0 or later.",
+    "media": {
+      "url": "https://github.com/Thurbeen/thurbox-zen-rail/releases/download/v0.1.0/demo.gif",
+      "alt": "F9 swaps the session list for a rail of status dots and the agent pane widens; alt+j jumps to the session that needs you; the peek card shows another session"
+    }
+  },
+  {
+    "repo": "https://github.com/Thurbeen/thurbox-my-prs",
+    "fullName": "Thurbeen/thurbox-my-prs",
+    "owner": "Thurbeen",
+    "name": "thurbox-my-prs",
+    "description": "The open pull requests and merge requests you authored, on every GitHub and GitLab host gh and glab are logged into",
+    "stars": 0,
+    "pushedAt": "2026-12-07T14:47:52Z",
+    "createdAt": "2026-12-07T11:48:12Z",
+    "topics": [
+      "thurbox"
+    ],
+    "official": true,
+    "tagged": true,
+    "version": "v0.2.1",
+    "requiresThurbox": ">=3.40.0",
+    "install": "thurbox-cli mod install git+https://github.com/Thurbeen/thurbox-my-prs",
+    "platforms": [
+      "Linux",
+      "macOS"
+    ],
+    "notes": "Keys: F3 or the PRs pill shows or hides the column; in it j/k, enter, y, s, g, v and r. Declares two capabilities, run (gh, glab, az, git and python3) and sessions (s). Needs a layout column (see the README) and thurbox 3.40.0 or later.",
+    "media": {
+      "url": "https://github.com/Thurbeen/thurbox-my-prs/releases/download/v0.2.0/demo.gif",
+      "alt": "My PRs: a thin column right of the agent pane, listing open pull requests and merge requests by what each waits on, with CI and review glyphs, repository, number, title and age; the pointer marks a row, v shows cards, g groups them by repository, and at 40 columns every row keeps its glyphs and age"
     }
   }
 ]

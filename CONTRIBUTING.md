@@ -339,7 +339,7 @@ listings are not reviewed.
 | Name, owner, description, stars, last update, topics | The GitHub repository |
 | Version, required Thurbox version | `version` and `requires_thurbox` in `mod.toml` |
 | Description, when the repository has none | `description` in `mod.toml` |
-| Preview | `[gallery] media`, else `media/demo.gif` when the repository has one |
+| Preview | `[gallery] media`, else `media/demo.gif` when the repository has one, else the `demo.gif` asset of the latest release |
 | Install command | `thurbox-cli mod install git+<repository URL>`; `[gallery] install` replaces it for `Thurbeen` repositories only |
 | Platforms, setup notes | `[gallery] platforms` and `notes` |
 
@@ -398,6 +398,9 @@ mods published before the topic existed on the page.
   (`npm run build:website:offline`) builds from the snapshot without network
   calls; `npm run lint:website` builds this way.
 - `npm run check:mods:links` checks the overlay's URLs and runs a live discovery.
+- `npm run check:mods:media` fetches every preview on the built `_site/mods.html`
+  and fails on one that is not an image, and on an official mod with no preview.
+  CI runs it on the snapshot build, so a stale snapshot fails it.
 - `npm run test:mods` tests discovery, the fallback and the page against a
   mocked GitHub API.
 

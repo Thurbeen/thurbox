@@ -250,7 +250,7 @@ notes = "Runtimes, credentials and the tasks setting it needs."
 | `kinds` | The kinds that the plugin adds. Use the names that the `manifest` call answers. |
 | `version`, `requires_fleet` | The plugin's version and the Fleet versions it needs. |
 | `description` | The description, when the repository has none. |
-| `[gallery] media`, `media_alt` | A preview: a path in the repository or an HTTPS URL. Without it, the page uses `media/demo.gif` when it exists. |
+| `[gallery] media`, `media_alt` | A preview: a path in the repository or an HTTPS URL. Without it, the page uses `media/demo.gif` when it exists, else the `demo.gif` asset of the latest release. |
 | `[gallery] platforms`, `notes` | Platform limits and setup notes. |
 
 The install command is `git clone <repository> /opt/fleet-plugins/<name>`.
