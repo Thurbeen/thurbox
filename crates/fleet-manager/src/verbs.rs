@@ -114,6 +114,39 @@ pub fn apply(
     })
 }
 
+pub fn ensure_board(store: &dyn Store, name: &str) -> Result<(), StoreError> {
+    use fleet_api::board::{BoardSpec, KIND, bundled_spec, healed_spec};
+    let invalid = |e: serde_json::Error| StoreError::Invalid(format!("{KIND}/{name}: {e}"));
+    match store.get(KIND, name) {
+        Observation::Unknown { why } => Err(StoreError::Unknown(why)),
+        Observation::Known(None) => {
+            let obj: Object = serde_json::from_value(json!({
+                "apiVersion": API_VERSION,
+                "kind": KIND,
+                "metadata": {"name": name},
+                "spec": bundled_spec(name),
+            }))
+            .map_err(invalid)?;
+            match apply(store, obj, &BTreeSet::new(), true) {
+                Ok(_) | Err(StoreError::AlreadyExists(_)) => Ok(()),
+                Err(e) => Err(e),
+            }
+        }
+        Observation::Known(Some(current)) => {
+            let spec: BoardSpec = serde_json::from_value(current.spec.clone()).map_err(invalid)?;
+            let Some(healed) = healed_spec(name, &spec) else {
+                return Ok(());
+            };
+            let healed = serde_json::to_value(healed).map_err(invalid)?;
+            let at = current.metadata.resource_version;
+            match store.update_spec(KIND, name, healed, None, at, FieldManager::Apply) {
+                Ok(_) | Err(StoreError::Conflict { .. }) => Ok(()),
+                Err(e) => Err(e),
+            }
+        }
+    }
+}
+
 fn upsert(
     store: &dyn Store,
     obj: Object,
