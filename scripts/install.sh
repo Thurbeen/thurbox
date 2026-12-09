@@ -173,11 +173,15 @@ do_install() {
   else
     tar -xzf "$tarball" -C "$home/$rel/bin"
   fi
-  [ -z "$old" ] || [ "$old" = "$rel" ] || { cp -pn "$home/$old/bin/"* "$home/$rel/bin/" 2>/dev/null || true; ln -sfn "$old" "$home/previous"; }
+  if [ -n "$old" ] && [ "$old" != "$rel" ]; then
+    [ -z "$FLEET_ONLY" ] || for bin in thurbox thurbox-cli; do cp -pn "$home/$old/bin/$bin" "$home/$rel/bin/" 2>/dev/null || true; done
+    ln -sfn "$old" "$home/previous"
+  fi
   ln -sfn "$rel" "$home/current"
   ln -sfn "$(cd "$dir" && pwd)" "$home/install-dir"
   for bin in $BINARIES; do
-    if [ -f "$home/$rel/bin/$bin" ]; then chmod +x "$home/$rel/bin/$bin"; ln -sfn "$home/current/bin/$bin" "$dir/$bin"; fi
+    if [ -f "$home/$rel/bin/$bin" ]; then chmod +x "$home/$rel/bin/$bin"; ln -sfn "$home/current/bin/$bin" "$dir/$bin"
+    elif [ "$(readlink "$dir/$bin" 2>/dev/null)" = "$home/current/bin/$bin" ]; then rm -f "$dir/$bin"; fi
   done
 }
 

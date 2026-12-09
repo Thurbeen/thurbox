@@ -259,8 +259,10 @@ re-running the installer (`docs/thurbox/config.md`, auto-update).
   (`<prefix>` is `INSTALL_DIR`'s parent), points `current` at it and the
   release it replaces at `previous` and `install-dir` at `INSTALL_DIR`, and
   links each program in `INSTALL_DIR` to `current/bin/`: the layout the updater writes (`docs/thurbox/config.md`,
-  "Releases"). A fleet-only install keeps the programs of the release it
-  replaces that it does not ship.
+  "Releases"). A fleet-only install copies `thurbox` and `thurbox-cli` from
+  the release it replaces; no other install copies a program from it, so a
+  rollback to a release without Fleet leaves no Fleet behind. A link in
+  `INSTALL_DIR` to a program the new release lacks is removed.
 - Non-interactive (safe pipe-to-shell), cleanup via `trap`
 - Tested by `scripts/install.bats` (bats-core, ~40 tests, a fake release
   installed end to end among them; CI `install-script` job)

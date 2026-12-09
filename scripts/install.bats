@@ -416,7 +416,7 @@ fake_systemctl() {
   fake_release
   run_installer sh "${BATS_TEST_DIRNAME}/install.sh"
   mv "$assets/v9.9.9" "$assets/v9.9.10"
-  for f in "$assets"/v9.9.10/*; do mv "$f" "$(echo "$f" | sed 's/9\.9\.9/9.9.10/')"; done
+  for f in "$assets"/v9.9.10/*; do mv "$f" "${f//9.9.9/9.9.10}"; done
   (cd "$assets/v9.9.10" && sha256sum ./*.tar.gz | sed 's| \./| |' > thurbox-9.9.10-sha256sums.txt)
   run_installer VERSION=v9.9.10 sh "${BATS_TEST_DIRNAME}/install.sh"
   [ "$code" -eq 0 ]
@@ -429,11 +429,30 @@ fake_systemctl() {
   fake_release
   run_installer sh "${BATS_TEST_DIRNAME}/install.sh"
   mv "$assets/v9.9.9" "$assets/v9.9.10"
-  for f in "$assets"/v9.9.10/*; do mv "$f" "$(echo "$f" | sed 's/9\.9\.9/9.9.10/')"; done
+  for f in "$assets"/v9.9.10/*; do mv "$f" "${f//9.9.9/9.9.10}"; done
   (cd "$assets/v9.9.10" && sha256sum ./*.tar.gz | sed 's| \./| |' > thurbox-9.9.10-sha256sums.txt)
   run_installer VERSION=v9.9.10 sh "${BATS_TEST_DIRNAME}/install.sh" --fleet-only
   [ "$code" -eq 0 ]
   [ -x "$dest/thurbox" ]
   [ -x "$tmpdir/lib/thurbox/releases/9.9.10/bin/thurbox" ]
+  rm -rf "$tmpdir"
+}
+
+@test "a rollback to a release without Fleet carries no Fleet over and starts no service" {
+  [ "$(uname -s)" = Linux ] || skip "the service backend is systemd"
+  fake_release
+  fake_systemctl
+  run_installer sh "${BATS_TEST_DIRNAME}/install.sh"
+  rm -rf "$tmpdir/src" "$assets/v9.9.9" && mkdir -p "$tmpdir/src" "$assets/v9.9.10"
+  for f in thurbox thurbox-cli LICENSE; do printf '#!/bin/sh\n' > "$tmpdir/src/$f"; done
+  tar -czf "$assets/v9.9.10/thurbox-v9.9.10-$target.tar.gz" -C "$tmpdir/src" thurbox thurbox-cli LICENSE
+  (cd "$assets/v9.9.10" && sha256sum ./*.tar.gz | sed 's| \./| |' > thurbox-9.9.10-sha256sums.txt)
+  run_installer THURBOX_NO_SERVICE= PATH="$path" VERSION=v9.9.10 sh "${BATS_TEST_DIRNAME}/install.sh"
+  [ "$code" -eq 0 ]
+  [ "$(readlink "$tmpdir/lib/thurbox/previous")" = releases/9.9.9 ]
+  [ ! -e "$tmpdir/lib/thurbox/releases/9.9.10/bin/fleet" ]
+  [ ! -e "$tmpdir/fleet-calls" ]
+  [ ! -L "$dest/fleet" ]
+  [[ "$log" == *"This release has no Fleet"* ]]
   rm -rf "$tmpdir"
 }
