@@ -1499,6 +1499,7 @@ impl Pass<'_, '_> {
                     self.needs_attention(CANNOT_RESUME, why);
                     self.st.retired_conversation = self.st.conversation.take();
                     self.st.revive_attempts = 0;
+                    self.owe_rebrief();
                 } else if self.started_revives_left_lost() {
                     let why = format!(
                         "{MAX_ATTEMPTS} revives started its agent and left the session without a window: its agent cannot resume it"
@@ -1646,7 +1647,7 @@ impl Pass<'_, '_> {
     }
 
     fn rebrief_text(&self, generation: u64) -> String {
-        let head = "Fleet: your session was restarted on request, in a new conversation: you \
+        let head = "Fleet: your session was restarted in a new conversation: you \
                     remember nothing of the previous one. Background shells, Monitors and loops \
                     you started did not survive. Work you did not commit, push or declare may be \
                     lost. Read your worktree, the changes you declared and your inbox";
@@ -1774,13 +1775,20 @@ impl Pass<'_, '_> {
             ("Resumed", "the agent started again on its conversation")
         };
         self.cond(RESTARTED, ConditionStatus::True, reason, message);
-        if fresh && self.st.brief.is_some() {
-            if let Some(owed) = self.st.catch_up.take() {
-                self.forget_send(&owed);
-            }
-            self.st.catch_ups += 1;
-            self.st.catch_up = Some(self.key(REBRIEF, Some(self.st.catch_ups)));
+        if fresh {
+            self.owe_rebrief();
         }
+    }
+
+    fn owe_rebrief(&mut self) {
+        if self.st.brief.is_none() {
+            return;
+        }
+        if let Some(owed) = self.st.catch_up.take() {
+            self.forget_send(&owed);
+        }
+        self.st.catch_ups += 1;
+        self.st.catch_up = Some(self.key(REBRIEF, Some(self.st.catch_ups)));
     }
 
     fn keep_the_conversation(&mut self) {

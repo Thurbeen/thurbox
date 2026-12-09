@@ -1635,7 +1635,14 @@ fn a_held_task_is_not_revived_and_unknown_is_not_lost() {
 
 #[test]
 fn a_conversation_from_the_spec_that_cannot_resume_gives_way_to_a_new_one() {
-    let mut obj = briefed_with(&[], |st| st.conversation = Some("old".into()));
+    let mut obj = briefed_with(&[], |st| {
+        st.conversation = Some("old".into());
+        st.brief = Some(fleet_api::task::BriefRecord {
+            key: "task/t/u7/brief".into(),
+            generation: 1,
+            recovered: false,
+        });
+    });
     obj.spec["resumeConversation"] = json!("old");
     let mut now = NOW;
     for attempt in 1..=MAX_ATTEMPTS {
@@ -1671,6 +1678,7 @@ fn a_conversation_from_the_spec_that_cannot_resume_gives_way_to_a_new_one() {
     );
     assert_eq!(st.conversation, None);
     assert_eq!(st.retired_conversation.as_deref(), Some("old"));
+    assert_eq!(st.catch_up.as_deref(), Some("task/t/u7/rebrief/1"));
     assert_eq!(cond(&st, "NeedsAttention").reason, "CannotResume");
     assert_ne!(cond(&st, "SessionLost").reason, "CannotResume");
 }
