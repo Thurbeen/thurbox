@@ -625,3 +625,22 @@ fn a_session_whose_task_exists_is_already_imported_whatever_its_agent() {
         .has("Task/my-term")
         .lacks("session \"term\"");
 }
+
+#[test]
+fn a_session_with_no_directory_whose_task_exists_is_already_imported() {
+    let Some(v2) = setup() else { return };
+    v2.sql(
+        "INSERT INTO sessions VALUES ('s9', 'loose', 'claude', 'tmux', 'conv-9', NULL, 9, NULL);",
+    );
+    v2.apply(&serde_json::json!({
+        "apiVersion": "fleet/v1alpha1",
+        "kind": "Task",
+        "metadata": {"name": "my-loose", "labels": {"thurbox.dev/v2-session": "s9"}},
+        "spec": {"harness": "claude", "brief": "", "workspace": ["file:///home/me"], "dispatch": false},
+    }));
+    v2.migrate(&[])
+        .ok()
+        .has("Already imported")
+        .has("Task/my-loose")
+        .lacks("session \"loose\"");
+}

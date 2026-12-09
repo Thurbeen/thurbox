@@ -282,6 +282,7 @@ fn tasks(
                     "file",
                     Path::new(cwd),
                 )),
+                None if already => {}
                 None => {
                     report
                         .not_imported
