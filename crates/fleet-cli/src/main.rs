@@ -2974,29 +2974,34 @@ fn ensure_boards(store: &dyn Store) -> Result<(), Failure> {
 
 fn ensure_board(store: &dyn Store, name: &str) -> Result<(), Failure> {
     use fleet_api::board::{BoardSpec, KIND, bundled_spec, healed_spec};
-    let obj = match store.get(KIND, name) {
-        Observation::Unknown { why } => return Err(fail(why)),
-        Observation::Known(None) => serde_json::from_value(json!({
-            "apiVersion": fleet_api::API_VERSION,
-            "kind": KIND,
-            "metadata": {"name": name},
-            "spec": bundled_spec(name),
-        }))
-        .map_err(|e| fail(e.to_string()))?,
-        Observation::Known(Some(mut current)) => {
+    match store.get(KIND, name) {
+        Observation::Unknown { why } => Err(fail(why)),
+        Observation::Known(None) => {
+            let obj: Object = serde_json::from_value(json!({
+                "apiVersion": fleet_api::API_VERSION,
+                "kind": KIND,
+                "metadata": {"name": name},
+                "spec": bundled_spec(name),
+            }))
+            .map_err(|e| fail(e.to_string()))?;
+            match fleet_manager::verbs::apply(store, obj, &BTreeSet::new(), true) {
+                Ok(_) | Err(StoreError::AlreadyExists(_)) => Ok(()),
+                Err(e) => Err(e.into()),
+            }
+        }
+        Observation::Known(Some(current)) => {
             let spec: BoardSpec =
                 serde_json::from_value(current.spec.clone()).map_err(|e| fail(e.to_string()))?;
             let Some(healed) = healed_spec(name, &spec) else {
                 return Ok(());
             };
-            current.spec = serde_json::to_value(healed).map_err(|e| fail(e.to_string()))?;
-            current.status = Value::Null;
-            current
+            let healed = serde_json::to_value(healed).map_err(|e| fail(e.to_string()))?;
+            let at = current.metadata.resource_version;
+            match store.update_spec(KIND, name, healed, None, at, fleet_api::FieldManager::Apply) {
+                Ok(_) | Err(StoreError::Conflict { .. }) => Ok(()),
+                Err(e) => Err(e.into()),
+            }
         }
-    };
-    match fleet_manager::verbs::apply(store, obj, &BTreeSet::new(), false) {
-        Ok(_) => Ok(()),
-        Err(e) => Err(e.into()),
     }
 }
 

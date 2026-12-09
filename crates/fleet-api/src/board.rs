@@ -131,6 +131,8 @@ fn first_seq() -> u64 {
 mod tests {
     use super::*;
 
+    use serde_json::json;
+
     #[test]
     fn board_fleet_on_the_old_default_heals_and_a_chosen_spec_stays() {
         let raised = healed_spec(FLEET, &BoardSpec::default()).expect("healed");
@@ -142,8 +144,6 @@ mod tests {
         assert_eq!(healed_spec(SHARED, &BoardSpec::default()), None);
         assert!(bundled_spec(FLEET).validate().is_ok());
     }
-    use serde_json::json;
-
     #[test]
     fn an_empty_spec_takes_the_defaults() {
         let spec: BoardSpec = serde_json::from_value(json!({})).unwrap();
