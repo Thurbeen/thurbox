@@ -78,11 +78,12 @@ fn serve(verb: &str) -> serde_json::Value {
         "stop" => released(&request),
         _ => false,
     };
-    let mut _key_turn = None;
+    let mut key_turn = None;
     if key_lock {
         if let Some(key) = request_key(&request) {
-            match take(&format!("runtime-mux-{server}.key-{key}.lock")) {
-                Ok(file) => _key_turn = Some(file),
+            let name = format!("runtime-mux-{server}.key-{key}.lock");
+            match take(&name) {
+                Ok(file) => key_turn = Some((name, file)),
                 Err(answer) => return answer,
             }
         }
@@ -137,6 +138,11 @@ fn serve(verb: &str) -> serde_json::Value {
         }
         for registry in built.into_inner().unwrap_or_default() {
             registry.shutdown_all();
+        }
+    }
+    if let Some((name, _held)) = key_turn.filter(|_| verb == "stop") {
+        if answer.get("known").is_some() {
+            remove_held_lock(&name);
         }
     }
     answer
@@ -361,17 +367,54 @@ fn sockets_digest(sockets: &std::path::Path) -> String {
 }
 
 fn lock(name: &str) -> std::io::Result<std::fs::File> {
+    lock_at(&lock_path(name)?)
+}
+
+fn lock_path(name: &str) -> std::io::Result<std::path::PathBuf> {
     let (dir, prefix) = private_dir();
-    let path = dir?.join(format!("{prefix}{name}"));
+    Ok(dir?.join(format!("{prefix}{name}")))
+}
+
+fn lock_at(path: &std::path::Path) -> std::io::Result<std::fs::File> {
     let mut options = std::fs::OpenOptions::new();
     // Windows locks only a handle opened to read or write.
     options.create(true).read(true).append(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, libc::O_NOFOLLOW);
-    let file = options.open(path)?;
-    file.lock()?;
-    Ok(file)
+    loop {
+        let file = options.open(path)?;
+        file.lock()?;
+        if still_named(&file, path)? {
+            return Ok(file);
+        }
+    }
 }
+
+#[cfg(unix)]
+fn still_named(file: &std::fs::File, path: &std::path::Path) -> std::io::Result<bool> {
+    use std::os::unix::fs::MetadataExt;
+    let held = file.metadata()?;
+    match std::fs::symlink_metadata(path) {
+        Ok(named) => Ok((named.dev(), named.ino()) == (held.dev(), held.ino())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+#[cfg(not(unix))]
+fn still_named(_file: &std::fs::File, _path: &std::path::Path) -> std::io::Result<bool> {
+    Ok(true)
+}
+
+#[cfg(unix)]
+fn remove_held_lock(name: &str) {
+    if let Ok(path) = lock_path(name) {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+#[cfg(not(unix))]
+fn remove_held_lock(_name: &str) {}
 
 #[cfg(unix)]
 fn private_dir() -> (std::io::Result<std::path::PathBuf>, String) {
@@ -413,6 +456,27 @@ fn private_dir() -> (std::io::Result<std::path::PathBuf>, String) {
 #[cfg(test)]
 mod tests {
     use super::server_dir;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_waiter_on_a_removed_key_lock_takes_the_file_now_at_its_path() {
+        use super::lock_at;
+        use std::os::unix::fs::MetadataExt;
+        let dir = tempfile::tempdir().expect("dir");
+        let path = dir.path().join("runtime-mux-s.key-k.lock");
+        let first = lock_at(&path).expect("first");
+        let waiter = {
+            let path = path.clone();
+            std::thread::spawn(move || lock_at(&path).expect("waiter"))
+        };
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        std::fs::remove_file(&path).expect("remove");
+        drop(first);
+
+        let held = waiter.join().expect("join").metadata().expect("held");
+        let named = std::fs::metadata(&path).expect("the path names a lock again");
+        assert_eq!((held.dev(), held.ino()), (named.dev(), named.ino()));
+    }
 
     #[test]
     fn a_long_server_name_fits_in_filenames_and_stays_distinct() {

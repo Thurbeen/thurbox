@@ -162,7 +162,10 @@ of its key only, never the server's lock: a first clone or a long setup step
 does not hold up a start or a stop of another key. A stop that releases a
 workspace takes the key's lock first, then the server's, and lets go of the
 server's lock once the process is stopped: the teardown and the release hold
-the key only.
+the key only. On unix, a stop that released the key deletes the key's lock
+file before it lets go of it. A caller that then takes a lock checks that its
+path still names the file it locked, and opens the path again when it does
+not. On Windows the key's lock file stays.
 
 thurbox's stream pane (`stream_panes` in its `settings.toml`) is a view: it
 opens a local tmux pane through `runtime-mux view --scrollback <lines> --pane
