@@ -816,8 +816,8 @@ Every variable of the manager reaches every session, `XDG_DATA_HOME`
 included. To keep a second Fleet's `runtime-mux` data apart, such as for a
 test, set `RUNTIME_MUX_DATA_DIR` on that manager instead
 ([runtime-mux's workspaces](../runtime/README.md#runtime-muxs-workspaces)).
-That Fleet also needs its own tmux socket: `THURBOX_SOCKET`, or its own
-`TMUX_TMPDIR`.
+That Fleet also needs its own tmux socket: `RUNTIME_MUX_SOCKET`, or its
+own `TMUX_TMPDIR`.
 
 ### Offline fake-runtime example
 

@@ -48,6 +48,7 @@ impl Runtime {
         let mut command = Command::new(program);
         self.server.scope(&mut command);
         command.env("XDG_DATA_HOME", self.server.tmpdir().join("data"));
+        command.env_remove("RUNTIME_MUX_DATA_DIR");
         command.envs(self.env.iter().map(|(k, v)| (k, v)));
         command
             .arg(verb)
@@ -881,6 +882,8 @@ fn concurrent_starts_under_different_tmpdirs_leave_one_process() {
             .env_remove("THURBOX_SOCKET")
             .env_remove("THURBOX_SOCKET_FOR")
             .env("TMPDIR", &tmpdir)
+            .env("XDG_DATA_HOME", tmpdir.join("data"))
+            .env_remove("RUNTIME_MUX_DATA_DIR")
             .env("RUNTIME_MUX_SOCKET", &server.0)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -939,6 +942,8 @@ fn a_start_killed_holding_the_lock_does_not_block_the_next_one() {
         .arg("start")
         .env_remove("TMUX")
         .env_remove("RUNTIME_MUX_SOCKET")
+        .env("XDG_DATA_HOME", rt.server.tmpdir().join("data"))
+        .env_remove("RUNTIME_MUX_DATA_DIR")
         .env("PATH", format!("{}:{path}", hang.display()))
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
