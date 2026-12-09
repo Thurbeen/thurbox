@@ -1475,19 +1475,11 @@ impl Pass<'_, '_> {
             return true;
         }
         if self.st.revive_attempts > 0 {
-            let last = self.key(REVIVE, Some(self.st.revivals));
             match self.st.not_before {
                 Some(t) if t > self.now() => return true,
                 Some(_) => self.st.not_before = None,
                 None => {
-                    let at = self
-                        .st
-                        .receipts
-                        .get(&last)
-                        .map(|r| r.at)
-                        .or_else(|| self.st.intents.get(&last).map(|i| i.at))
-                        .unwrap_or(0);
-                    if self.wait_from(at) {
+                    if self.wait_from(self.last_revive_at().unwrap_or(0)) {
                         return true;
                     }
                 }
@@ -1557,8 +1549,22 @@ impl Pass<'_, '_> {
         })
     }
 
+    fn last_revive_at(&self) -> Option<Millis> {
+        let last = self.key(REVIVE, Some(self.st.revivals));
+        self.st
+            .receipts
+            .get(&last)
+            .map(|r| r.at)
+            .or_else(|| self.st.intents.get(&last).map(|i| i.at))
+    }
+
     fn found_again(&mut self) {
-        self.st.revive_attempts = 0;
+        let revive_outlived = self
+            .last_revive_at()
+            .is_none_or(|at| at.saturating_add(RETRY_DELAY_MS) <= self.now());
+        if revive_outlived {
+            self.st.revive_attempts = 0;
+        }
         let was_lost = condition(&self.st.conditions, SESSION_LOST)
             .is_some_and(|c| c.status == ConditionStatus::True);
         if !was_lost {

@@ -1567,7 +1567,17 @@ fn a_lost_session_is_revived_once_and_its_worker_resumes_its_brief() {
     let (plan, st) = run(&with_status(&obj, &st), lost_obs(false));
     assert_eq!(cond(&st, "SessionLost").reason, "Revived");
     assert_eq!(st.catch_up.as_deref(), Some("task/t/u7/catchup/1"));
-    assert_eq!(st.revive_attempts, 0);
+    assert_eq!(
+        st.revive_attempts, 1,
+        "a window back for 10 ms is no recovery"
+    );
+    let revived_at = st.receipts["task/t/u7/revive/1"].at;
+    let (_, later) = run_at(
+        &with_status(&obj, &st),
+        lost_obs(false),
+        revived_at + RETRY_DELAY_MS,
+    );
+    assert_eq!(later.revive_attempts, 0, "back for {RETRY_DELAY_MS} ms");
     assert_eq!(plan.effects.len(), 1, "{plan:#?}");
     assert_eq!(plan.effects[0].key, "task/t/u7/catchup/1");
     let Action::Brief { text, .. } = &plan.effects[0].action else {
@@ -1757,6 +1767,51 @@ fn revives_wait_between_attempts_and_stop_once_the_session_cannot_resume() {
     let (_, st) = run_at(&obj, lost_obs(false), now);
     assert_eq!(cond(&st, "NeedsAttention").status, ConditionStatus::False);
     assert_eq!(cond(&st, "SessionLost").status, ConditionStatus::False);
+}
+
+#[test]
+fn an_agent_that_exits_right_after_each_revive_still_ends_in_cannot_resume() {
+    let tick = 2_000;
+    let mut obj = briefed_with(&[], |_| {});
+    let mut revived_at: Vec<u64> = Vec::new();
+    let mut now = NOW;
+    while now < NOW + 10 * RETRY_DELAY_MS {
+        let (plan, mut st) = run_at(&obj, lost_obs(true), now);
+        let revives: Vec<_> = plan
+            .effects
+            .iter()
+            .filter(|e| matches!(e.action, Action::Revive { .. }))
+            .collect();
+        if let [revive] = revives.as_slice() {
+            revived_at.push(now);
+            st.receipts.insert(
+                revive.key.clone(),
+                Receipt {
+                    action: "revive".into(),
+                    at: now,
+                    outcome: Observation::Known(EffectOutcome::Revived),
+                },
+            );
+            obj = with_status(&obj, &st);
+            let (_, st) = run_at(&obj, lost_obs(false), now + 1);
+            obj = with_status(&obj, &st);
+        } else {
+            obj = with_status(&obj, &st);
+        }
+        now += tick;
+    }
+    assert!(
+        revived_at.len() as u32 <= MAX_ATTEMPTS,
+        "{} revives: {revived_at:?}",
+        revived_at.len()
+    );
+    assert!(
+        revived_at.windows(2).all(|w| w[1] - w[0] >= RETRY_DELAY_MS),
+        "revived sooner than {RETRY_DELAY_MS} ms apart: {revived_at:?}"
+    );
+    let st: TaskStatus = serde_json::from_value(obj.status.clone()).unwrap();
+    assert_eq!(cond(&st, "SessionLost").reason, "CannotResume");
+    assert_eq!(cond(&st, "NeedsAttention").reason, "CannotResume");
 }
 
 #[test]
