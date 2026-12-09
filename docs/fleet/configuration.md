@@ -798,8 +798,9 @@ order, each one over the one before:
    server with the environment of the manager (`fleet up`) that started it.
 2. The environment of the tmux session. tmux copies the variables of its
    `update-environment` option, such as `DISPLAY`, `XAUTHORITY` and
-   `SSH_AUTH_SOCK`, from each client that attaches, thurbox included. A
-   `set-environment` in `~/.tmux.conf` also applies.
+   `SSH_AUTH_SOCK`, from each client that attaches, thurbox included. Only
+   an agent that starts after the attach gets them. A `set-environment` in
+   `~/.tmux.conf` also applies.
 3. The harness profile's `launch.env`, the Task's TaskConfig and
    EnvProviders, and the Task's `spec.env`
    ([TaskConfig](resources/task-config.md#resolution-and-freezing)).

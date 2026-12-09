@@ -330,8 +330,11 @@ keeps it when it resumes
 ([resolution and freezing](fleet/resources/task-config.md#resolution-and-freezing)).
 So the EnvProvider applies to the Tasks that start after it. Do not use it
 for a value that changes per login, such as `DISPLAY`. A Task gets
-`DISPLAY` and `XAUTHORITY` from the tmux session when thurbox attaches to
-it, or from the user's systemd manager when the manager starts.
+`DISPLAY` and `XAUTHORITY` from the user's systemd manager when the manager
+starts, or from the tmux session after thurbox attaches to it. tmux copies
+the values into the session only for an agent that starts after the
+attach. An agent that runs already keeps its values: run
+`fleet restart TASK` after the attach to give it the new ones.
 
 ## 5. Trust the runtime's folder
 
