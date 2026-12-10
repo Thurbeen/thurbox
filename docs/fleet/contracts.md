@@ -1516,7 +1516,7 @@ account's Gateway intents.
 ## The command line
 
 `fleet
-init|up|apply|get|list|status|send|amend|label|declare|result|delete|reconcile|watch|attention|attach|term-bridge|event|gateway|signal|runtime|integration|doctor|version`.
+init|migrate|up|apply|get|list|status|result|declare|send|pause|keep-alive|restart|amend|label|delete|attach|shell|watch|attention|reconcile|event|gateway|version|signal|term-bridge|runtime|integration|service|doctor`.
 Exit codes:
 0 ok, 1 refused, 2 usage, 3 not found, 4 Unknown, 5 conflict, 6 lease, 7 timed out,
 78 `fleet up` refused for a reason no retry can fix (config, store format).
