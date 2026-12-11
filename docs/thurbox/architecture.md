@@ -583,7 +583,8 @@ server does not know expands to nothing and reads as off; when only
 **Choice**: The headless commands live in a separate binary
 (`thurbox-cli`). It exposes `editor`, `config`, `version`,
 `update`, `notify`, `perf`, `mod`, `ui`, `schema` and `doctor` as
-subcommands (`thurbox-cli --help`), printing JSON results. Sessions are not
+subcommands (`thurbox-cli --help`). It prints text in a terminal and TOON
+when piped; `--json` prints the full JSON record. Sessions are not
 among them: they are Fleet's, driven through Fleet's own command line
 (ADR-41).
 
