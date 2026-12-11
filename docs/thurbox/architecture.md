@@ -583,10 +583,10 @@ server does not know expands to nothing and reads as off; when only
 **Choice**: The headless commands live in a separate binary
 (`thurbox-cli`). It exposes `editor`, `config`, `version`,
 `update`, `notify`, `perf`, `mod`, `ui`, `schema` and `doctor` as
-subcommands (`thurbox-cli --help`). It prints text in a terminal and TOON
-when piped; `--json` prints the full JSON record. Sessions are not
-among them: they are Fleet's, driven through Fleet's own command line
-(ADR-41).
+subcommands (`thurbox-cli --help`). It prints text in a terminal. It prints
+TOON when its output is piped. `--json` prints the full JSON record. Sessions
+are not among them: they are Fleet's, driven through Fleet's own command
+line (ADR-41).
 
 **Why**: A separate binary keeps scripting out of the
 TUI's event loop. The `cli` module never reaches a backend adapter
