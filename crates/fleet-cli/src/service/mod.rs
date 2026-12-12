@@ -118,6 +118,10 @@ pub fn store_unit(data_dir: &Path) -> Result<Option<Unit>, String> {
     }))
 }
 
+pub fn stale_unit(data_dir: &Path) -> Result<Option<(Unit, &'static str)>, String> {
+    Ok(store_unit(data_dir)?.and_then(|unit| host::stale(&unit.path).map(|why| (unit, why))))
+}
+
 pub struct Invocation {
     pub config: Option<PathBuf>,
     pub data_dir: Option<PathBuf>,

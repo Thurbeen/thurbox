@@ -3538,6 +3538,13 @@ fn cmd_doctor(
             checks.push(doctor::board(name, found));
         }
     }
+    if let Ok(Some((unit, why))) = service::stale_unit(data_dir) {
+        checks.push(doctor::stale_service(
+            &unit.name,
+            unit.name == service::DEFAULT_NAME,
+            why,
+        ));
+    }
     let manager = manager_lease(None, false, Some(data_dir.to_path_buf()));
     checks.push(doctor::versions(
         VERSION,

@@ -62,6 +62,10 @@ pub fn outside(_pid: u32, _unit: &str) -> Option<String> {
     None
 }
 
+pub fn stale(_path: &Path) -> Option<&'static str> {
+    None
+}
+
 pub fn unit_store(path: &Path) -> Option<String> {
     let text = from_utf16(&std::fs::read(path).ok()?)?;
     xml::between(

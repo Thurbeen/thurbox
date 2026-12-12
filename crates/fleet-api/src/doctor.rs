@@ -315,6 +315,23 @@ pub fn versions(
     }
 }
 
+pub fn stale_service(unit: &str, default: bool, why: &str) -> Check {
+    let name = if default {
+        String::new()
+    } else {
+        format!(" --name {unit}")
+    };
+    Check {
+        area: "service",
+        name: unit.to_string(),
+        level: Level::Warn,
+        detail: format!("{why}; the processes it started keep that until they restart"),
+        hint: Some(format!(
+            "fleet service install{name}, then fleet service stop and fleet service start"
+        )),
+    }
+}
+
 pub fn failed(checks: &[Check]) -> usize {
     checks.iter().filter(|c| c.level == Level::Fail).count()
 }

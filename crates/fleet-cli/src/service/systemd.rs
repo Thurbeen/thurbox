@@ -29,6 +29,10 @@ pub fn unit_dir() -> Option<PathBuf> {
     Some(config.join("systemd/user"))
 }
 
+pub fn stale(_path: &Path) -> Option<&'static str> {
+    None
+}
+
 pub fn unit_store(path: &Path) -> Option<String> {
     let text = std::fs::read_to_string(path).ok()?;
     text.lines()
