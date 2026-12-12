@@ -327,7 +327,7 @@ pub fn stale_service(unit: &str, default: bool, why: &str) -> Check {
         level: Level::Warn,
         detail: format!("{why}; the processes it started keep that until they restart"),
         hint: Some(format!(
-            "fleet service install{name}, then fleet service stop and fleet service start"
+            "fleet service install{name}, fleet service stop, tmux -L runtime-mux kill-server (it ends the sessions; Fleet starts them again), then fleet service start"
         )),
     }
 }
