@@ -468,7 +468,9 @@ for a running or concluded Task's session; the next reconcile delivers it
 once, when the session is ready. `fleet event publish` adds an event to a
 [Board](resources/board.md) that every Task can read. `fleet event list`
 reads a Board's events after a cursor, `fleet event wait` waits for the
-next match, and `fleet event watch` follows the Board.
+next match, and `fleet event watch` follows the Board. `fleet archive list`
+lists the [deleted Tasks Fleet kept](resources/task.md#archive), and
+`fleet archive get NAME|UID` prints one with its own Board events.
 
 Tasks can reference a passive `TaskConfig` for harness, host, model and
 environment defaults. `EnvProvider` resources supply stored string maps and
@@ -748,6 +750,7 @@ and trials. It excludes `[runtimes]`: a file with both is refused. See the [offl
 | `runtimes.<name>.places.<place>` | one place, `local` | A place of the runtime: a table Fleet passes to it in each request and does not read. A Task names it as `spec.host = "<name>/<place>"`; one naming a place no runtime has is unreachable and waits. |
 | `runtime.kind` | Required when configuring `[runtime]` | `fake`; excludes `[runtimes]`. |
 | `runtime.dir` | Required for `fake` | Isolated fake-host persistence, relative to this config file. |
+| `archive.maxAgeDays` | `365` | Days an [archived Task](resources/task.md#archive) is kept. `0` turns the archive off. See [the `[archive]` section](#the-archive-section). |
 
 `--data-dir` is for explicit store operations. `fleet up` rejects a differing
 override because its workers must share the store selected by the persisted
@@ -868,6 +871,20 @@ format `1` are separate version contracts; `fleet version --json` reports
 them. A repeated `fleet init` keeps the user-owned native config, the
 TaskConfig `default` and the Boards `shared` and `fleet` when the store holds
 them.
+
+### The `[archive]` section
+
+```toml
+[archive]
+maxAgeDays = 365
+```
+
+Fleet archives each Task it deletes under `<data dir>/archive/`
+([Task archive](resources/task.md#archive)). `maxAgeDays` is the age, in
+days, past which the manager removes an archive file. It prunes when it
+archives a Task. The default is `365`. `0` turns the archive off: Fleet
+writes no file and removes none. The files are owner-only and stay on this
+machine; no telemetry carries their content.
 
 ### The `[forge]` section
 

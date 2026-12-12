@@ -222,7 +222,12 @@ Guarantees, each with its test:
   runtime does not handle spends no attempt and waits with
   `WorkspaceUnsupported`. After the release, and also when nothing was
   spawned, `CleanWorkspace`, the runtime's `stop` with `release`, runs under
-  `cleanWorkspace/<n>`. The finalizer goes only after a `Deleted` receipt.
+  `cleanWorkspace/<n>`. `ArchiveTask` follows under `archiveTask/<n>`: the
+  manager writes the Task and its own Board events to the archive
+  ([Task archive](resources/task.md#archive)). The finalizer goes only
+  after a `Deleted` and an `Archived` receipt. Once `archiveAttempts` is
+  set, a pass goes straight to the archive step; a failed write is retried
+  as a failed clean is, and three raise `NeedsAttention/ArchiveFailed`.
   A failed or unknown release is repeated after each wait, and three raise
   `NeedsAttention/CleanFailed` with the last failure. Past three, each wait
   doubles, up to `RETRY_BACKOFF_MAX_MS` (1 hour). A Task deleted while its
@@ -1000,6 +1005,12 @@ refused.
   update sets or changes. `retire_workflow_task`, under the lease, deletes
   such a Task only with its `uid` and its Workflow's uid label, running or
   not.
+- The Task archive is `archive/<yyyy-mm>/<name>.<uid>.json.zst` files,
+  owner-only. `archive_task` is the only writer: the manager calls it under
+  the lease, for TaskController's `ArchiveTask` effect. A second write for
+  a uid keeps the first file. Each write removes the files older than
+  `[archive] maxAgeDays`. `archived` and `archived_task` read it with no
+  lock. `cli` may not call `archive_task` (`crates/architecture.toml`).
 - A Board's log is `boards/<name>/<seq>.jsonl` segments, one event per line,
   each segment named by its first `seq`, and a `<seq>.keys` file beside each
   with the `(source, key, seq)` of its keyed events. `append_events` is the
@@ -1516,7 +1527,7 @@ account's Gateway intents.
 ## The command line
 
 `fleet
-init|migrate|up|apply|get|list|status|result|declare|send|pause|keep-alive|restart|amend|label|delete|attach|shell|watch|attention|reconcile|event|gateway|version|signal|term-bridge|runtime|integration|service|doctor`.
+init|migrate|up|apply|get|list|status|result|declare|send|pause|keep-alive|restart|amend|label|delete|attach|shell|watch|attention|reconcile|archive|event|gateway|version|signal|term-bridge|runtime|integration|service|doctor`.
 Exit codes:
 0 ok, 1 refused, 2 usage, 3 not found, 4 Unknown, 5 conflict, 6 lease, 7 timed out,
 78 `fleet up` refused for a reason no retry can fix (config, store format).
@@ -1533,6 +1544,14 @@ heartbeat; `fleet gateway account NAME --json` is what it starts from, and
 TASK FILE_ID [--out DIR]` downloads a file shared in the Task's tied thread
 and prints its path: 0 saved, 1 refused by the platform, 3 not shared in
 that thread, 4 Unknown.
+
+`fleet archive list [--json]` prints the [archived Tasks](resources/task.md#archive),
+oldest first: `month`, `name`, `uid`, `file` and `archivedAt`, the file's
+modification time. `fleet archive get NAME|UID` prints one archive record
+as JSON (`archivedAt`, `task`, `events`); a name gives the newest Task
+archived under it, and an unknown one exits 3. Both read the store's
+archive directory with no lock and no lease. Only the manager writes it.
+`crates/fleet-cli/tests/e2e_task_archive.rs` holds both to the archive.
 
 `fleet attention [--json]` prints the [attention items](attention.md): the
 places where a person must act, computed from the Tasks and ChangeRequests

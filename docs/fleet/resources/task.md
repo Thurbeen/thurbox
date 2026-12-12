@@ -92,7 +92,7 @@ repositories.
 | `prompts` | TaskController | Per send key, the digest of the text sent, until the agent's prompt hook proves delivery. |
 | `loosePrompts` | TaskController | Per send key in `prompts`, the loose digest of the same text, for a harness profile that names a paste tag. A report of either digest proves delivery. |
 | `brief` | TaskController | `{key, generation, recovered}`: the newest brief or amendment the worker received. A result names this generation. |
-| `spawnAttempts`, `briefSends`, `materializeAttempts`, `cleanAttempts`, `releaseAttempts`, `briefProbeFailures`, `revivals`, `reviveAttempts`, `pauses`, `resumes`, `resumeAttempts`, `restarts`, `catchUps`, `catchUp` | TaskController | Counters and keys of bounded retries. Three failures raise `NeedsAttention`. `restarts` counts the restarts planned, and names the next one's key. |
+| `spawnAttempts`, `briefSends`, `materializeAttempts`, `cleanAttempts`, `archiveAttempts`, `releaseAttempts`, `briefProbeFailures`, `revivals`, `reviveAttempts`, `pauses`, `resumes`, `resumeAttempts`, `restarts`, `catchUps`, `catchUp` | TaskController | Counters and keys of bounded retries. Three failures raise `NeedsAttention`. `restarts` counts the restarts planned, and names the next one's key. |
 | `idleSince`, `notBefore`, `sessionCheckedAt` | TaskController | When the agent became idle, the earliest next reconcile after a failure (30 s later), and the last session lookup of a Concluded Task (repeated every 5 minutes). |
 | `pauseRequestAnswered` | TaskController | The `pauseRequestedAt` it last planned a pause for. A request is acted on once. |
 | `restartRequestAnswered` | TaskController | The `restartRequested` it last planned a restart for. A request is acted on once. |
@@ -122,12 +122,45 @@ repositories.
   stays, and inbox entries still reach it. An amendment re-opens the Task.
   `fleet send --answers` to it is an amendment there.
 - `Stalled`: spawn or brief attempts are exhausted.
-- `Releasing`: the Task is deleting. TaskController releases the session
-  and cleans the workspace. Then the finalizer goes.
+- `Releasing`: the Task is deleting. TaskController releases the session,
+  cleans the workspace and [archives the Task](#archive). Then the
+  finalizer goes.
 
 `NeedsAttention` is a condition, not a phase.
 [The Task state machine](../controllers/task.md#task-state-machine) has the
 transition rules.
+
+## Archive
+
+Fleet keeps a copy of each Task it deletes, for diagnosis and for
+improving workflows. Every deletion path archives the Task: `fleet delete
+task`, a CronTask's `historyLimit`, a Workflow's retirement and a
+conversation's retirement.
+
+1. TaskController plans `ArchiveTask` under `archiveTask/<n>` after the
+   release and the workspace clean, and before the `fleet.dev/release`
+   finalizer goes.
+2. The manager writes the Task as it is then, with its own Board events,
+   to `<data dir>/archive/<yyyy-mm>/<name>.<uid>.json.zst`. `<yyyy-mm>` is
+   the UTC month of `metadata.deletionTimestamp`. A Task's own events are
+   the events whose source is `task/<name>` with the Task's uid, on every
+   Board.
+3. The finalizer goes after an `Archived` receipt. A failed write is
+   retried after each wait, and three failures raise
+   `NeedsAttention/ArchiveFailed`, as a failed workspace clean does.
+
+The write is idempotent by uid: a file already there is kept, and the
+receipt says `already`. The file is zstd-compressed JSON with
+`archivedAt`, `task` and `events`. Files and directories are owner-only
+(mode 600 and 700 on Unix). The archive stays on the manager's machine,
+and no telemetry carries its content. The archived Task keeps the agent's
+conversation id (`status.conversation`) as a reference to the agent's own
+transcript; the archive never copies the transcript.
+
+`[archive] maxAgeDays` in the
+[configuration](../configuration.md#the-archive-section) bounds the
+archive: each archive write removes the files older than it. `0` turns the
+archive off. `fleet archive list` and `fleet archive get NAME|UID` read it.
 
 ## Related kinds
 
@@ -425,7 +458,9 @@ fleet declare design-305 --change-request https://github.com/OWNER/app/pull/88  
 fleet declare design-305 --json '{"kind": "Note", "text": "docs need a pass"}'   # any fact with a kind
 fleet result design-305 --generation 1 --outcome shipped \
   --output prUrl='"https://example.test/pr/1"'
-fleet delete task design-305         # release the session, then remove
+fleet delete task design-305         # release the session, archive the Task, then remove
+fleet archive list                   # the deleted Tasks Fleet kept
+fleet archive get design-305         # one of them, with its own Board events, as JSON
 fleet reconcile                      # run the controller under the lease
 ```
 
