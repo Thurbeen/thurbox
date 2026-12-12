@@ -85,9 +85,11 @@ fn install_writes_the_one_agent_and_version_names_it() {
         "<key>AbandonProcessGroup</key>\n  <true/>".into(),
         "<key>ExitTimeOut</key>\n  <integer>30</integer>".into(),
         "<key>XFleetStore</key>".into(),
+        "<key>ProcessType</key>\n  <string>Interactive</string>".into(),
     ] {
         assert!(plist.contains(&part), "plist lacks {part:?}:\n{plist}");
     }
+    assert!(!plist.contains("Background"), "{plist}");
     let target = format!("{}/fleet", a.domain);
     assert_eq!(
         a.calls(),
@@ -98,6 +100,41 @@ fn install_writes_the_one_agent_and_version_names_it() {
         ]
     );
     assert_eq!(a.supervisor(), json!({"kind": "launchd", "unit": "fleet"}));
+}
+
+#[test]
+fn doctor_warns_about_an_agent_installed_at_background_priority() {
+    let a = Agent::new("launchd-background");
+    a.env.fleet(&["service", "install"]).ok();
+    let doctor = || {
+        a.env.fleet(&["doctor", "--json"]).json()["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["area"] == "service")
+            .cloned()
+    };
+    assert_eq!(doctor(), None);
+
+    let plist = fs::read_to_string(a.plist()).unwrap();
+    fs::write(
+        a.plist(),
+        plist.replace(
+            "<string>Interactive</string>",
+            "<string>Background</string>",
+        ),
+    )
+    .unwrap();
+    let check = doctor().unwrap();
+    assert_eq!(check["level"], "warn");
+    assert_eq!(check["name"], "fleet");
+    assert_eq!(
+        check["hint"],
+        "fleet service install, fleet service stop, restart this store's runtime-mux tmux server, on the socket RUNTIME_MUX_SOCKET names or else runtime-mux (it ends the sessions; Fleet starts them again), then fleet service start"
+    );
+
+    a.env.fleet(&["service", "install"]).ok();
+    assert_eq!(doctor(), None);
 }
 
 #[test]

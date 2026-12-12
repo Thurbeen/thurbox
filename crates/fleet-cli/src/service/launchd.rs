@@ -11,6 +11,7 @@ const LAUNCHCTL: Tool = Tool {
 // launchd ignores a property list key it does not know.
 const STORE: &str = "<key>XFleetStore</key>\n  <string>";
 const EX_CONFIG: &str = "78";
+const BACKGROUND: &str = "<key>ProcessType</key>\n  <string>Background</string>";
 
 pub fn unit_name(name: &str) -> Result<String, Refusal> {
     super::valid_name(name, ".plist", "")
@@ -44,6 +45,15 @@ pub fn invocation(_path: &Path) -> Option<super::Invocation> {
 
 pub fn outside(_pid: u32, _unit: &str) -> Option<String> {
     None
+}
+
+pub fn stale(path: &Path) -> Option<&'static str> {
+    std::fs::read_to_string(path)
+        .ok()?
+        .contains(BACKGROUND)
+        .then_some(
+            "ProcessType Background confines fleet up and its sessions to the efficiency cores",
+        )
 }
 
 pub fn unit_store(path: &Path) -> Option<String> {
@@ -107,7 +117,7 @@ pub fn render(install: &Install, label: &str) -> Result<Vec<u8>, Refusal> {
          \x20 <key>AbandonProcessGroup</key>\n\
          \x20 <true/>\n\
          \x20 <key>ProcessType</key>\n\
-         \x20 <string>Background</string>\n\
+         \x20 <string>Interactive</string>\n\
          {log}\
          </dict>\n\
          </plist>\n",

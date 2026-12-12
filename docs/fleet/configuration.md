@@ -208,6 +208,12 @@ systemd unit, and these keys:
 - `ExitTimeOut` is the lease that `fleet up` takes, as `TimeoutStopSec`.
 - `AbandonProcessGroup` keeps the multiplexer's server when the agent
   stops. Every other process that the manager started also stays.
+- `ProcessType` is `Interactive`: launchd runs the manager, the
+  multiplexer's server and every session with no resource limit, as it
+  runs an app. With `Background`, macOS keeps that work on the efficiency
+  cores and throttles its I/O. With `Standard`, or with no key, launchd
+  throttles CPU and I/O lightly (`man launchd.plist`, `ProcessType`).
+  `fleet doctor` warns about an agent that still says `Background`.
 - The manager's output goes to `~/Library/Logs/NAME.log`.
 
 | Command | `launchctl` |
@@ -223,7 +229,9 @@ systemd unit, and these keys:
 launchd has no `RestartPreventExitStatus`: it starts a manager that exits
 78 again after `ThrottleInterval`. A loaded agent keeps the property list
 it was loaded with. Run `fleet service stop` and then `start` to load a
-rewritten one.
+rewritten one. A process that the agent started keeps its `ProcessType` until it
+exits: the multiplexer's server stays after `stop`, because of
+`AbandonProcessGroup`.
 
 #### The Task Scheduler task (Windows)
 
