@@ -130,7 +130,7 @@ fn doctor_warns_about_an_agent_installed_at_background_priority() {
     assert_eq!(check["name"], "fleet");
     assert_eq!(
         check["hint"],
-        "fleet service install, fleet service stop, tmux -L runtime-mux kill-server (it ends the sessions; Fleet starts them again), then fleet service start"
+        "fleet service install, fleet service stop, restart this store's runtime-mux tmux server, on the socket RUNTIME_MUX_SOCKET names or else runtime-mux (it ends the sessions; Fleet starts them again), then fleet service start"
     );
 
     a.env.fleet(&["service", "install"]).ok();
