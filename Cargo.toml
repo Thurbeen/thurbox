@@ -44,6 +44,7 @@ prost = "0.14.4"
 croner = "5.0.0"
 chrono = { version = "0.4.45", default-features = false, features = ["std"] }
 serde_path_to_error = "0.1.20"
+ruzstd = "0.9.1"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

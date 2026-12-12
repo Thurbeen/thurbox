@@ -561,7 +561,7 @@ fn a_released_task_drops_its_finalizer_and_failed_releases_are_bounded() {
         receipt("release", Observation::Known(EffectOutcome::Released)),
     );
     let (plan, _) = run(&deleting(st), Observations::default());
-    assert_eq!(plan.remove_finalizer.as_deref(), Some("fleet.dev/release"));
+    assert_archives_first(&plan);
 
     let mut st = TaskStatus {
         phase: Phase::Releasing,
@@ -678,7 +678,7 @@ fn an_unreadable_outbox_holds_a_released_task_for_the_grace_from_its_first_unrea
     assert!(plan.remove_finalizer.is_none(), "held within the grace");
     assert_eq!(cond(&st, "Released").last_transition_time, NOW);
     let (plan, st) = run_at(&unread_since_now, unread(), NOW + RELEASE_GRACE_MS);
-    assert_eq!(plan.remove_finalizer.as_deref(), Some("fleet.dev/release"));
+    assert_archives_first(&plan);
     assert_eq!(cond(&st, "Released").reason, "OutboxGivenUp");
 
     let later = NOW + RELEASE_GRACE_MS;
@@ -696,9 +696,62 @@ fn an_unreadable_outbox_holds_a_released_task_for_the_grace_from_its_first_unrea
 #[test]
 fn a_task_that_never_spawned_releases_nothing() {
     let (plan, st) = run(&deleting(TaskStatus::default()), Observations::default());
-    assert!(plan.effects.is_empty());
-    assert_eq!(plan.remove_finalizer.as_deref(), Some("fleet.dev/release"));
+    assert_archives_first(&plan);
     assert_eq!(cond(&st, "Released").reason, "NothingToRelease");
+}
+
+fn assert_archives_first(plan: &Plan) {
+    assert_eq!(
+        plan.remove_finalizer, None,
+        "held until the Task is archived"
+    );
+    let last = plan.effects.last().expect("an archive effect");
+    assert_eq!(last.key, "task/t/u7/archiveTask/1");
+    assert_eq!(last.action, Action::ArchiveTask);
+}
+
+fn archive_tried(outcome: Observation<EffectOutcome>, attempts: u32, at: u64) -> Object {
+    let mut st = TaskStatus {
+        archive_attempts: attempts,
+        ..Default::default()
+    };
+    let mut r = receipt("archiveTask", outcome);
+    r.at = at;
+    st.receipts
+        .insert(format!("task/t/u7/archiveTask/{attempts}"), r);
+    deleting(st)
+}
+
+#[test]
+fn a_task_lets_go_only_once_it_is_archived() {
+    let archived = Observation::Known(EffectOutcome::Archived {
+        already: false,
+        off: false,
+    });
+    let (plan, _) = run(&archive_tried(archived, 1, NOW), Observations::default());
+    assert!(plan.effects.is_empty(), "archived once");
+    assert_eq!(plan.remove_finalizer.as_deref(), Some("fleet.dev/release"));
+}
+
+#[test]
+fn a_failed_archive_holds_the_task_and_retries_after_a_delay() {
+    let failed = || Observation::Known(EffectOutcome::Failed { why: "disk".into() });
+    let (plan, st) = run(&archive_tried(failed(), 1, NOW), Observations::default());
+    assert!(plan.effects.is_empty() && plan.remove_finalizer.is_none());
+    assert_eq!(st.not_before, Some(NOW + RETRY_DELAY_MS));
+
+    let (plan, st) = run(
+        &archive_tried(failed(), 1, NOW - RETRY_DELAY_MS),
+        Observations::default(),
+    );
+    assert_eq!(plan.effects[0].key, "task/t/u7/archiveTask/2");
+    assert_eq!(st.archive_attempts, 2);
+
+    let (_, st) = run(
+        &archive_tried(failed(), MAX_ATTEMPTS, NOW),
+        Observations::default(),
+    );
+    assert_eq!(cond(&st, "NeedsAttention").reason, "ArchiveFailed");
 }
 
 #[test]

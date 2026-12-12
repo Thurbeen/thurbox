@@ -347,6 +347,22 @@ pub trait Store {
     ) -> Result<crate::event::Page, StoreError> {
         Err(StoreError::Unsupported("read_events".into()))
     }
+    fn archive_task(
+        &self,
+        _record: &crate::archive::Record,
+        _lease: &LeaseToken,
+    ) -> Result<crate::archive::Written, StoreError> {
+        Err(StoreError::Unsupported("archive_task".into()))
+    }
+    fn archived(&self) -> Result<Vec<crate::archive::Entry>, StoreError> {
+        Err(StoreError::Unsupported("archived".into()))
+    }
+    fn archived_task(
+        &self,
+        _name_or_uid: &str,
+    ) -> Result<Option<crate::archive::Record>, StoreError> {
+        Err(StoreError::Unsupported("archived_task".into()))
+    }
     fn event_head(&self, _board: &str) -> Result<u64, StoreError> {
         Err(StoreError::Unsupported("event_head".into()))
     }

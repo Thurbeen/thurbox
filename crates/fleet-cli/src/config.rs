@@ -33,6 +33,23 @@ pub struct Config {
     pub gateway_briefs: BTreeMap<String, String>,
     #[serde(default)]
     pub telemetry: Option<otel_env::TelemetryConfig>,
+    #[serde(default)]
+    pub archive: ArchiveConfig,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ArchiveConfig {
+    pub max_age_days: Option<u32>,
+}
+
+impl Config {
+    pub fn archiving(&self) -> fleet_api::archive::Archiving {
+        self.archive.max_age_days.map_or_else(
+            Default::default,
+            fleet_api::archive::Archiving::from_max_age_days,
+        )
+    }
 }
 
 pub fn telemetry(path: &Path) -> Result<Option<otel_env::TelemetryConfig>, String> {
@@ -378,6 +395,7 @@ impl Config {
             gateway: None,
             gateway_briefs: BTreeMap::new(),
             telemetry: None,
+            archive: ArchiveConfig::default(),
         }
     }
 }

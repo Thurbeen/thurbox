@@ -122,3 +122,37 @@ fn a_zero_max_age_turns_the_archive_off() {
     env.fleet(&["archive", "get", "t1"]).code(3);
     assert!(!env.data.join("archive").exists());
 }
+
+#[test]
+fn archiving_prunes_files_older_than_max_age_days() {
+    let env = session_env("archive-prune");
+    let mut config = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&env.config)
+        .unwrap();
+    writeln!(config, "\n[archive]\nmaxAgeDays = 1").unwrap();
+    delete_and_release(&env);
+    let listed = env.fleet(&["archive", "list", "--json"]).ok().json();
+    let old = std::path::PathBuf::from(listed[0]["file"].as_str().unwrap());
+    let two_days_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 86_400);
+    std::fs::File::options()
+        .write(true)
+        .open(&old)
+        .unwrap()
+        .set_modified(two_days_ago)
+        .unwrap();
+
+    env.apply(support::task("t2", true)).ok();
+    env.reconcile().ok();
+    env.fleet(&["delete", "task", "t2"]).ok();
+    env.host()
+        .set_at_rest(&env.session_key("t2"), true)
+        .unwrap();
+    for _ in 0..4 {
+        env.reconcile().ok();
+    }
+
+    assert!(!old.exists(), "an archive past maxAgeDays is pruned");
+    env.fleet(&["archive", "get", "t1"]).code(3);
+    assert_eq!(env.archived("t2")["task"]["metadata"]["name"], "t2");
+}
