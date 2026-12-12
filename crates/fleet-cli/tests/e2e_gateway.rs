@@ -2375,6 +2375,12 @@ fn a_concluded_thread_idle_past_its_retention_is_retired_as_a_whole() {
         }
     }
     env.get_absent(&a_task);
+    let archived = env.archived(&a_task);
+    assert_eq!(
+        archived["task"]["metadata"]["labels"]["gateway.fleet.dev/conversation"],
+        json!(a),
+        "{archived:#}"
+    );
     env.fleet(&["get", "conversation", &a]).code(3);
     assert!(
         !Path::new(&a_dir).exists(),

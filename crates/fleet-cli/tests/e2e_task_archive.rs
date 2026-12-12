@@ -1,0 +1,124 @@
+mod support;
+
+use std::io::Write;
+
+use serde_json::json;
+use support::{Env, wait};
+
+fn session_env(name: &str) -> Env {
+    let mut env = Env::new(name);
+    env.set_var("USER", "tester");
+    env.fleet(&["init"]).ok();
+    env.apply(support::task("t1", true)).ok();
+    env.reconcile().ok();
+    env
+}
+
+fn session_var(env: &Env, var: &str) -> String {
+    let session = env
+        .host()
+        .session(&env.session_key("t1"))
+        .unwrap()
+        .expect("a session");
+    session.env.get(var).cloned().expect("a session variable")
+}
+
+fn publish_as_the_task(env: &Env) {
+    let mut cmd = env.command(&["event", "publish", "--type", "work.done", "--data", "{}"]);
+    for var in ["FLEET_SIGNAL_FILE", "FLEET_EVENT_FILE"] {
+        cmd.env(var, session_var(env, var));
+    }
+    wait(cmd.spawn().expect("fleet event publish")).ok();
+    env.reconcile().ok();
+}
+
+fn delete_and_release(env: &Env) {
+    env.fleet(&["delete", "task", "t1"]).ok();
+    env.host()
+        .set_at_rest(&env.session_key("t1"), true)
+        .unwrap();
+    for _ in 0..4 {
+        env.reconcile().ok();
+    }
+    env.get_absent("t1");
+}
+
+#[test]
+fn a_deleted_task_is_archived_with_its_own_events_and_read_back() {
+    let env = session_env("archive-delete");
+    let uid = env.get("t1")["metadata"]["uid"].clone();
+    publish_as_the_task(&env);
+    env.fleet(&["event", "publish", "--type", "not.its.own", "--data", "{}"])
+        .ok();
+
+    delete_and_release(&env);
+
+    let archived = env.archived("t1");
+    assert_eq!(archived["task"]["metadata"]["name"], "t1", "{archived:#}");
+    assert_eq!(archived["task"]["metadata"]["uid"], uid);
+    assert!(archived["task"]["metadata"]["deletionTimestamp"].is_u64());
+    let types: Vec<_> = archived["events"]
+        .as_array()
+        .expect("events")
+        .iter()
+        .map(|e| e["type"].clone())
+        .collect();
+    assert_eq!(types, [json!("work.done")], "only the Task's own events");
+    assert_eq!(env.archived(uid.as_str().unwrap()), archived, "by uid too");
+
+    let listed = env.fleet(&["archive", "list", "--json"]).ok().json();
+    assert_eq!(listed.as_array().map(Vec::len), Some(1), "{listed:#}");
+    assert_eq!(listed[0]["name"], "t1");
+    assert_eq!(listed[0]["uid"], uid);
+    env.fleet(&["archive", "list"]).ok().stdout_has("t1");
+    env.fleet(&["archive", "get", "nope"]).code(3);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_archive_file_is_owner_only_and_named_by_month_name_and_uid() {
+    use std::os::unix::fs::PermissionsExt;
+    let env = session_env("archive-file");
+    let uid = env.get("t1")["metadata"]["uid"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    delete_and_release(&env);
+    let listed = env.fleet(&["archive", "list", "--json"]).ok().json();
+    let file = std::path::PathBuf::from(listed[0]["file"].as_str().expect("a file"));
+    assert!(
+        file.starts_with(env.data.join("archive")),
+        "{}",
+        file.display()
+    );
+    assert_eq!(
+        file.file_name().unwrap().to_string_lossy(),
+        format!("t1.{uid}.json.zst")
+    );
+    let month = file
+        .parent()
+        .unwrap()
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    assert!(
+        month.len() == 7 && month.as_bytes()[4] == b'-',
+        "a yyyy-mm directory: {month}"
+    );
+    let mode = std::fs::metadata(&file).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+}
+
+#[test]
+fn a_zero_max_age_turns_the_archive_off() {
+    let env = session_env("archive-off");
+    let mut config = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&env.config)
+        .unwrap();
+    writeln!(config, "\n[archive]\nmaxAgeDays = 0").unwrap();
+    delete_and_release(&env);
+    env.fleet(&["archive", "get", "t1"]).code(3);
+    assert!(!env.data.join("archive").exists());
+}
