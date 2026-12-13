@@ -50,7 +50,7 @@ forbidden_methods = [
   "history", "capabilities", "post", "react",
   "receive_event", "record_received", "record_beat", "record_refusal", "retire_conversation_task",
   "retire_workflow_task",
-  "append_events",
+  "append_events", "archive_task",
 ]
 
 [crates.runtime-mux]

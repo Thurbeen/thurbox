@@ -1,3 +1,4 @@
+mod archive;
 mod cron_tasks;
 mod execution;
 mod fleet_events;
@@ -2244,7 +2245,10 @@ impl Manager<'_> {
         }
         for effect in &plan.effects {
             *lease = self.store.renew_lease(lease, ttl)?;
-            let outcome = telemetry::effect(obj, effect, || self.perform(effect));
+            let outcome = telemetry::effect(obj, effect, || match effect.action {
+                Action::ArchiveTask => self.archive(&current, lease, report),
+                _ => self.perform(effect),
+            });
             if let Observation::Unknown { why } = &outcome {
                 report
                     .unknowns
@@ -2411,7 +2415,8 @@ impl Manager<'_> {
             } => self
                 .runtime
                 .restart(session, conversation.as_deref(), launch),
-            Action::MarkReady { .. }
+            Action::ArchiveTask
+            | Action::MarkReady { .. }
             | Action::Post { .. }
             | Action::Open { .. }
             | Action::Receive { .. }
@@ -2423,6 +2428,44 @@ impl Manager<'_> {
             | Action::RetireWorkflowTask { .. } => Observation::Known(EffectOutcome::Failed {
                 why: format!("{} is not a Task controller effect", effect.action.name()),
             }),
+        }
+    }
+
+    fn archive(
+        &self,
+        task: &Object,
+        lease: &LeaseToken,
+        report: &mut RunReport,
+    ) -> Observation<EffectOutcome> {
+        if self.store.archiving() == fleet_api::archive::Archiving::Off {
+            return Observation::Known(EffectOutcome::Archived {
+                already: false,
+                off: true,
+            });
+        }
+        let events = match archive::own_events(self.store, task) {
+            Ok(events) => events,
+            Err(e) => return Observation::unknown(format!("reading its events: {e}")),
+        };
+        let record = fleet_api::archive::Record {
+            archived_at: self.clock.now(),
+            task: task.clone(),
+            events,
+        };
+        match self.store.archive_task(&record, lease) {
+            Ok(archived) => {
+                report.unknowns.extend(
+                    archived
+                        .not_pruned
+                        .into_iter()
+                        .map(|why| format!("archive not pruned: {why}")),
+                );
+                Observation::Known(EffectOutcome::Archived {
+                    already: archived.written == fleet_api::archive::Written::Already,
+                    off: archived.written == fleet_api::archive::Written::Off,
+                })
+            }
+            Err(e) => Observation::Known(EffectOutcome::Failed { why: e.to_string() }),
         }
     }
 

@@ -50,6 +50,7 @@ pub enum Action {
     CleanWorkspace {
         workspace: crate::workspace::WorkspaceRef,
     },
+    ArchiveTask,
     Spawn(SpawnSpec),
     Brief {
         session: SessionRef,
@@ -149,6 +150,7 @@ impl Action {
         match self {
             Action::Materialize { .. } => "materialize",
             Action::CleanWorkspace { .. } => "cleanWorkspace",
+            Action::ArchiveTask => "archiveTask",
             Action::Spawn(_) => "spawn",
             Action::Brief { .. } => "brief",
             Action::Release { .. } => "release",
@@ -281,6 +283,12 @@ pub enum EffectOutcome {
         adopted: bool,
     },
     Deleted,
+    Archived {
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        already: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        off: bool,
+    },
     WorkspaceBusy {
         task: String,
     },

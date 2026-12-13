@@ -408,6 +408,13 @@ fn deleting_a_workflow_retires_its_tasks_before_it_goes() {
     }
     assert!(w.all_tasks_of("ship").is_empty());
     assert!(w.workflow("ship").is_none(), "gone once its Tasks are");
+    for task in &tasks {
+        let archived = w.env.archived(&task.metadata.uid);
+        assert_eq!(
+            archived["task"]["metadata"]["name"],
+            task.metadata.name.as_str()
+        );
+    }
 }
 
 #[test]

@@ -74,6 +74,8 @@ const SPAWN: &str = "spawn";
 const MATERIALIZE: &str = "materialize";
 const CLEAN: &str = "cleanWorkspace";
 const CLEAN_FAILED: &str = "CleanFailed";
+const ARCHIVE: &str = "archiveTask";
+const ARCHIVE_FAILED: &str = "ArchiveFailed";
 const UNSUPPORTED: &str = "WorkspaceUnsupported";
 const TRUST_UNMAPPED: &str = "TrustUnmapped";
 const WORKSPACE_UNTRUSTED: &str = "WorkspaceUntrusted";
@@ -2009,6 +2011,9 @@ impl Pass<'_, '_> {
 
     fn release(&mut self) {
         self.st.phase = Phase::Releasing;
+        if self.st.archive_attempts > 0 {
+            return self.archive_then_drop_finalizer();
+        }
         if self.st.session.is_none() && self.st.spawn_attempts == 0 {
             self.cond(RELEASED, ConditionStatus::True, "NothingToRelease", "");
             self.let_go();
@@ -2350,13 +2355,9 @@ impl Pass<'_, '_> {
     }
 
     fn let_go(&mut self) {
-        let finalizer = Some(task::RELEASE_FINALIZER.to_string());
         let workspace = match self.workspace_to_clean() {
             Ok(Some(w)) => w,
-            Ok(None) => {
-                self.remove_finalizer = finalizer;
-                return;
-            }
+            Ok(None) => return self.archive_then_drop_finalizer(),
             Err(()) => return,
         };
         let attempt = self.st.clean_attempts;
@@ -2370,44 +2371,12 @@ impl Pass<'_, '_> {
             {
                 self.st.workspace = None;
                 self.cond(WORKSPACE_READY, ConditionStatus::False, "Cleaned", "");
-                self.remove_finalizer = finalizer;
-                return;
+                return self.archive_then_drop_finalizer();
             }
-            let why = match &receipt {
-                Some(Receipt {
-                    outcome: Observation::Known(EffectOutcome::Failed { why }),
-                    ..
-                }) => why.clone(),
-                Some(Receipt {
-                    outcome: Observation::Unknown { why },
-                    ..
-                }) => format!("outcome unknown: {why}"),
-                Some(_) => "unexpected outcome".to_string(),
-                None => "no receipt (interrupted)".to_string(),
-            };
-            let delay = retry_delay_after_failures(attempt);
-            if attempt >= MAX_ATTEMPTS {
-                self.needs_attention(
-                    CLEAN_FAILED,
-                    format!(
-                        "{attempt} workspace cleans failed, retrying every {}s: {why}",
-                        delay / 1000
-                    ),
-                );
-            }
+            let why = self.retry_due(&key, attempt, receipt, CLEAN_FAILED, "workspace cleans");
             self.cond(WORKSPACE_READY, ConditionStatus::Unknown, "CleanRetry", why);
-            match self.st.not_before {
-                Some(t) if t > self.now() => return,
-                Some(_) => self.st.not_before = None,
-                None => {
-                    let at = receipt
-                        .map(|r| r.at)
-                        .or_else(|| self.st.intents.get(&key).map(|i| i.at))
-                        .unwrap_or(0);
-                    if self.wait_for(at, delay) {
-                        return;
-                    }
-                }
+            if self.st.not_before.is_some() {
+                return;
             }
         }
         let attempt = attempt + 1;
@@ -2420,6 +2389,74 @@ impl Pass<'_, '_> {
             format!("attempt {attempt}"),
         );
         self.intend(key, Action::CleanWorkspace { workspace });
+    }
+
+    fn archive_then_drop_finalizer(&mut self) {
+        let attempt = self.st.archive_attempts;
+        if attempt > 0 {
+            let key = self.key(ARCHIVE, Some(attempt));
+            let receipt = self.st.receipts.get(&key).cloned();
+            if let Some(Receipt {
+                outcome: Observation::Known(EffectOutcome::Archived { .. }),
+                ..
+            }) = receipt
+            {
+                self.remove_finalizer = Some(task::RELEASE_FINALIZER.to_string());
+                return;
+            }
+            self.retry_due(&key, attempt, receipt, ARCHIVE_FAILED, "archive writes");
+            if self.st.not_before.is_some() {
+                return;
+            }
+        }
+        let attempt = attempt + 1;
+        self.st.archive_attempts = attempt;
+        let key = self.key(ARCHIVE, Some(attempt));
+        self.intend(key, Action::ArchiveTask);
+    }
+
+    fn retry_due(
+        &mut self,
+        key: &str,
+        attempt: u32,
+        receipt: Option<Receipt>,
+        attention: &str,
+        what: &str,
+    ) -> String {
+        let why = match &receipt {
+            Some(Receipt {
+                outcome: Observation::Known(EffectOutcome::Failed { why }),
+                ..
+            }) => why.clone(),
+            Some(Receipt {
+                outcome: Observation::Unknown { why },
+                ..
+            }) => format!("outcome unknown: {why}"),
+            Some(_) => "unexpected outcome".to_string(),
+            None => "no receipt (interrupted)".to_string(),
+        };
+        let delay = retry_delay_after_failures(attempt);
+        if attempt >= MAX_ATTEMPTS {
+            self.needs_attention(
+                attention,
+                format!(
+                    "{attempt} {what} failed, retrying every {}s: {why}",
+                    delay / 1000
+                ),
+            );
+        }
+        match self.st.not_before {
+            Some(t) if t > self.now() => {}
+            Some(_) => self.st.not_before = None,
+            None => {
+                let at = receipt
+                    .map(|r| r.at)
+                    .or_else(|| self.st.intents.get(key).map(|i| i.at))
+                    .unwrap_or(0);
+                self.wait_for(at, delay);
+            }
+        }
+        why
     }
 
     fn workspace_to_clean(&mut self) -> Result<Option<fleet_api::workspace::WorkspaceRef>, ()> {

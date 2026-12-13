@@ -435,6 +435,31 @@ fn history_keeps_the_newest_concluded_tasks() {
 }
 
 #[test]
+fn a_task_history_retires_is_archived_and_read_back() {
+    let w = World::new("cron-archive", MONDAY_3AM - MINUTE);
+    w.apply(nightly(
+        json!({"historyLimit": 1, "concurrencyPolicy": "Allow"}),
+    ));
+    for day in 0..3 {
+        w.at(MONDAY_3AM + day * DAY);
+        w.reconcile();
+        let newest = names(&w.tasks_of("nightly")).pop().unwrap();
+        w.conclude(&newest);
+    }
+    w.agents_rest();
+    for step in 1..=6 {
+        w.at(MONDAY_3AM + 3 * DAY - MINUTE + step * 2 * MINUTE);
+        w.reconcile();
+    }
+    let archived = w._env.archived("nightly-29914740");
+    assert_eq!(
+        archived["task"]["metadata"]["labels"]["crontask.fleet.dev/name"], "nightly",
+        "{archived:#}"
+    );
+    assert_eq!(archived["task"]["status"]["phase"], "Releasing");
+}
+
+#[test]
 fn a_task_that_concludes_leaves_active_and_history_at_once() {
     let w = World::new("cron-conclude", MONDAY_3AM - MINUTE);
     w.apply(nightly(json!({"historyLimit": 3})));

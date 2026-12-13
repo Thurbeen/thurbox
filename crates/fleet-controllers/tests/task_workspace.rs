@@ -312,8 +312,12 @@ fn the_workspace_is_cleaned_after_the_release_and_only_then_let_go() {
         },
     );
     let (plan, st2) = run(&deleting(task(Some(st2))), Observations::default());
-    assert_eq!(plan.remove_finalizer.as_deref(), Some("fleet.dev/release"));
-    assert!(plan.effects.is_empty());
+    assert_eq!(
+        plan.remove_finalizer, None,
+        "held until the Task is archived"
+    );
+    assert_eq!(plan.effects.len(), 1);
+    assert_eq!(plan.effects[0].action, Action::ArchiveTask);
     assert_eq!(st2.workspace, None);
     assert_eq!(cond(&st2, "WorkspaceReady").1, "Cleaned");
 

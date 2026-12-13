@@ -380,6 +380,8 @@ pub struct TaskStatus {
     pub materialize_attempts: u32,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub clean_attempts: u32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub archive_attempts: u32,
     #[serde(default)]
     pub brief_sends: u32,
     #[serde(default)]

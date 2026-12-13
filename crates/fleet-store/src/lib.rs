@@ -1,3 +1,4 @@
+mod archive;
 pub mod durable;
 mod event_log;
 pub mod holder;
@@ -60,6 +61,7 @@ pub struct FileStore {
     clock: Arc<dyn Clock + Send + Sync>,
     plugins: BTreeMap<String, (String, fleet_api::plugin::PluginKind)>,
     plugin_rights: BTreeMap<String, fleet_api::plugin::TaskAccess>,
+    archiving: fleet_api::archive::Archiving,
 }
 
 impl std::fmt::Debug for FileStore {
@@ -84,6 +86,7 @@ impl FileStore {
             clock,
             plugins: BTreeMap::new(),
             plugin_rights: BTreeMap::new(),
+            archiving: Default::default(),
         };
         let marker = root.join("store.json");
         match fs::read(&marker) {
@@ -297,6 +300,7 @@ impl FileStore {
             clock: Arc::new(SystemClock),
             plugins: BTreeMap::new(),
             plugin_rights: BTreeMap::new(),
+            archiving: Default::default(),
         };
         read_object(&reader, &object_path_in(root, kind, name), kind, name)
     }
@@ -1711,6 +1715,25 @@ impl Store for FileStore {
         self.append_board_events(board, source, events, by, lease)
     }
 
+    fn archiving(&self) -> fleet_api::archive::Archiving {
+        self.archiving
+    }
+    fn archive_task(
+        &self,
+        record: &fleet_api::archive::Record,
+        lease: &LeaseToken,
+    ) -> Result<fleet_api::archive::Archived, StoreError> {
+        self.write_archive(record, lease)
+    }
+    fn archived(&self) -> Result<Vec<fleet_api::archive::Entry>, StoreError> {
+        self.archive_entries()
+    }
+    fn archived_task(
+        &self,
+        name_or_uid: &str,
+    ) -> Result<Option<fleet_api::archive::Record>, StoreError> {
+        self.read_archive(name_or_uid)
+    }
     fn read_events(
         &self,
         board: &str,
@@ -2126,6 +2149,7 @@ mod initialization_tests {
             clock: Arc::new(SystemClock),
             plugins: BTreeMap::new(),
             plugin_rights: BTreeMap::new(),
+            archiving: Default::default(),
         };
         assert!(matches!(store.init(), Err(StoreError::Unsupported(_))));
         assert_eq!(fs::read(&marker).unwrap(), legacy);

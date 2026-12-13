@@ -13,6 +13,7 @@ jsonschema.workspace = true
 fleet-api.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+ruzstd.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1.1.6", features = ["fs"] }

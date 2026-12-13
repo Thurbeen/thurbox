@@ -473,6 +473,10 @@ impl Env {
         self.fleet(&["status", "task", name, "--json"]).ok().json()
     }
 
+    pub fn archived(&self, name: &str) -> Value {
+        self.fleet(&["archive", "get", name]).ok().json()
+    }
+
     pub fn get_absent(&self, name: &str) {
         self.fleet(&["get", "task", name]).code(3);
     }

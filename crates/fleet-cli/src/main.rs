@@ -300,6 +300,13 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    #[command(
+        about = "Deleted Tasks as Fleet kept them: list them, or print one with its own events"
+    )]
+    Archive {
+        #[command(subcommand)]
+        command: ArchiveCommand,
+    },
     #[command(about = "Events on a Board: publish one, or list, wait for or watch what it holds")]
     Event {
         #[command(subcommand)]
@@ -603,6 +610,23 @@ enum GatewayCommand {
         out: Option<PathBuf>,
         #[arg(long)]
         json: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum ArchiveCommand {
+    #[command(about = "List the archived Tasks by month, then name and uid")]
+    List {
+        #[arg(help = "Print them as a JSON array")]
+        #[arg(long)]
+        json: bool,
+    },
+    #[command(
+        about = "Print an archived Task and its own Board events as JSON; a name gives the newest record archived under it"
+    )]
+    Get {
+        #[arg(help = "The Task's name or uid")]
+        name: String,
     },
 }
 
@@ -958,6 +982,7 @@ fn subject(command: &Command) -> Vec<KeyValue> {
         | Command::Watch { .. }
         | Command::Attention { .. }
         | Command::Reconcile { .. }
+        | Command::Archive { .. }
         | Command::Gateway { .. }
         | Command::Version { .. }
         | Command::Signal { .. }
@@ -1325,7 +1350,9 @@ fn run(cli: Cli) -> Result<(), Failure> {
     } else {
         registrations
     };
-    let file_store = file_store.with_plugins(&registrations)?;
+    let file_store = file_store
+        .with_plugins(&registrations)?
+        .with_archiving(config.archiving());
     if let Command::Integration { command } = &cli.command {
         return cmd_integration(command, &data_dir);
     }
@@ -1614,6 +1641,7 @@ fn run(cli: Cli) -> Result<(), Failure> {
             watch,
             poll_ms,
         } => attention::cmd_attention(store, json, watch, poll_ms),
+        Command::Archive { command } => cmd_archive(store, command),
         Command::Version { .. }
         | Command::Signal { .. }
         | Command::SignalRead { .. }
@@ -4705,6 +4733,29 @@ fn result_from_flags(
         artifacts,
         outputs: map,
     })
+}
+
+fn cmd_archive(store: &dyn Store, command: ArchiveCommand) -> Result<(), Failure> {
+    match command {
+        ArchiveCommand::List { json } => {
+            let entries = store.archived()?;
+            if json {
+                print_json(&serde_json::to_value(&entries).map_err(|e| fail(e.to_string()))?);
+            } else {
+                for e in entries {
+                    println!("{} {} {} {}", e.month, e.name, e.uid, e.file);
+                }
+            }
+            Ok(())
+        }
+        ArchiveCommand::Get { name } => match store.archived_task(&name)? {
+            Some(record) => {
+                print_json(&serde_json::to_value(&record).map_err(|e| fail(e.to_string()))?);
+                Ok(())
+            }
+            None => Err(StoreError::NotFound(format!("archived Task {name}")).into()),
+        },
+    }
 }
 
 fn print_json(v: &Value) {
