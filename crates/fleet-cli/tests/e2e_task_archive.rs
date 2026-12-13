@@ -253,3 +253,49 @@ fn a_zero_max_age_keeps_every_archive() {
     assert!(old_month.exists(), "nothing is pruned");
     assert_eq!(env.archived("t2")["task"]["metadata"]["name"], "t2");
 }
+
+#[cfg(unix)]
+#[test]
+fn a_month_that_cannot_be_pruned_is_reported_and_the_task_still_goes() {
+    use std::os::unix::fs::PermissionsExt;
+    let env = session_env("archive-unprunable");
+    let mut config = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&env.config)
+        .unwrap();
+    writeln!(config, "\n[archive]\nmaxAgeDays = 1").unwrap();
+    delete_and_release(&env);
+    let listed = env.fleet(&["archive", "list", "--json"]).ok().json();
+    let kept = std::path::PathBuf::from(listed[0]["file"].as_str().unwrap());
+    let old_month = env.data.join("archive").join("2000-01");
+    std::fs::create_dir(&old_month).unwrap();
+    std::fs::copy(&kept, old_month.join("t0.u1-old.json.zst")).unwrap();
+    std::fs::set_permissions(&old_month, std::fs::Permissions::from_mode(0o500)).unwrap();
+    if std::fs::write(old_month.join("probe"), "").is_ok() {
+        std::fs::set_permissions(&old_month, std::fs::Permissions::from_mode(0o700)).unwrap();
+        return;
+    }
+
+    env.apply(support::task("t2", true)).ok();
+    env.reconcile().ok();
+    env.fleet(&["delete", "task", "t2"]).ok();
+    env.host()
+        .set_at_rest(&env.session_key("t2"), true)
+        .unwrap();
+    let mut unknowns = Vec::new();
+    for _ in 0..4 {
+        let report = env.reconcile().ok().json();
+        unknowns.extend(report["unknowns"].as_array().cloned().unwrap_or_default());
+    }
+    std::fs::set_permissions(&old_month, std::fs::Permissions::from_mode(0o700)).unwrap();
+
+    env.get_absent("t2");
+    assert_eq!(env.archived("t2")["task"]["metadata"]["name"], "t2");
+    assert!(
+        unknowns.iter().any(|u| {
+            let u = u.as_str().unwrap_or_default();
+            u.contains("archive not pruned") && u.contains("2000-01")
+        }),
+        "{unknowns:#?}"
+    );
+}

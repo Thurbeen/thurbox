@@ -228,8 +228,8 @@ Guarantees, each with its test:
   after a `Deleted` and an `Archived` receipt. Once `archiveAttempts` is
   set, a pass goes straight to the archive step; a failed write is retried
   as a failed clean is, and three raise `NeedsAttention/ArchiveFailed`.
-  With `Store::archiving` `Off` (`[archive] enabled = false`), the manager answers `Archived` with `off`
-  and reads no Board.
+  With `Store::archiving` `Off` (`[archive] enabled = false`), the
+  manager answers `Archived` with `off` and reads no Board.
   A failed or unknown release is repeated after each wait, and three raise
   `NeedsAttention/CleanFailed` with the last failure. Past three, each wait
   doubles, up to `RETRY_BACKOFF_MAX_MS` (1 hour). A Task deleted while its

@@ -4439,6 +4439,10 @@ fn a_month_that_cannot_be_pruned_is_reported_and_the_write_stands() {
         .unwrap();
     let january = dir.0.join("archive").join("2026-01");
     fs::set_permissions(&january, fs::Permissions::from_mode(0o500)).unwrap();
+    if fs::write(january.join("probe"), "").is_ok() {
+        fs::set_permissions(&january, fs::Permissions::from_mode(0o700)).unwrap();
+        return;
+    }
     clock.advance(400 * DAY);
     let lease = store.acquire_lease("t", 30_000).unwrap();
     let archived = store
