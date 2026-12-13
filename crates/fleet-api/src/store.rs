@@ -348,7 +348,7 @@ pub trait Store {
         Err(StoreError::Unsupported("read_events".into()))
     }
     fn archiving(&self) -> crate::archive::Archiving {
-        crate::archive::Archiving::Off
+        crate::archive::Archiving::default()
     }
     fn archive_task(
         &self,

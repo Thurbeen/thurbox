@@ -180,6 +180,22 @@ fn a_name_used_twice_reads_back_its_newest_task() {
     delete_and_release(&env);
 
     assert_ne!(first, second);
+    let listed = env.fleet(&["archive", "list", "--json"]).ok().json();
+    let second_file = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["uid"] == second)
+        .expect("the second archive")["file"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    std::fs::File::options()
+        .write(true)
+        .open(second_file)
+        .unwrap()
+        .set_modified(std::time::SystemTime::UNIX_EPOCH)
+        .unwrap();
     assert_eq!(env.archived("t1")["task"]["metadata"]["uid"], second);
     assert_eq!(
         env.archived(first.as_str().unwrap())["task"]["metadata"]["uid"],

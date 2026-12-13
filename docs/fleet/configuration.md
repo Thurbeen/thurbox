@@ -884,7 +884,8 @@ Fleet archives each Task it deletes under `<data dir>/archive/`
 days, past which the manager removes an archive month directory. It
 prunes when it archives a Task. The default is `365`. `0` turns the
 archive off: Fleet reads no Board for it, writes no file and removes none.
-A failed archive write holds the Task's deletion, and `0` is the way out.
+A failed archive write holds the Task's deletion. To get out, set `0` and
+restart `fleet up`.
 On Unix, the files have mode 600; on Windows, they inherit the data
 directory's ACL. They stay on this machine, and no telemetry carries their
 content.

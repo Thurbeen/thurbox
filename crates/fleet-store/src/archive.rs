@@ -42,7 +42,11 @@ impl FileStore {
         let path = dir.join(archive::file_name(&meta.name, &meta.uid));
         let created = durable::create_exclusive(&self.tmp_dir(), &path, &bytes)
             .map_err(|e| io_failure(&path, e))?;
-        self.prune_months_before(&archive::month_of(self.now().saturating_sub(kept)));
+        let written_month = archive::month_of(deleted);
+        self.prune_months_before(
+            &archive::month_of(self.now().saturating_sub(kept)),
+            &written_month,
+        );
         Ok(if created {
             Written::New
         } else {
@@ -50,12 +54,13 @@ impl FileStore {
         })
     }
 
-    fn prune_months_before(&self, oldest_kept: &str) {
+    fn prune_months_before(&self, oldest_kept: &str, written: &str) {
         let Ok(months) = fs::read_dir(self.archive_dir()) else {
             return;
         };
         for month in months.flatten() {
-            if month.file_name().to_string_lossy().as_ref() < oldest_kept {
+            let name = month.file_name().to_string_lossy().into_owned();
+            if is_month(&name) && name.as_str() < oldest_kept && name != written {
                 let _ = fs::remove_dir_all(month.path());
             }
         }
@@ -96,11 +101,16 @@ impl FileStore {
     }
 
     pub(super) fn read_archive(&self, name_or_uid: &str) -> Result<Option<Record>, StoreError> {
+        let matches: Vec<Entry> = self
+            .archive_entries()?
+            .into_iter()
+            .filter(|e| e.uid == name_or_uid || e.name == name_or_uid)
+            .collect();
+        let Some(latest_month) = matches.iter().map(|e| e.month.clone()).max() else {
+            return Ok(None);
+        };
         let mut newest: Option<Record> = None;
-        for entry in self.archive_entries()? {
-            if entry.uid != name_or_uid && entry.name != name_or_uid {
-                continue;
-            }
+        for entry in matches.iter().filter(|e| e.month == latest_month) {
             let record = read_record(Path::new(&entry.file))?;
             if newest
                 .as_ref()
@@ -123,6 +133,15 @@ fn read_record(path: &Path) -> Result<Record, StoreError> {
         .map_err(|e| io_failure(path, e))?;
     serde_json::from_slice(&json)
         .map_err(|e| StoreError::Unknown(format!("corrupt {}: {e}", path.display())))
+}
+
+fn is_month(name: &str) -> bool {
+    let b = name.as_bytes();
+    b.len() == 7
+        && b[4] == b'-'
+        && b.iter()
+            .enumerate()
+            .all(|(i, c)| i == 4 || c.is_ascii_digit())
 }
 
 fn private_dir(dir: &Path) -> Result<(), StoreError> {
