@@ -2246,7 +2246,7 @@ impl Manager<'_> {
         for effect in &plan.effects {
             *lease = self.store.renew_lease(lease, ttl)?;
             let outcome = telemetry::effect(obj, effect, || match effect.action {
-                Action::ArchiveTask => self.archive(&current, lease),
+                Action::ArchiveTask => self.archive(&current, lease, report),
                 _ => self.perform(effect),
             });
             if let Observation::Unknown { why } = &outcome {
@@ -2431,7 +2431,12 @@ impl Manager<'_> {
         }
     }
 
-    fn archive(&self, task: &Object, lease: &LeaseToken) -> Observation<EffectOutcome> {
+    fn archive(
+        &self,
+        task: &Object,
+        lease: &LeaseToken,
+        report: &mut RunReport,
+    ) -> Observation<EffectOutcome> {
         if self.store.archiving() == fleet_api::archive::Archiving::Off {
             return Observation::Known(EffectOutcome::Archived {
                 already: false,
@@ -2448,10 +2453,18 @@ impl Manager<'_> {
             events,
         };
         match self.store.archive_task(&record, lease) {
-            Ok(written) => Observation::Known(EffectOutcome::Archived {
-                already: written == fleet_api::archive::Written::Already,
-                off: written == fleet_api::archive::Written::Off,
-            }),
+            Ok(archived) => {
+                report.unknowns.extend(
+                    archived
+                        .not_pruned
+                        .into_iter()
+                        .map(|why| format!("archive not pruned: {why}")),
+                );
+                Observation::Known(EffectOutcome::Archived {
+                    already: archived.written == fleet_api::archive::Written::Already,
+                    off: archived.written == fleet_api::archive::Written::Off,
+                })
+            }
             Err(e) => Observation::Known(EffectOutcome::Failed { why: e.to_string() }),
         }
     }

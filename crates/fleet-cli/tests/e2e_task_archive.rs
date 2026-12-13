@@ -111,13 +111,13 @@ fn an_archive_file_is_owner_only_and_named_by_month_name_and_uid() {
 }
 
 #[test]
-fn a_zero_max_age_turns_the_archive_off() {
+fn enabled_false_turns_the_archive_off() {
     let env = session_env("archive-off");
     let mut config = std::fs::OpenOptions::new()
         .append(true)
         .open(&env.config)
         .unwrap();
-    writeln!(config, "\n[archive]\nmaxAgeDays = 0").unwrap();
+    writeln!(config, "\n[archive]\nenabled = false").unwrap();
     delete_and_release(&env);
     env.fleet(&["archive", "get", "t1"]).code(3);
     assert!(!env.data.join("archive").exists());
@@ -162,7 +162,7 @@ fn with_the_archive_off_an_unreadable_board_holds_no_deletion() {
         .append(true)
         .open(&env.config)
         .unwrap();
-    writeln!(config, "\n[archive]\nmaxAgeDays = 0").unwrap();
+    writeln!(config, "\n[archive]\nenabled = false").unwrap();
     for segment in std::fs::read_dir(env.data.join("boards").join("shared")).unwrap() {
         std::fs::write(segment.unwrap().path(), "not an event\n").unwrap();
     }
@@ -223,4 +223,33 @@ fn a_task_with_the_longest_name_is_archived_and_read_back() {
     );
     let shorter = format!("t{}", "a".repeat(248));
     env.fleet(&["archive", "get", &shorter]).code(3);
+}
+
+#[test]
+fn a_zero_max_age_keeps_every_archive() {
+    let env = session_env("archive-forever");
+    let mut config = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&env.config)
+        .unwrap();
+    writeln!(config, "\n[archive]\nmaxAgeDays = 0").unwrap();
+    delete_and_release(&env);
+    let listed = env.fleet(&["archive", "list", "--json"]).ok().json();
+    let kept = std::path::PathBuf::from(listed[0]["file"].as_str().unwrap());
+    let old_month = env.data.join("archive").join("2000-01");
+    std::fs::create_dir(&old_month).unwrap();
+    std::fs::copy(&kept, old_month.join("t0.u1-old.json.zst")).unwrap();
+
+    env.apply(support::task("t2", true)).ok();
+    env.reconcile().ok();
+    env.fleet(&["delete", "task", "t2"]).ok();
+    env.host()
+        .set_at_rest(&env.session_key("t2"), true)
+        .unwrap();
+    for _ in 0..4 {
+        env.reconcile().ok();
+    }
+
+    assert!(old_month.exists(), "nothing is pruned");
+    assert_eq!(env.archived("t2")["task"]["metadata"]["name"], "t2");
 }

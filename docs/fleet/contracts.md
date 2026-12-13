@@ -228,7 +228,7 @@ Guarantees, each with its test:
   after a `Deleted` and an `Archived` receipt. Once `archiveAttempts` is
   set, a pass goes straight to the archive step; a failed write is retried
   as a failed clean is, and three raise `NeedsAttention/ArchiveFailed`.
-  With `Store::archiving` `Off`, the manager answers `Archived` with `off`
+  With `Store::archiving` `Off` (`[archive] enabled = false`), the manager answers `Archived` with `off`
   and reads no Board.
   A failed or unknown release is repeated after each wait, and three raise
   `NeedsAttention/CleanFailed` with the last failure. Past three, each wait
@@ -1012,7 +1012,9 @@ refused.
   writer: the manager calls it under the lease, for TaskController's
   `ArchiveTask` effect. A second write for a uid keeps the first file. Each
   write removes the month directories before the month of the store's
-  clock minus `[archive] maxAgeDays`. `archived` and `archived_task` read it with no
+  clock minus `[archive] maxAgeDays`, and none when it is `0`. It returns
+  each month it could not remove, and the manager reports each one as an
+  unknown; the write still stands. `archived` and `archived_task` read it with no
   lock. `cli` may not call `archive_task` (`crates/architecture.toml`).
 - A Board's log is `boards/<name>/<seq>.jsonl` segments, one event per line,
   each segment named by its first `seq`, and a `<seq>.keys` file beside each

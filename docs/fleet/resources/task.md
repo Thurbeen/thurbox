@@ -152,8 +152,8 @@ conversation's retirement.
    `NeedsAttention/ArchiveFailed`, as a failed workspace clean does.
 
 A failed archive holds the deletion: the Task stays in `Releasing` until
-a write succeeds. To delete without an archive, set `maxAgeDays = 0` and
-restart `fleet up`. The manager then reads no Board and writes no file.
+a write succeeds. To delete without an archive, set `[archive] enabled =
+false` and restart `fleet up`. The manager then reads no Board and writes no file.
 
 The write is idempotent by uid: a file already there is kept, and the
 receipt says `already`. The file is zstd-compressed JSON with
@@ -168,7 +168,8 @@ transcript; the archive never copies the transcript.
 [configuration](../configuration.md#the-archive-section) bounds the
 archive: each archive write removes the month directories older than it,
 on the store's clock. A file can stay up to one month past `maxAgeDays`.
-`0` turns the archive off. `fleet archive list` and `fleet archive get NAME|UID` read it.
+`0` keeps every archive. `[archive] enabled = false` turns the archive off.
+`fleet archive list` and `fleet archive get NAME|UID` read it.
 
 ## Related kinds
 

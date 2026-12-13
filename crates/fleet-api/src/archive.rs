@@ -31,16 +31,23 @@ pub enum Written {
     Off,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Archived {
+    pub written: Written,
+    pub not_pruned: Vec<String>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Archiving {
     Off,
+    KeepForever,
     KeepFor(Millis),
 }
 
 impl Archiving {
     pub fn from_max_age_days(days: u32) -> Archiving {
         match days {
-            0 => Archiving::Off,
+            0 => Archiving::KeepForever,
             d => Archiving::KeepFor(Millis::from(d).saturating_mul(DAY_MS)),
         }
     }

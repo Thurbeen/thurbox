@@ -1,6 +1,6 @@
 use std::io::Read;
 
-use fleet_api::archive::{self, Archiving, Entry, Record, Written};
+use fleet_api::archive::{self, Archived, Archiving, Entry, Record, Written};
 
 use super::*;
 
@@ -20,17 +20,20 @@ impl FileStore {
         &self,
         record: &Record,
         lease: &LeaseToken,
-    ) -> Result<Written, StoreError> {
+    ) -> Result<Archived, StoreError> {
         let _guard = self.lock()?;
         self.check_lease(lease)?;
-        let Archiving::KeepFor(kept) = self.archiving else {
-            return Ok(Written::Off);
-        };
+        if self.archiving == Archiving::Off {
+            return Ok(Archived {
+                written: Written::Off,
+                not_pruned: Vec::new(),
+            });
+        }
         let meta = &record.task.metadata;
         validate_name(&meta.name)?;
         validate_name(&meta.uid)?;
-        let deleted = meta.deletion_timestamp.unwrap_or(record.archived_at);
-        let dir = self.archive_dir().join(archive::month_of(deleted));
+        let month = archive::month_of(meta.deletion_timestamp.unwrap_or(record.archived_at));
+        let dir = self.archive_dir().join(&month);
         for d in [self.archive_dir(), dir.clone()] {
             private_dir(&d)?;
         }
@@ -42,28 +45,40 @@ impl FileStore {
         let path = dir.join(archive::file_name(&meta.name, &meta.uid));
         let created = durable::create_exclusive(&self.tmp_dir(), &path, &bytes)
             .map_err(|e| io_failure(&path, e))?;
-        let written_month = archive::month_of(deleted);
-        self.prune_months_before(
-            &archive::month_of(self.now().saturating_sub(kept)),
-            &written_month,
-        );
-        Ok(if created {
+        let not_pruned = match self.archiving {
+            Archiving::KeepFor(kept) => self
+                .prune_months_before(&archive::month_of(self.now().saturating_sub(kept)), &month),
+            Archiving::Off | Archiving::KeepForever => Vec::new(),
+        };
+        let written = if created {
             Written::New
         } else {
             Written::Already
+        };
+        Ok(Archived {
+            written,
+            not_pruned,
         })
     }
 
-    fn prune_months_before(&self, oldest_kept: &str, written: &str) {
-        let Ok(months) = fs::read_dir(self.archive_dir()) else {
-            return;
+    fn prune_months_before(&self, oldest_kept: &str, written: &str) -> Vec<String> {
+        let root = self.archive_dir();
+        let months = match fs::read_dir(&root) {
+            Ok(months) => months,
+            Err(e) => return vec![format!("{}: {e}", root.display())],
         };
+        let mut not_pruned = Vec::new();
         for month in months.flatten() {
             let name = month.file_name().to_string_lossy().into_owned();
-            if is_month(&name) && name.as_str() < oldest_kept && name != written {
-                let _ = fs::remove_dir_all(month.path());
+            if is_month(&name)
+                && name.as_str() < oldest_kept
+                && name != written
+                && let Err(e) = fs::remove_dir_all(month.path())
+            {
+                not_pruned.push(format!("{}: {e}", month.path().display()));
             }
         }
+        not_pruned
     }
 
     pub(super) fn archive_entries(&self) -> Result<Vec<Entry>, StoreError> {

@@ -750,7 +750,8 @@ and trials. It excludes `[runtimes]`: a file with both is refused. See the [offl
 | `runtimes.<name>.places.<place>` | one place, `local` | A place of the runtime: a table Fleet passes to it in each request and does not read. A Task names it as `spec.host = "<name>/<place>"`; one naming a place no runtime has is unreachable and waits. |
 | `runtime.kind` | Required when configuring `[runtime]` | `fake`; excludes `[runtimes]`. |
 | `runtime.dir` | Required for `fake` | Isolated fake-host persistence, relative to this config file. |
-| `archive.maxAgeDays` | `365` | Days an [archived Task](resources/task.md#archive) is kept. `0` turns the archive off. See [the `[archive]` section](#the-archive-section). |
+| `archive.enabled` | `true` | Whether Fleet [archives each Task it deletes](resources/task.md#archive). `false` turns the archive off. See [the `[archive]` section](#the-archive-section). |
+| `archive.maxAgeDays` | `365` | Days an archived Task is kept. `0` keeps every archive. |
 
 `--data-dir` is for explicit store operations. `fleet up` rejects a differing
 override because its workers must share the store selected by the persisted
@@ -876,15 +877,21 @@ them.
 
 ```toml
 [archive]
+enabled = true
 maxAgeDays = 365
 ```
 
 Fleet archives each Task it deletes under `<data dir>/archive/`
 ([Task archive](resources/task.md#archive)). `maxAgeDays` is the age, in
 days, past which the manager removes an archive month directory. It
-prunes when it archives a Task. The default is `365`. `0` turns the
-archive off: Fleet reads no Board for it, writes no file and removes none.
-A failed archive write holds the Task's deletion. To get out, set `0` and
+prunes when it archives a Task. The default is `365`. `0` keeps every
+archive: the manager removes none. When the manager cannot remove a month
+directory, it reports `archive not pruned` with the reason among the
+run's unknowns, and the Task still goes.
+
+`enabled = false` turns the archive off: Fleet reads no Board for it,
+writes no file and removes none. The default is `true`. A failed archive
+write holds the Task's deletion. To get out, set `enabled = false` and
 restart `fleet up`.
 On Unix, the files have mode 600; on Windows, they inherit the data
 directory's ACL. They stay on this machine, and no telemetry carries their

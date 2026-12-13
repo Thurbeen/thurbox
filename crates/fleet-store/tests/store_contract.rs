@@ -4361,7 +4361,7 @@ fn a_second_archive_of_a_uid_keeps_the_first_file() {
         .archive_task(&record("a", "u1-x", JAN_2026, 0), &lease)
         .unwrap();
     assert_eq!(
-        (first, again),
+        (first.written, again.written),
         (
             fleet_api::archive::Written::New,
             fleet_api::archive::Written::Already
@@ -4396,4 +4396,56 @@ fn an_archive_write_prunes_the_months_past_max_age_on_the_store_clock() {
         .collect();
     assert_eq!(months, [("2026-03".to_string(), "new".to_string())]);
     assert!(!dir.0.join("archive").join("2026-01").exists());
+}
+
+fn archive_twice(store: &FileStore, clock: &TestClock) -> fleet_api::archive::Archived {
+    clock.advance(JAN_2026);
+    let lease = store.acquire_lease("t", 30_000).unwrap();
+    store
+        .archive_task(&record("old", "u1-x", JAN_2026, 0), &lease)
+        .unwrap();
+    clock.advance(400 * DAY);
+    let lease = store.acquire_lease("t", 30_000).unwrap();
+    store
+        .archive_task(&record("new", "u2-y", JAN_2026 + 400 * DAY, 0), &lease)
+        .unwrap()
+}
+
+#[test]
+fn a_zero_max_age_keeps_every_month() {
+    let dir = Dir::new("archive-forever");
+    let clock = Arc::new(TestClock::default());
+    let store = FileStore::open_with_clock(&dir.0, clock.clone())
+        .unwrap()
+        .with_archiving(fleet_api::archive::Archiving::from_max_age_days(0));
+    let archived = archive_twice(&store, &clock);
+    assert!(archived.not_pruned.is_empty());
+    assert_eq!(store.archived().unwrap().len(), 2, "nothing is pruned");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_month_that_cannot_be_pruned_is_reported_and_the_write_stands() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = Dir::new("archive-unprunable");
+    let clock = Arc::new(TestClock::default());
+    let store = FileStore::open_with_clock(&dir.0, clock.clone())
+        .unwrap()
+        .with_archiving(fleet_api::archive::Archiving::from_max_age_days(30));
+    clock.advance(JAN_2026);
+    let lease = store.acquire_lease("t", 30_000).unwrap();
+    store
+        .archive_task(&record("old", "u1-x", JAN_2026, 0), &lease)
+        .unwrap();
+    let january = dir.0.join("archive").join("2026-01");
+    fs::set_permissions(&january, fs::Permissions::from_mode(0o500)).unwrap();
+    clock.advance(400 * DAY);
+    let lease = store.acquire_lease("t", 30_000).unwrap();
+    let archived = store
+        .archive_task(&record("new", "u2-y", JAN_2026 + 400 * DAY, 0), &lease)
+        .unwrap();
+    fs::set_permissions(&january, fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(archived.written, fleet_api::archive::Written::New);
+    assert_eq!(archived.not_pruned.len(), 1, "{:?}", archived.not_pruned);
+    assert!(archived.not_pruned[0].contains("2026-01"));
 }

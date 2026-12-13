@@ -1722,7 +1722,7 @@ impl Store for FileStore {
         &self,
         record: &fleet_api::archive::Record,
         lease: &LeaseToken,
-    ) -> Result<fleet_api::archive::Written, StoreError> {
+    ) -> Result<fleet_api::archive::Archived, StoreError> {
         self.write_archive(record, lease)
     }
     fn archived(&self) -> Result<Vec<fleet_api::archive::Entry>, StoreError> {

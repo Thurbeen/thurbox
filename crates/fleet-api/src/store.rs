@@ -354,7 +354,7 @@ pub trait Store {
         &self,
         _record: &crate::archive::Record,
         _lease: &LeaseToken,
-    ) -> Result<crate::archive::Written, StoreError> {
+    ) -> Result<crate::archive::Archived, StoreError> {
         Err(StoreError::Unsupported("archive_task".into()))
     }
     fn archived(&self) -> Result<Vec<crate::archive::Entry>, StoreError> {
