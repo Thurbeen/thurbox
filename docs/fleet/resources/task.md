@@ -142,7 +142,9 @@ conversation's retirement.
    finalizer goes.
 2. The manager writes the Task as it is then, with its own Board events,
    to `<data dir>/archive/<yyyy-mm>/<name>.<uid>.json.zst`. `<yyyy-mm>` is
-   the UTC month of `metadata.deletionTimestamp`. A Task's own events are
+   the UTC month of `metadata.deletionTimestamp`. `<name>` holds at most
+   the first 200 bytes of the name, so the file name stays under 255
+   bytes. A Task's own events are
    the events whose source is `task/<name>` with the Task's uid, on every
    Board.
 3. The finalizer goes after an `Archived` receipt. A failed write is

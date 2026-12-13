@@ -60,6 +60,16 @@ pub fn month_of(millis: Millis) -> String {
         .to_string()
 }
 
+pub const NAME_BYTES_IN_FILE: usize = 200;
+
+pub fn name_in_file(name: &str) -> &str {
+    let mut end = name.len().min(NAME_BYTES_IN_FILE);
+    while !name.is_char_boundary(end) {
+        end -= 1;
+    }
+    &name[..end]
+}
+
 pub fn file_name(name: &str, uid: &str) -> String {
-    format!("{name}.{uid}.json.zst")
+    format!("{}.{uid}.json.zst", name_in_file(name))
 }

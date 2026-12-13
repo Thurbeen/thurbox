@@ -101,17 +101,23 @@ impl FileStore {
     }
 
     pub(super) fn read_archive(&self, name_or_uid: &str) -> Result<Option<Record>, StoreError> {
-        let matches: Vec<Entry> = self
+        let in_file = archive::name_in_file(name_or_uid);
+        let mut matches: Vec<Entry> = self
             .archive_entries()?
             .into_iter()
-            .filter(|e| e.uid == name_or_uid || e.name == name_or_uid)
+            .filter(|e| e.uid == name_or_uid || e.name == in_file)
             .collect();
-        let Some(latest_month) = matches.iter().map(|e| e.month.clone()).max() else {
-            return Ok(None);
-        };
+        matches.sort_by(|a, b| b.month.cmp(&a.month));
         let mut newest: Option<Record> = None;
-        for entry in matches.iter().filter(|e| e.month == latest_month) {
+        for (i, entry) in matches.iter().enumerate() {
+            if newest.is_some() && matches[i - 1].month != entry.month {
+                break;
+            }
             let record = read_record(Path::new(&entry.file))?;
+            let meta = &record.task.metadata;
+            if meta.uid != name_or_uid && meta.name != name_or_uid {
+                continue;
+            }
             if newest
                 .as_ref()
                 .is_none_or(|n| record.archived_at >= n.archived_at)

@@ -1549,7 +1549,8 @@ and prints its path: 0 saved, 1 refused by the platform, 3 not shared in
 that thread, 4 Unknown.
 
 `fleet archive list [--json]` prints the [archived Tasks](resources/task.md#archive),
-by month, then name and uid: `month`, `name`, `uid` and `file`.
+by month, then name and uid: `month`, `name`, `uid` and `file`. `name` is
+the name in the file name: at most the first 200 bytes of the Task's name.
 `fleet archive get NAME|UID` prints one archive record as JSON
 (`archivedAt`, `task`, `events`); a name gives the record with the latest
 `archivedAt`, and an unknown one exits 3. Both read the store's

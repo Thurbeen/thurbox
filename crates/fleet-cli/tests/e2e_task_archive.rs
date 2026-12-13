@@ -204,3 +204,23 @@ fn a_name_used_twice_reads_back_its_newest_task() {
     let listed = env.fleet(&["archive", "list", "--json"]).ok().json();
     assert_eq!(listed.as_array().map(Vec::len), Some(2), "{listed:#}");
 }
+
+#[test]
+fn a_task_with_the_longest_name_is_archived_and_read_back() {
+    let env = Env::new("archive-long-name");
+    env.fleet(&["init"]).ok();
+    let name = format!("t{}", "a".repeat(249));
+    env.apply(support::task(&name, false)).ok();
+    env.reconcile().ok();
+    env.fleet(&["delete", "task", &name]).ok();
+    for _ in 0..4 {
+        env.reconcile().ok();
+    }
+    env.get_absent(&name);
+    assert_eq!(
+        env.archived(&name)["task"]["metadata"]["name"],
+        name.as_str()
+    );
+    let shorter = format!("t{}", "a".repeat(248));
+    env.fleet(&["archive", "get", &shorter]).code(3);
+}
