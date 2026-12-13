@@ -347,6 +347,9 @@ pub trait Store {
     ) -> Result<crate::event::Page, StoreError> {
         Err(StoreError::Unsupported("read_events".into()))
     }
+    fn archiving(&self) -> crate::archive::Archiving {
+        crate::archive::Archiving::Off
+    }
     fn archive_task(
         &self,
         _record: &crate::archive::Record,

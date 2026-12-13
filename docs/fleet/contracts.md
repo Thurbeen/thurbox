@@ -228,6 +228,8 @@ Guarantees, each with its test:
   after a `Deleted` and an `Archived` receipt. Once `archiveAttempts` is
   set, a pass goes straight to the archive step; a failed write is retried
   as a failed clean is, and three raise `NeedsAttention/ArchiveFailed`.
+  With `Store::archiving` `Off`, the manager answers `Archived` with `off`
+  and reads no Board.
   A failed or unknown release is repeated after each wait, and three raise
   `NeedsAttention/CleanFailed` with the last failure. Past three, each wait
   doubles, up to `RETRY_BACKOFF_MAX_MS` (1 hour). A Task deleted while its
@@ -1006,10 +1008,11 @@ refused.
   such a Task only with its `uid` and its Workflow's uid label, running or
   not.
 - The Task archive is `archive/<yyyy-mm>/<name>.<uid>.json.zst` files,
-  owner-only. `archive_task` is the only writer: the manager calls it under
-  the lease, for TaskController's `ArchiveTask` effect. A second write for
-  a uid keeps the first file. Each write removes the files older than
-  `[archive] maxAgeDays`. `archived` and `archived_task` read it with no
+  mode 600 in directories of mode 700 on Unix. `archive_task` is the only
+  writer: the manager calls it under the lease, for TaskController's
+  `ArchiveTask` effect. A second write for a uid keeps the first file. Each
+  write removes the month directories before the month of the store's
+  clock minus `[archive] maxAgeDays`. `archived` and `archived_task` read it with no
   lock. `cli` may not call `archive_task` (`crates/architecture.toml`).
 - A Board's log is `boards/<name>/<seq>.jsonl` segments, one event per line,
   each segment named by its first `seq`, and a `<seq>.keys` file beside each
@@ -1546,10 +1549,10 @@ and prints its path: 0 saved, 1 refused by the platform, 3 not shared in
 that thread, 4 Unknown.
 
 `fleet archive list [--json]` prints the [archived Tasks](resources/task.md#archive),
-oldest first: `month`, `name`, `uid`, `file` and `archivedAt`, the file's
-modification time. `fleet archive get NAME|UID` prints one archive record
-as JSON (`archivedAt`, `task`, `events`); a name gives the newest Task
-archived under it, and an unknown one exits 3. Both read the store's
+by month, then name and uid: `month`, `name`, `uid` and `file`.
+`fleet archive get NAME|UID` prints one archive record as JSON
+(`archivedAt`, `task`, `events`); a name gives the record with the latest
+`archivedAt`, and an unknown one exits 3. Both read the store's
 archive directory with no lock and no lease. Only the manager writes it.
 `crates/fleet-cli/tests/e2e_task_archive.rs` holds both to the archive.
 

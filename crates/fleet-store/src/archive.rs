@@ -5,7 +5,6 @@ use fleet_api::archive::{self, Archiving, Entry, Record, Written};
 use super::*;
 
 const SUFFIX: &str = ".json.zst";
-const RECORD_CAP: u64 = 64 * 1024 * 1024;
 
 impl FileStore {
     pub fn with_archiving(mut self, archiving: Archiving) -> Self {
@@ -43,7 +42,7 @@ impl FileStore {
         let path = dir.join(archive::file_name(&meta.name, &meta.uid));
         let created = durable::create_exclusive(&self.tmp_dir(), &path, &bytes)
             .map_err(|e| io_failure(&path, e))?;
-        self.prune_archive(self.now().saturating_sub(kept));
+        self.prune_months_before(&archive::month_of(self.now().saturating_sub(kept)));
         Ok(if created {
             Written::New
         } else {
@@ -51,16 +50,13 @@ impl FileStore {
         })
     }
 
-    fn prune_archive(&self, before: Millis) {
-        let Ok(entries) = self.archive_entries() else {
+    fn prune_months_before(&self, oldest_kept: &str) {
+        let Ok(months) = fs::read_dir(self.archive_dir()) else {
             return;
         };
-        for e in entries.iter().filter(|e| e.archived_at < before) {
-            let _ = durable::remove(Path::new(&e.file));
-        }
-        if let Ok(months) = fs::read_dir(self.archive_dir()) {
-            for month in months.flatten() {
-                let _ = fs::remove_dir(month.path());
+        for month in months.flatten() {
+            if month.file_name().to_string_lossy().as_ref() < oldest_kept {
+                let _ = fs::remove_dir_all(month.path());
             }
         }
     }
@@ -87,47 +83,46 @@ impl FileStore {
                 else {
                     continue;
                 };
-                let archived_at = file
-                    .metadata()
-                    .and_then(|m| m.modified())
-                    .ok()
-                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                    .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
                 entries.push(Entry {
                     name: name.to_string(),
                     uid: uid.to_string(),
                     month: month_name.clone(),
                     file: file.path().display().to_string(),
-                    archived_at,
                 });
             }
         }
-        entries.sort_by(|a, b| (a.archived_at, &a.name).cmp(&(b.archived_at, &b.name)));
+        entries.sort_by(|a, b| (&a.month, &a.name, &a.uid).cmp(&(&b.month, &b.name, &b.uid)));
         Ok(entries)
     }
 
     pub(super) fn read_archive(&self, name_or_uid: &str) -> Result<Option<Record>, StoreError> {
-        let Some(entry) = self
-            .archive_entries()?
-            .into_iter()
-            .rev()
-            .find(|e| e.uid == name_or_uid || e.name == name_or_uid)
-        else {
-            return Ok(None);
-        };
-        let path = Path::new(&entry.file);
-        let file = fs::File::open(path).map_err(|e| io_failure(path, e))?;
-        let mut decoder = ruzstd::decoding::StreamingDecoder::new(file)
-            .map_err(|e| StoreError::Unknown(format!("{}: {e}", path.display())))?;
-        let mut json = Vec::new();
-        (&mut decoder)
-            .take(RECORD_CAP)
-            .read_to_end(&mut json)
-            .map_err(|e| io_failure(path, e))?;
-        serde_json::from_slice(&json)
-            .map(Some)
-            .map_err(|e| StoreError::Unknown(format!("corrupt {}: {e}", path.display())))
+        let mut newest: Option<Record> = None;
+        for entry in self.archive_entries()? {
+            if entry.uid != name_or_uid && entry.name != name_or_uid {
+                continue;
+            }
+            let record = read_record(Path::new(&entry.file))?;
+            if newest
+                .as_ref()
+                .is_none_or(|n| record.archived_at >= n.archived_at)
+            {
+                newest = Some(record);
+            }
+        }
+        Ok(newest)
     }
+}
+
+fn read_record(path: &Path) -> Result<Record, StoreError> {
+    let file = fs::File::open(path).map_err(|e| io_failure(path, e))?;
+    let mut decoder = ruzstd::decoding::StreamingDecoder::new(file)
+        .map_err(|e| StoreError::Unknown(format!("{}: {e}", path.display())))?;
+    let mut json = Vec::new();
+    decoder
+        .read_to_end(&mut json)
+        .map_err(|e| io_failure(path, e))?;
+    serde_json::from_slice(&json)
+        .map_err(|e| StoreError::Unknown(format!("corrupt {}: {e}", path.display())))
 }
 
 fn private_dir(dir: &Path) -> Result<(), StoreError> {

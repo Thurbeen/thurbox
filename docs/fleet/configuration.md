@@ -881,10 +881,13 @@ maxAgeDays = 365
 
 Fleet archives each Task it deletes under `<data dir>/archive/`
 ([Task archive](resources/task.md#archive)). `maxAgeDays` is the age, in
-days, past which the manager removes an archive file. It prunes when it
-archives a Task. The default is `365`. `0` turns the archive off: Fleet
-writes no file and removes none. The files are owner-only and stay on this
-machine; no telemetry carries their content.
+days, past which the manager removes an archive month directory. It
+prunes when it archives a Task. The default is `365`. `0` turns the
+archive off: Fleet reads no Board for it, writes no file and removes none.
+A failed archive write holds the Task's deletion, and `0` is the way out.
+On Unix, the files have mode 600; on Windows, they inherit the data
+directory's ACL. They stay on this machine, and no telemetry carries their
+content.
 
 ### The `[forge]` section
 

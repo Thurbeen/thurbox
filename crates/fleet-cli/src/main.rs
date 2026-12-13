@@ -615,14 +615,14 @@ enum GatewayCommand {
 
 #[derive(Debug, Subcommand)]
 enum ArchiveCommand {
-    #[command(about = "List the archived Tasks, oldest first")]
+    #[command(about = "List the archived Tasks by month, then name and uid")]
     List {
         #[arg(help = "Print them as a JSON array")]
         #[arg(long)]
         json: bool,
     },
     #[command(
-        about = "Print an archived Task and its own Board events as JSON; a name gives the newest Task archived under it"
+        about = "Print an archived Task and its own Board events as JSON; a name gives the newest record archived under it"
     )]
     Get {
         #[arg(help = "The Task's name or uid")]

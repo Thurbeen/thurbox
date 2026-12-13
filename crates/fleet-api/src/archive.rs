@@ -22,7 +22,6 @@ pub struct Entry {
     pub uid: String,
     pub month: String,
     pub file: String,
-    pub archived_at: Millis,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

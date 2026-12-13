@@ -2432,6 +2432,12 @@ impl Manager<'_> {
     }
 
     fn archive(&self, task: &Object, lease: &LeaseToken) -> Observation<EffectOutcome> {
+        if self.store.archiving() == fleet_api::archive::Archiving::Off {
+            return Observation::Known(EffectOutcome::Archived {
+                already: false,
+                off: true,
+            });
+        }
         let events = match archive::own_events(self.store, task) {
             Ok(events) => events,
             Err(e) => return Observation::unknown(format!("reading its events: {e}")),

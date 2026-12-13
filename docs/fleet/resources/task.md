@@ -149,18 +149,24 @@ conversation's retirement.
    retried after each wait, and three failures raise
    `NeedsAttention/ArchiveFailed`, as a failed workspace clean does.
 
+A failed archive holds the deletion: the Task stays in `Releasing` until
+a write succeeds. To delete without an archive, set `maxAgeDays = 0` and
+restart `fleet up`. The manager then reads no Board and writes no file.
+
 The write is idempotent by uid: a file already there is kept, and the
 receipt says `already`. The file is zstd-compressed JSON with
-`archivedAt`, `task` and `events`. Files and directories are owner-only
-(mode 600 and 700 on Unix). The archive stays on the manager's machine,
+`archivedAt`, `task` and `events`. On Unix, files have mode 600 and
+directories mode 700. On Windows, they inherit the data directory's ACL.
+The archive stays on the manager's machine,
 and no telemetry carries its content. The archived Task keeps the agent's
 conversation id (`status.conversation`) as a reference to the agent's own
 transcript; the archive never copies the transcript.
 
 `[archive] maxAgeDays` in the
 [configuration](../configuration.md#the-archive-section) bounds the
-archive: each archive write removes the files older than it. `0` turns the
-archive off. `fleet archive list` and `fleet archive get NAME|UID` read it.
+archive: each archive write removes the month directories older than it,
+on the store's clock. A file can stay up to one month past `maxAgeDays`.
+`0` turns the archive off. `fleet archive list` and `fleet archive get NAME|UID` read it.
 
 ## Related kinds
 

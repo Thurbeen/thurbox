@@ -4326,3 +4326,74 @@ fn a_settled_workflow_node_task_refuses_the_retry_of_an_amendment_it_never_recei
         )
         .expect("dropping the given-up amendment stays allowed");
 }
+
+fn record(name: &str, uid: &str, deleted: u64, events: usize) -> fleet_api::archive::Record {
+    let mut t = task(name);
+    t.metadata.uid = uid.into();
+    t.metadata.deletion_timestamp = Some(deleted);
+    fleet_api::archive::Record {
+        archived_at: deleted,
+        task: t,
+        events: (0..events)
+            .map(|n| {
+                serde_json::from_value(json!({
+                    "board": "shared", "seq": n + 1, "time": deleted, "type": "note",
+                    "source": {"task": name, "uid": uid, "lineage": []}, "data": {}
+                }))
+                .unwrap()
+            })
+            .collect(),
+    }
+}
+
+const JAN_2026: u64 = 1_767_225_600_000;
+const DAY: u64 = 86_400_000;
+
+#[test]
+fn a_second_archive_of_a_uid_keeps_the_first_file() {
+    let dir = Dir::new("archive-once");
+    let store = FileStore::open(&dir.0).unwrap();
+    let lease = store.acquire_lease("t", 30_000).unwrap();
+    let first = store
+        .archive_task(&record("a", "u1-x", JAN_2026, 1), &lease)
+        .unwrap();
+    let again = store
+        .archive_task(&record("a", "u1-x", JAN_2026, 0), &lease)
+        .unwrap();
+    assert_eq!(
+        (first, again),
+        (
+            fleet_api::archive::Written::New,
+            fleet_api::archive::Written::Already
+        )
+    );
+    let kept = store.archived_task("u1-x").unwrap().expect("archived");
+    assert_eq!(kept.events.len(), 1, "the first write stays");
+}
+
+#[test]
+fn an_archive_write_prunes_the_months_past_max_age_on_the_store_clock() {
+    let dir = Dir::new("archive-prune");
+    let clock = Arc::new(TestClock::default());
+    let store = FileStore::open_with_clock(&dir.0, clock.clone())
+        .unwrap()
+        .with_archiving(fleet_api::archive::Archiving::from_max_age_days(30));
+    clock.advance(JAN_2026);
+    let lease = store.acquire_lease("t", 30_000).unwrap();
+    store
+        .archive_task(&record("old", "u1-x", JAN_2026, 0), &lease)
+        .unwrap();
+    clock.advance(70 * DAY);
+    let lease = store.acquire_lease("t", 30_000).unwrap();
+    store
+        .archive_task(&record("new", "u2-y", JAN_2026 + 70 * DAY, 0), &lease)
+        .unwrap();
+    let months: Vec<_> = store
+        .archived()
+        .unwrap()
+        .into_iter()
+        .map(|e| (e.month, e.name))
+        .collect();
+    assert_eq!(months, [("2026-03".to_string(), "new".to_string())]);
+    assert!(!dir.0.join("archive").join("2026-01").exists());
+}

@@ -1715,6 +1715,9 @@ impl Store for FileStore {
         self.append_board_events(board, source, events, by, lease)
     }
 
+    fn archiving(&self) -> fleet_api::archive::Archiving {
+        self.archiving
+    }
     fn archive_task(
         &self,
         record: &fleet_api::archive::Record,

@@ -124,7 +124,7 @@ fn a_zero_max_age_turns_the_archive_off() {
 }
 
 #[test]
-fn archiving_prunes_files_older_than_max_age_days() {
+fn archiving_prunes_the_months_older_than_max_age_days() {
     let env = session_env("archive-prune");
     let mut config = std::fs::OpenOptions::new()
         .append(true)
@@ -133,14 +133,11 @@ fn archiving_prunes_files_older_than_max_age_days() {
     writeln!(config, "\n[archive]\nmaxAgeDays = 1").unwrap();
     delete_and_release(&env);
     let listed = env.fleet(&["archive", "list", "--json"]).ok().json();
-    let old = std::path::PathBuf::from(listed[0]["file"].as_str().unwrap());
-    let two_days_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 86_400);
-    std::fs::File::options()
-        .write(true)
-        .open(&old)
-        .unwrap()
-        .set_modified(two_days_ago)
-        .unwrap();
+    let kept = std::path::PathBuf::from(listed[0]["file"].as_str().unwrap());
+    let old_month = env.data.join("archive").join("2000-01");
+    std::fs::create_dir(&old_month).unwrap();
+    let old = old_month.join("t0.u1-old.json.zst");
+    std::fs::copy(&kept, &old).unwrap();
 
     env.apply(support::task("t2", true)).ok();
     env.reconcile().ok();
@@ -152,7 +149,42 @@ fn archiving_prunes_files_older_than_max_age_days() {
         env.reconcile().ok();
     }
 
-    assert!(!old.exists(), "an archive past maxAgeDays is pruned");
-    env.fleet(&["archive", "get", "t1"]).code(3);
+    assert!(!old_month.exists(), "a month past maxAgeDays is pruned");
+    assert!(kept.exists(), "this month is kept");
     assert_eq!(env.archived("t2")["task"]["metadata"]["name"], "t2");
+}
+
+#[test]
+fn with_the_archive_off_an_unreadable_board_holds_no_deletion() {
+    let env = session_env("archive-off-board");
+    publish_as_the_task(&env);
+    let mut config = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&env.config)
+        .unwrap();
+    writeln!(config, "\n[archive]\nmaxAgeDays = 0").unwrap();
+    for segment in std::fs::read_dir(env.data.join("boards").join("shared")).unwrap() {
+        std::fs::write(segment.unwrap().path(), "not an event\n").unwrap();
+    }
+    delete_and_release(&env);
+}
+
+#[test]
+fn a_name_used_twice_reads_back_its_newest_task() {
+    let env = session_env("archive-reuse");
+    let first = env.get("t1")["metadata"]["uid"].clone();
+    delete_and_release(&env);
+    env.apply(support::task("t1", true)).ok();
+    env.reconcile().ok();
+    let second = env.get("t1")["metadata"]["uid"].clone();
+    delete_and_release(&env);
+
+    assert_ne!(first, second);
+    assert_eq!(env.archived("t1")["task"]["metadata"]["uid"], second);
+    assert_eq!(
+        env.archived(first.as_str().unwrap())["task"]["metadata"]["uid"],
+        first
+    );
+    let listed = env.fleet(&["archive", "list", "--json"]).ok().json();
+    assert_eq!(listed.as_array().map(Vec::len), Some(2), "{listed:#}");
 }
