@@ -2603,6 +2603,203 @@ fn with_questions(store: &FileStore, name: &str, lease: &fleet_api::LeaseToken) 
         .unwrap()
 }
 
+fn with_artifact(store: &FileStore, name: &str, lease: &fleet_api::LeaseToken) -> Object {
+    let t = with_questions(store, name, lease);
+    let mut declared = t.status.clone();
+    declared["declared"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"kind": "Artifact", "id": "design", "title": "Design", "revision": 1}));
+    store
+        .update_status(
+            "Task",
+            name,
+            declared,
+            t.metadata.resource_version,
+            FieldManager::Worker,
+            None,
+        )
+        .unwrap()
+}
+
+fn thread_note(key: &str, id: &str, artifact: &str) -> InboxEntry {
+    InboxEntry {
+        thread: Some(fleet_api::artifact::ThreadNote {
+            id: id.into(),
+            artifact: artifact.into(),
+            revision: 1,
+            anchor: None,
+            text: format!("message {key}"),
+        }),
+        ..entry(key)
+    }
+}
+
+#[test]
+fn an_append_records_its_thread_the_store_settles_it_and_no_status_write_changes_it() {
+    use fleet_api::artifact::ThreadState;
+    let dir = Dir::new("threads");
+    let store = FileStore::open(&dir.0).unwrap();
+    let lease = store.acquire_lease("m", 10_000).unwrap();
+    let t = with_artifact(&store, "t", &lease);
+    for bad in [
+        thread_note("k1", "t-1", "plan"),
+        thread_note("k1", "t-2", "design"),
+    ] {
+        let err = store
+            .append_inbox(
+                "t",
+                bad,
+                t.metadata.resource_version,
+                FieldManager::Cli,
+                None,
+            )
+            .unwrap_err();
+        assert!(matches!(err, StoreError::Invalid(_)), "{err}");
+    }
+    let t = store
+        .append_inbox(
+            "t",
+            thread_note("k1", "t-1", "design"),
+            t.metadata.resource_version,
+            FieldManager::Cli,
+            None,
+        )
+        .unwrap();
+    let st = inbox_status(&t);
+    assert_eq!(st.inbox.len(), 1);
+    assert_eq!(st.threads["t-1"].state, ThreadState::Open);
+    assert_eq!(st.threads["t-1"].messages[0].key, "k1");
+    assert_eq!(st.threads["t-1"].messages[0].declared, 4);
+    let err = store
+        .append_inbox(
+            "t",
+            thread_note("k2", "t-1", "plan"),
+            t.metadata.resource_version,
+            FieldManager::Cli,
+            None,
+        )
+        .unwrap_err();
+    assert!(matches!(err, StoreError::Invalid(_)), "{err}");
+
+    let mut cleared = t.status.clone();
+    cleared["threads"] = json!({});
+    let mut forged = t.status.clone();
+    forged["threads"]["t-1"]["state"] = json!("resolved");
+    for status in [cleared, forged] {
+        for (by, lease) in [
+            (FieldManager::TaskController, Some(&lease)),
+            (FieldManager::Worker, None),
+        ] {
+            let err = store
+                .update_status(
+                    "Task",
+                    "t",
+                    status.clone(),
+                    t.metadata.resource_version,
+                    by.clone(),
+                    lease,
+                )
+                .unwrap_err();
+            assert!(
+                matches!(err, StoreError::Forbidden(ref m) if m.contains("status.threads")),
+                "{by:?}: {err}"
+            );
+        }
+    }
+
+    let mut replied = t.status.clone();
+    replied["declared"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"kind": "Comment", "id": "re-1", "thread": "t-1", "text": "Because."}));
+    let t = store
+        .update_status(
+            "Task",
+            "t",
+            replied,
+            t.metadata.resource_version,
+            FieldManager::Worker,
+            None,
+        )
+        .unwrap();
+    assert_eq!(inbox_status(&t).threads["t-1"].state, ThreadState::Replied);
+}
+
+#[test]
+fn a_dropped_thread_message_leaves_its_thread_and_a_retried_one_follows_its_new_key() {
+    use fleet_api::artifact::ThreadState;
+    let dir = Dir::new("thread-resolve");
+    let store = FileStore::open(&dir.0).unwrap();
+    let lease = store.acquire_lease("m", 10_000).unwrap();
+    let t = with_artifact(&store, "t", &lease);
+    let t = store
+        .append_inbox(
+            "t",
+            thread_note("k1", "t-1", "design"),
+            t.metadata.resource_version,
+            FieldManager::Cli,
+            None,
+        )
+        .unwrap();
+    let give_up = |t: &Object, key: &str| {
+        let mut st = inbox_status(t);
+        st.delivery_attempts.insert(
+            key.into(),
+            fleet_api::inbox::DeliveryAttempt {
+                sends: 1,
+                failed: true,
+                ..Default::default()
+            },
+        );
+        store
+            .update_status(
+                "Task",
+                "t",
+                serde_json::to_value(&st).unwrap(),
+                t.metadata.resource_version,
+                FieldManager::TaskController,
+                Some(&lease),
+            )
+            .unwrap()
+    };
+    let t = give_up(&t, "k1");
+    let retry = fleet_api::inbox::Retry {
+        key: "k1-copy".into(),
+        queued_at: 2,
+    };
+    let t = store
+        .resolve_inbox(
+            "t",
+            "k1",
+            Some(retry),
+            t.metadata.resource_version,
+            FieldManager::Cli,
+        )
+        .unwrap();
+    let st = inbox_status(&t);
+    assert_eq!(st.threads["t-1"].messages[0].key, "k1-copy");
+    assert_eq!(st.threads["t-1"].state, ThreadState::Open);
+
+    let t = give_up(&t, "k1-copy");
+    let t = store
+        .resolve_inbox(
+            "t",
+            "k1-copy",
+            None,
+            t.metadata.resource_version,
+            FieldManager::Cli,
+        )
+        .unwrap();
+    let st = inbox_status(&t);
+    assert!(st.threads["t-1"].messages.is_empty(), "{:#?}", st.threads);
+    assert_eq!(
+        st.threads["t-1"].state,
+        ThreadState::Resolved,
+        "the worker owes no reply to a message it never got"
+    );
+}
+
 #[test]
 fn an_append_records_its_answers_first_wins_and_refuses_an_undeclared_question() {
     let dir = Dir::new("answers");

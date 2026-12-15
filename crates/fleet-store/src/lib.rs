@@ -1127,12 +1127,22 @@ impl Store for FileStore {
             )));
         }
         st.inbox.retain(|e| e.key != key);
-        if let Some(retry) = retry {
-            let copy = retry.copy(entry);
-            fleet_api::inbox::check_retry(&st.inbox, &st.delivery_attempts, &st.deliveries, &copy)
+        match retry {
+            Some(retry) => {
+                let copy = retry.copy(entry);
+                fleet_api::inbox::check_retry(
+                    &st.inbox,
+                    &st.delivery_attempts,
+                    &st.deliveries,
+                    &copy,
+                )
                 .map_err(|why| inbox_refusal(&obj, why))?;
-            st.inbox.push(copy);
+                fleet_api::artifact::rekey(&mut st.threads, key, &copy.key);
+                st.inbox.push(copy);
+            }
+            None => fleet_api::artifact::forget(&mut st.threads, key),
         }
+        fleet_api::artifact::settle(&mut st.threads, &st.declared);
         obj.status = encode_status(&st)?;
         obj.metadata.resource_version = self.next_rv()?;
         self.write(&obj)?;

@@ -853,13 +853,14 @@ Guarantees, each with its test in `gateway_controller`,
   The store refuses a new thread on an Artifact revision that is not
   declared, a thread id that is not the next one, and a message on a
   thread of another Artifact. No status write may change the field. The
-  store alone sets each thread's `state`, on the append and on every Task
-  status write, from the declarations made after the thread's last
-  message.
+  store alone sets each thread's `state`, on the append, on every Task
+  status write and on a retry or a drop, from the declarations made after
+  the thread's last message. A drop removes the entry's message from its
+  thread, and a retry moves the message to the new key.
 - **Children.** The parent's controller lists the Tasks whose
   `gateway.fleet.dev/parent` and `parent-uid` labels name it, from the
   sweep's one Task listing, and relays each of a child's Questions,
-  Comments and Drafts and each result generation as one entry from
+  Comments, Drafts and Artifacts and each result generation as one entry from
   `gateway/child/<child>` under
   `task/<name>/<uid>/gateway/child/<child uid>/<index or result/generation>`,
   recording `{uid, seen, declared, result}` per child. A child tied to its

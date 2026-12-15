@@ -146,6 +146,37 @@ fn check_artifact(declared: &[Value], item: &Value) -> Result<(), String> {
     let Some(id) = declared_id(item) else {
         return Err("an Artifact needs a string `id`".into());
     };
+    if id.contains('@') || id.contains(char::is_whitespace) {
+        return Err(format!(
+            "Artifact {id:?}: an id has no '@' and no white space"
+        ));
+    }
+    let labelled = match item.get("type") {
+        None => true,
+        Some(t) => t
+            .as_str()
+            .is_some_and(|t| !t.is_empty() && !t.contains(char::is_whitespace)),
+    };
+    if !labelled {
+        return Err(format!(
+            "Artifact {id}: `type` is a string without white space"
+        ));
+    }
+    let rendered = match item.get("renders") {
+        None => true,
+        Some(renders) => renders.as_array().is_some_and(|views| {
+            views.iter().all(|view| {
+                view.get("url")
+                    .and_then(Value::as_str)
+                    .is_some_and(|url| !url.trim().is_empty())
+            })
+        }),
+    };
+    if !rendered {
+        return Err(format!(
+            "Artifact {id}: `renders` is a list of objects, each with a string `url`"
+        ));
+    }
     let titled = item
         .get("title")
         .and_then(Value::as_str)
@@ -240,12 +271,17 @@ pub fn record(
     let Some(note) = &entry.thread else {
         return Ok(());
     };
-    if note.text.len() > MAX_THREAD_TEXT {
-        return Err(format!(
-            "thread {}: the message is {} bytes, more than {MAX_THREAD_TEXT}",
-            note.id,
-            note.text.len()
-        ));
+    for (what, text) in [
+        ("message", Some(&note.text)),
+        ("anchor", note.anchor.as_ref()),
+    ] {
+        let len = text.map_or(0, String::len);
+        if len > MAX_THREAD_TEXT {
+            return Err(format!(
+                "thread {}: the {what} is {len} bytes, more than {MAX_THREAD_TEXT}",
+                note.id
+            ));
+        }
     }
     let message = ThreadMessage {
         key: entry.key.clone(),
@@ -304,13 +340,30 @@ pub fn record(
 
 pub fn settle(threads: &mut BTreeMap<String, Thread>, declared: &[Value]) {
     for (id, thread) in threads {
-        let since = thread.messages.last().map_or(0, |m| m.declared as usize);
+        let Some(last) = thread.messages.last() else {
+            thread.state = ThreadState::Resolved;
+            continue;
+        };
         thread.state = declared
             .iter()
-            .skip(since)
+            .skip(last.declared as usize)
             .filter_map(|item| reply_to(item, id))
             .max()
             .unwrap_or(ThreadState::Open);
+    }
+}
+
+pub fn forget(threads: &mut BTreeMap<String, Thread>, key: &str) {
+    for thread in threads.values_mut() {
+        thread.messages.retain(|m| m.key != key);
+    }
+}
+
+pub fn rekey(threads: &mut BTreeMap<String, Thread>, key: &str, copy: &str) {
+    for message in threads.values_mut().flat_map(|t| t.messages.iter_mut()) {
+        if message.key == key {
+            message.key = copy.to_string();
+        }
     }
 }
 
@@ -462,6 +515,94 @@ mod tests {
             ..skipped
         };
         assert!(record(&mut threads, &declared, &entry("k", long)).is_err());
+    }
+
+    #[test]
+    fn an_artifact_id_and_its_renders_are_well_formed() {
+        let threads = BTreeMap::new();
+        let check = |item: Value| check_declaration(&[], &threads, &item);
+        let with = |key: &str, value: Value| {
+            let mut item = artifact(1);
+            item[key] = value;
+            item
+        };
+        assert!(
+            check(with("id", json!("api@v2")))
+                .unwrap_err()
+                .contains("'@'")
+        );
+        assert!(check(with("id", json!("my design"))).is_err());
+        assert!(check(with("type", json!("de sign"))).is_err());
+        assert!(check(with("type", json!("design"))).is_ok());
+        assert!(check(with("renders", json!("https://x"))).is_err());
+        assert!(check(with("renders", json!(["https://x"]))).is_err());
+        assert!(check(with("renders", json!([{"renderer": "file"}]))).is_err());
+        assert!(check(with("renders", json!([{"renderer": "page", "url": ""}]))).is_err());
+        assert!(
+            check(with(
+                "renders",
+                json!([{"renderer": "page", "url": "https://x"}])
+            ))
+            .is_ok()
+        );
+        assert!(check(with("renders", json!([]))).is_ok());
+    }
+
+    #[test]
+    fn an_anchor_is_bounded_like_a_message() {
+        let declared = vec![artifact(1)];
+        let mut threads = BTreeMap::new();
+        let long = ThreadNote {
+            id: "t-1".into(),
+            artifact: "design".into(),
+            revision: 1,
+            anchor: Some("x".repeat(MAX_THREAD_TEXT + 1)),
+            text: "x".into(),
+        };
+        let err = record(&mut threads, &declared, &entry("k", long)).unwrap_err();
+        assert!(err.contains("anchor"), "{err}");
+    }
+
+    #[test]
+    fn a_dropped_entry_leaves_its_thread_and_a_retried_one_keeps_it_under_the_new_key() {
+        let mut declared = vec![artifact(1)];
+        let mut threads = opened(&declared);
+        declared.push(json!({"kind": "Comment", "id": "c1", "thread": "t-1", "text": "Because."}));
+        let again = note_for(
+            &declared,
+            &threads,
+            &ThreadTarget::Thread("t-1".into()),
+            "And?",
+        );
+        record(&mut threads, &declared, &entry("k2", again.unwrap())).unwrap();
+
+        rekey(&mut threads, "k2", "k2-copy");
+        assert_eq!(threads["t-1"].messages[1].key, "k2-copy");
+
+        forget(&mut threads, "k2-copy");
+        settle(&mut threads, &declared);
+        assert_eq!(threads["t-1"].messages.len(), 1);
+        assert_eq!(
+            threads["t-1"].state,
+            ThreadState::Replied,
+            "the earlier reply stands"
+        );
+
+        forget(&mut threads, "k1");
+        settle(&mut threads, &declared);
+        assert!(threads["t-1"].messages.is_empty());
+        assert_eq!(
+            threads["t-1"].state,
+            ThreadState::Resolved,
+            "nothing is owed"
+        );
+        let next = note_for(
+            &declared,
+            &threads,
+            &ThreadTarget::about("design", None).unwrap(),
+            "x",
+        );
+        assert_eq!(next.unwrap().id, "t-2", "an emptied thread keeps its id");
     }
 
     #[test]

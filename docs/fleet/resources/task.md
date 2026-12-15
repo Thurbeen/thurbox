@@ -470,7 +470,7 @@ fleet declare design-305 --json '{"kind":"Comment","id":"re-t-2-1","thread":"t-2
 
 | Field or verb | Owner | Meaning |
 | --- | --- | --- |
-| `fleet declare --json '{"kind":"Artifact",…}'` | `worker` | Show an Artifact. `id`, `title` and `revision`, a whole number from 1, are required. `type` is a label: `plan`, `design`, `doc` or `report`. `source` names the content, `renders` lists the views of it as `{renderer, url}`, `questions` lists the ids of the declared Questions that belong to it, and `addresses` lists the threads this revision settles. Fleet reads no other field. |
+| `fleet declare --json '{"kind":"Artifact",…}'` | `worker` | Show an Artifact. `id`, `title` and `revision`, a whole number from 1, are required. An `id` has no `@` and no white space. `type` is a label without white space: `plan`, `design`, `doc` or `report`. `summary` says what the revision holds or changes. `source` names the content. `renders` lists the views of it as `{renderer, url}`, each with a `url`. `questions` lists the ids of the declared Questions that belong to it. `addresses` lists the threads this revision settles. `fleet declare` checks `id`, `title`, `revision`, `type`, `renders` and `addresses`. Fleet reads `summary` and each render's `url` for the parent, and no other field. |
 | A new revision | `worker` | The same `id` declared again with a higher `revision`. `fleet declare` refuses a revision that is not higher than the last one. `status.declared` keeps every revision, and the highest is the current one. |
 | `fleet send TASK --about ID[@REVISION] [--anchor QUOTE] TEXT` | `cli` | Comment on an Artifact, or ask its session about it. Opens the thread `t-<n>` on the current revision, or on the revision named. `--anchor` quotes the text the message is about. Refused when no Artifact with that id and revision is declared. |
 | `fleet send TASK --thread ID TEXT` | `cli` | Continue a thread. The thread is `open` again. Refused when the Task has no such thread. |
@@ -493,8 +493,12 @@ every status write:
 | `resolved` | A Comment after the last message names the thread with `"resolves": true`, or an Artifact revision after it lists the thread in `addresses`. |
 
 A thread stays on a Concluded Task and on a Task whose session is gone,
-in the state it had. A Task holds at most 200 threads, a thread holds at
-most 50 messages, and a message is at most 4000 bytes.
+in the state it had. A Task holds at most 200 threads, and a thread holds
+at most 50 messages. A message is at most 4000 bytes, and so is an anchor.
+
+`fleet send --drop KEY` removes the message of an entry given up on from
+its thread. A thread with no message left is `resolved`, and its id is not
+used again. `fleet send --retry KEY` keeps the message under the new key.
 
 A Question that belongs to an Artifact is an ordinary Question:
 `fleet send --answers ID` answers it. `--about` and `--thread` do not
