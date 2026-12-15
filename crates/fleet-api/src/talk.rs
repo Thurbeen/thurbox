@@ -213,7 +213,12 @@ pub fn declared_id(item: &Value) -> Option<&str> {
 
 pub fn gateway_reads(item: &Value) -> bool {
     match item.get("kind").and_then(Value::as_str) {
-        Some(DECLARED_QUESTION | DECLARED_COMMENT | DECLARED_DRAFT) => declared_id(item).is_some(),
+        Some(
+            DECLARED_QUESTION
+            | DECLARED_COMMENT
+            | DECLARED_DRAFT
+            | crate::artifact::DECLARED_ARTIFACT,
+        ) => declared_id(item).is_some(),
         Some(crate::follow::DECLARED_CHANGE_REQUEST) => {
             item.get("name").and_then(Value::as_str).is_some()
         }

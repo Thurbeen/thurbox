@@ -970,6 +970,7 @@ fn entry(key: &str) -> InboxEntry {
         answers: Vec::new(),
         amends: None,
         notice: None,
+        thread: None,
         queued_at: 1,
     }
 }
@@ -3075,6 +3076,7 @@ fn amends(t: &Object, generation: u64) -> InboxEntry {
     InboxEntry {
         amends: Some(generation),
         notice: None,
+        thread: None,
         ..entry(&fleet_api::inbox::amend_key(
             "t",
             &t.metadata.uid,

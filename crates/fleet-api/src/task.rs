@@ -438,6 +438,8 @@ pub struct TaskStatus {
     pub gateway: Option<GatewayStatus>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub answered: BTreeMap<String, Answer>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub threads: BTreeMap<String, crate::artifact::Thread>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wake_requested_at: Option<Millis>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -502,6 +504,7 @@ pub const GATEWAY_FIELDS: &[&str] = &["gateway"];
 pub const UNOWNED_FIELDS: &[&str] = &[
     "inbox",
     "answered",
+    "threads",
     "wakeRequestedAt",
     "pauseRequestedAt",
     "restartRequested",

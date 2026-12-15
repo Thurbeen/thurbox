@@ -1022,6 +1022,7 @@ impl Pass<'_, '_> {
             answers: Vec::new(),
             amends: None,
             notice: None,
+            thread: None,
             queued_at: self.input.now,
         });
     }

@@ -191,6 +191,7 @@ pub fn notice_entry(key: String, notice: EventNotice, filter: &Filter, now: Mill
         answers: Vec::new(),
         amends: None,
         notice: Some(notice),
+        thread: None,
         queued_at: now,
     }
 }

@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
+use fleet_api::artifact::ThreadTarget;
 use fleet_api::change_request::ChangeRequestDefaults;
 use fleet_api::follow::ForgeDefaults;
 use fleet_api::forge::Forge;
@@ -163,6 +164,17 @@ enum Command {
         )]
         #[arg(long = "answers", value_name = "ID")]
         answers: Vec<String>,
+        #[arg(
+            help = "A declared Artifact this message comments on or asks about, by id, or ID@REVISION for an earlier revision. Opens a thread in the Task's status.threads, in the same write as the inbox entry; the thread stays open until the worker replies"
+        )]
+        #[arg(long, value_name = "ARTIFACT", conflicts_with_all = ["answers", "retry", "drop", "thread"])]
+        about: Option<String>,
+        #[arg(help = "The text of the Artifact the message is about, quoted")]
+        #[arg(long, value_name = "QUOTE", requires = "about")]
+        anchor: Option<String>,
+        #[arg(help = "A thread this message continues, by id; it opens the thread again")]
+        #[arg(long, value_name = "THREAD", conflicts_with_all = ["answers", "retry", "drop"])]
+        thread: Option<String>,
         #[arg(help = "Print the appended inbox entry, or the amendment an answer became, as JSON")]
         #[arg(long)]
         json: bool,
@@ -1434,25 +1446,39 @@ fn run(cli: Cli) -> Result<(), Failure> {
             retry,
             drop,
             answers,
+            about,
+            anchor,
+            thread,
             json,
         } => {
+            let target = match (about, thread) {
+                (Some(spec), _) => Some(ThreadTarget::about(&spec, anchor).map_err(fail)?),
+                (None, Some(id)) => Some(ThreadTarget::Thread(id)),
+                (None, None) => None,
+            };
             let sent = match (text, retry, drop) {
-                (_, Some(key), _) => Sent::Queued(
+                (_, Some(key), _) => Sent::Queued(Box::new(
                     resolve_inbox(store, &SystemClock, &task, &key, Resolution::Retry)?
                         .ok_or_else(|| {
                             fail(format!(
                                 "Task/{task}: the retried copy of {key} is not in the inbox"
                             ))
                         })?,
-                ),
+                )),
                 (_, _, Some(key)) => {
                     resolve_inbox(store, &SystemClock, &task, &key, Resolution::Drop)?;
                     println!("Task/{task} inbox {key} dropped");
                     return Ok(());
                 }
-                (Some(text), None, None) => {
-                    send(store, &SystemClock, &task, &current_user(), &text, &answers)?
-                }
+                (Some(text), None, None) => send(
+                    store,
+                    &SystemClock,
+                    &task,
+                    &current_user(),
+                    &text,
+                    &answers,
+                    target.as_ref(),
+                )?,
                 (None, None, None) => return Err(fail("give a message, --retry or --drop")),
             };
             match sent {
@@ -1460,7 +1486,13 @@ fn run(cli: Cli) -> Result<(), Failure> {
                     print_json(&serde_json::to_value(&entry).map_err(|e| fail(e.to_string()))?)
                 }
                 Sent::Queued(entry) => {
-                    println!("Task/{task} inbox {} queued from {}", entry.key, entry.from)
+                    println!("Task/{task} inbox {} queued from {}", entry.key, entry.from);
+                    if let Some(note) = &entry.thread {
+                        println!(
+                            "Task/{task} thread {} on Artifact {}",
+                            note.id, note.artifact
+                        );
+                    }
                 }
                 Sent::Amended(done) if json => {
                     print_json(&serde_json::to_value(&done).map_err(|e| fail(e.to_string()))?)

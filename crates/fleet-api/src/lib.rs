@@ -24,6 +24,7 @@
 //! ```
 
 pub mod archive;
+pub mod artifact;
 pub mod attention;
 pub mod board;
 pub mod change_request;
