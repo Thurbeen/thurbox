@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use fleet_api::artifact::{DECLARED_ARTIFACT, Thread};
 use fleet_api::change_request::{self, ChangeRequestSpec, ChangeRequestStatus};
 use fleet_api::condition::{ConditionStatus, condition, set_condition, settle_transitions};
 use fleet_api::conversation::EffectRecord;
@@ -605,6 +606,7 @@ impl Pass<'_, '_> {
             answers,
             amends: None,
             notice: None,
+            thread: None,
             queued_at: self.input.now,
         });
         self.gw.cursor = cs.revision;
@@ -770,7 +772,7 @@ impl Pass<'_, '_> {
                         done = false;
                         break;
                     }
-                    let text = render_child_item(&name, &uid, item);
+                    let text = render_child_item(&name, &uid, item, &cst.threads);
                     self.appends.push(InboxEntry {
                         key: child_key(&task_name, &task_uid, &uid, &i.to_string()),
                         from: format!("{GATEWAY_SOURCE_PREFIX}child/{name}"),
@@ -779,6 +781,7 @@ impl Pass<'_, '_> {
                         answers: Vec::new(),
                         amends: None,
                         notice: None,
+                        thread: None,
                         queued_at: self.input.now,
                     });
                 }
@@ -2277,8 +2280,39 @@ fn child_result(
         answers: Vec::new(),
         amends: None,
         notice: None,
+        thread: None,
         queued_at: now,
     }
+}
+
+fn render_child_artifact(name: &str, uid: &str, id: &str, item: &Value) -> String {
+    let field = |k: &str| item.get(k).and_then(Value::as_str).unwrap_or("");
+    let revision = item.get("revision").and_then(Value::as_u64).unwrap_or(0);
+    let mut text = format!(
+        "Child Task {name} (uid {uid}) declared an Artifact ({id}, revision {revision}), awaiting review: {}\n",
+        field("title")
+    );
+    let summary = field("summary");
+    if summary.len() > MAX_RELAYED_TEXT {
+        text.push_str(&format!(
+            "Summary not relayed: it is {} bytes. Read it with: fleet get task {name}\n",
+            summary.len()
+        ));
+    } else if !summary.is_empty() {
+        quote(&mut text, summary);
+    }
+    let renders = item.get("renders").and_then(Value::as_array);
+    for url in renders
+        .into_iter()
+        .flatten()
+        .filter_map(|r| r.get("url").and_then(Value::as_str))
+    {
+        text.push_str(&format!("> {url}\n"));
+    }
+    text.push_str(&format!(
+        "Comment or ask with: fleet send {name} --about {id}@{revision} TEXT\n"
+    ));
+    text
 }
 
 fn relayed_to_parent(item: &Value) -> bool {
@@ -2287,15 +2321,35 @@ fn relayed_to_parent(item: &Value) -> bool {
             != Some(fleet_api::follow::DECLARED_CHANGE_REQUEST)
 }
 
-fn render_child_item(name: &str, uid: &str, item: &serde_json::Value) -> String {
+fn render_child_item(
+    name: &str,
+    uid: &str,
+    item: &serde_json::Value,
+    threads: &BTreeMap<String, Thread>,
+) -> String {
     let kind = item.get("kind").and_then(|k| k.as_str()).unwrap_or("");
     let id = declared_id(item).unwrap_or("");
     let field = |k: &str| item.get(k).and_then(|v| v.as_str()).unwrap_or("");
+    let replied = (kind == DECLARED_COMMENT)
+        .then(|| threads.get_key_value(field("thread")))
+        .flatten();
     let mut text = match kind {
+        DECLARED_COMMENT if replied.is_some() => {
+            let (thread, record) = replied.expect("checked by the guard");
+            let settled = match item.get("resolves").and_then(Value::as_bool) {
+                Some(true) => " and settled it",
+                _ => "",
+            };
+            format!(
+                "Child Task {name} (uid {uid}) replied in thread {thread} on Artifact {}{settled} ({id}):\n",
+                record.artifact
+            )
+        }
         DECLARED_QUESTION => format!(
             "Child Task {name} (uid {uid}) asked a Question ({id}). Answer it with: fleet send {name} --answers {id} TEXT\n"
         ),
         DECLARED_COMMENT => format!("Child Task {name} (uid {uid}) declared a Comment ({id}):\n"),
+        DECLARED_ARTIFACT => return render_child_artifact(name, uid, id, item),
         _ => format!(
             "Child Task {name} (uid {uid}) declared a Draft ({id}), awaiting review: {}\n",
             field("title")
@@ -2313,6 +2367,11 @@ fn render_child_item(name: &str, uid: &str, item: &serde_json::Value) -> String 
     let url = field("url");
     if kind == DECLARED_DRAFT && !url.is_empty() {
         text.push_str(&format!("> {url}\n"));
+    }
+    if let Some((thread, _)) = replied {
+        text.push_str(&format!(
+            "Continue with: fleet send {name} --thread {thread} TEXT\n"
+        ));
     }
     text
 }

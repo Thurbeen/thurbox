@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use fleet_api::artifact::{ThreadNote, ThreadTarget, note_for, thread_text};
 use fleet_api::change_request::{self, ChangeRequestSpec};
 use fleet_api::conversation::{
     self, CONVERSATION_LABEL, CONVERSATION_UID_LABEL, ConversationSpec, ConversationStatus, Spooled,
@@ -355,10 +356,16 @@ pub fn declare_change_request(
     let url = url.trim();
     let (name, created) = ensure_change_request(store, forge, url)?;
     let item = json!({"kind": DECLARED_CHANGE_REQUEST, "url": url, "name": name});
-    let outcome = append_declaration(store, task_name, item.clone(), |existing| {
-        existing.get("kind").and_then(Value::as_str) == Some(DECLARED_CHANGE_REQUEST)
-            && existing.get("name").and_then(Value::as_str) == Some(name.as_str())
-    })?;
+    let outcome = append_declaration(
+        store,
+        task_name,
+        item.clone(),
+        |existing| {
+            existing.get("kind").and_then(Value::as_str) == Some(DECLARED_CHANGE_REQUEST)
+                && existing.get("name").and_then(Value::as_str) == Some(name.as_str())
+        },
+        |_| Ok(()),
+    )?;
     Ok(Declared {
         outcome,
         item,
@@ -418,7 +425,13 @@ pub fn declare(
     item: Value,
 ) -> Result<DeclareOutcome, StoreError> {
     validate_declaration(&item).map_err(StoreError::Invalid)?;
-    append_declaration(store, task_name, item.clone(), |existing| *existing == item)
+    append_declaration(
+        store,
+        task_name,
+        item.clone(),
+        |existing| *existing == item,
+        |st| fleet_api::artifact::check_declaration(&st.declared, &st.threads, &item),
+    )
 }
 
 fn eligible_for_declare(store: &dyn Store, name: &str) -> Result<(Object, TaskStatus), StoreError> {
@@ -454,12 +467,14 @@ fn append_declaration(
     name: &str,
     item: Value,
     same: impl Fn(&Value) -> bool,
+    check: impl Fn(&TaskStatus) -> Result<(), String>,
 ) -> Result<DeclareOutcome, StoreError> {
     for _ in 0..CAS_TRIES {
         let (obj, mut st) = eligible_for_declare(store, name)?;
         if st.declared.iter().any(&same) {
             return Ok(DeclareOutcome::Unchanged);
         }
+        check(&st).map_err(|why| StoreError::Invalid(format!("{}: {why}", obj.key())))?;
         st.declared.push(item.clone());
         let status = serde_json::to_value(&st).map_err(|e| StoreError::Invalid(e.to_string()))?;
         match store.update_status(
@@ -497,6 +512,7 @@ pub fn send(
     user: &str,
     text: &str,
     answers: &[String],
+    thread: Option<&ThreadTarget>,
 ) -> Result<Sent, StoreError> {
     let user = user.trim();
     if user.is_empty() || user.contains(['/', '\0']) {
@@ -539,14 +555,20 @@ pub fn send(
                 Err(e) => return Err(e),
             }
         }
+        let note = thread
+            .map(|target| note_on(&obj, target, text))
+            .transpose()?;
         let entry = InboxEntry {
             key: send_key(&m.name, &m.uid, m.resource_version),
             from: format!("{CLI_SOURCE_PREFIX}{user}"),
-            text: text.to_string(),
+            text: note
+                .as_ref()
+                .map_or_else(|| text.to_string(), |n| thread_text(&m.name, n)),
             about: None,
             answers: answers.clone(),
             amends: None,
             notice: None,
+            thread: note,
             queued_at: clock.now(),
         };
         match store.append_inbox(
@@ -556,7 +578,7 @@ pub fn send(
             FieldManager::Cli,
             None,
         ) {
-            Ok(_) => return Ok(Sent::Queued(entry)),
+            Ok(_) => return Ok(Sent::Queued(Box::new(entry))),
             Err(StoreError::Conflict { .. }) => continue,
             Err(e) => return Err(e),
         }
@@ -567,9 +589,19 @@ pub fn send(
     )))
 }
 
+fn note_on(obj: &Object, target: &ThreadTarget, text: &str) -> Result<ThreadNote, StoreError> {
+    let st: TaskStatus = if obj.status.is_null() {
+        TaskStatus::default()
+    } else {
+        typed(task::KIND, &obj.status)?
+    };
+    note_for(&st.declared, &st.threads, target, text)
+        .map_err(|why| StoreError::Invalid(format!("{}: {why}", obj.key())))
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Sent {
-    Queued(InboxEntry),
+    Queued(Box<InboxEntry>),
     Amended(Amended),
 }
 
@@ -1330,6 +1362,7 @@ fn amend_once(
             answers: request.answers.clone(),
             amends: Some(generation),
             notice: None,
+            thread: None,
             queued_at: at,
         };
         match store.amend_task(

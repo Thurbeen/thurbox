@@ -848,10 +848,15 @@ Guarantees, each with its test in `gateway_controller`,
   `{key, from, at}` in the same write, first answer wins, refuses an id
   that names no declared Question, and lets no status write change the
   field.
+- **Threads.** An append that carries `thread` (`fleet send --about` or
+  `--thread`) records the message in `status.threads` in the same write.
+  The store refuses a thread that breaks the rules of
+  [Artifacts and threads](artifact.md#threads). No status write may
+  change the field. The store alone sets each thread's `state`.
 - **Children.** The parent's controller lists the Tasks whose
   `gateway.fleet.dev/parent` and `parent-uid` labels name it, from the
   sweep's one Task listing, and relays each of a child's Questions,
-  Comments and Drafts and each result generation as one entry from
+  Comments, Drafts and Artifacts and each result generation as one entry from
   `gateway/child/<child>` under
   `task/<name>/<uid>/gateway/child/<child uid>/<index or result/generation>`,
   recording `{uid, seen, declared, result}` per child. A child tied to its
@@ -925,7 +930,7 @@ refused.
   Unknown and blocks writes to that name. A list with one bad record is
   Unknown as a whole.
 - Each status field has one owner, checked on every write, except
-  `Task.status.inbox`, `status.answered`, `status.wakeRequestedAt`,
+  `Task.status.inbox`, `status.answered`, `status.threads`, `status.wakeRequestedAt`,
   `status.pauseRequestedAt` and `status.restartRequested`, which have none
   and which no status write may change. A controller writes only under the current manager lease:
   an expired or superseded token is refused, and the token only grows.

@@ -27,6 +27,8 @@ pub struct InboxEntry {
     pub amends: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notice: Option<crate::subscription::EventNotice>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread: Option<crate::artifact::ThreadNote>,
     pub queued_at: Millis,
 }
 
@@ -254,6 +256,7 @@ mod tests {
             answers: Vec::new(),
             amends: None,
             notice: None,
+            thread: None,
             queued_at: 1,
         }
     }

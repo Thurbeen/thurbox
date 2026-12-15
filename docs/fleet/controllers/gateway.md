@@ -355,7 +355,7 @@ Rules:
 ## Flow: a child speaks through its parent
 
 A Task can carry parent labels that name another Task. Its Questions,
-Comments, Drafts and result then go to the parent's inbox, not to
+Comments, Drafts, Artifacts and result then go to the parent's inbox, not to
 a thread. Its declared changes do not go to the parent's inbox. The parent
 reads them in the child's `status.declared`. The parent answers with
 `fleet send CHILD --answers ID TEXT`.
@@ -762,8 +762,10 @@ Rules:
 
 ### Children
 
-A child's Questions, Comments, Drafts and result each become one
-entry in its parent's inbox, from `gateway/child/<child>`. A child's declared
+A child's Questions, Comments, Drafts, Artifacts and result each become one
+entry in its parent's inbox, from `gateway/child/<child>`. An
+[Artifact](../artifact.md#what-a-parent-receives) becomes one entry per
+revision. A child's declared
 ChangeRequest becomes no entry: it wakes the parent with nothing to do, and
 the child's `status.declared` already holds it. A child logs its
 Drafts, result and change news as every Task does. The parent

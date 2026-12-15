@@ -851,6 +851,7 @@ fn entry(key: &str) -> fleet_api::inbox::InboxEntry {
         answers: Vec::new(),
         amends: None,
         notice: None,
+        thread: None,
         queued_at: NOW - 100,
     }
 }

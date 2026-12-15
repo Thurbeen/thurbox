@@ -517,9 +517,21 @@ fn push_checked(obj: &Object, st: &mut TaskStatus, entry: InboxEntry) -> Result<
         .map_err(|why| inbox_refusal(obj, why))?;
     talk::check_answers(&st.declared, &entry.answers)
         .map_err(|why| StoreError::Invalid(format!("{}: {why}", obj.key())))?;
+    fleet_api::artifact::record(&mut st.threads, &st.declared, &entry)
+        .map_err(|why| StoreError::Invalid(format!("{}: {why}", obj.key())))?;
     st.record_answers(&entry);
     st.inbox.push(entry);
     Ok(())
+}
+
+fn with_settled_threads(kind: &str, status: Value) -> Result<Value, StoreError> {
+    if kind != task::KIND || status.get("threads").is_none() {
+        return Ok(status);
+    }
+    let mut st: TaskStatus = serde_json::from_value(status)
+        .map_err(|e| StoreError::Invalid(format!("Task status: {e}")))?;
+    fleet_api::artifact::settle(&mut st.threads, &st.declared);
+    encode_status(&st)
 }
 
 fn check_source(by: FieldManager, entry: &InboxEntry) -> Result<(), StoreError> {
@@ -1018,6 +1030,7 @@ impl Store for FileStore {
         } else {
             check_owned(kind, &obj.status, &status, by)?;
         }
+        let status = with_settled_threads(kind, status)?;
         if kind == task::KIND
             && workflow::is_settled_node_task(&obj)
             && obj.status.get("result") != status.get("result")
@@ -1114,12 +1127,22 @@ impl Store for FileStore {
             )));
         }
         st.inbox.retain(|e| e.key != key);
-        if let Some(retry) = retry {
-            let copy = retry.copy(entry);
-            fleet_api::inbox::check_retry(&st.inbox, &st.delivery_attempts, &st.deliveries, &copy)
+        match retry {
+            Some(retry) => {
+                let copy = retry.copy(entry);
+                fleet_api::inbox::check_retry(
+                    &st.inbox,
+                    &st.delivery_attempts,
+                    &st.deliveries,
+                    &copy,
+                )
                 .map_err(|why| inbox_refusal(&obj, why))?;
-            st.inbox.push(copy);
+                fleet_api::artifact::rekey(&mut st.threads, key, &copy.key);
+                st.inbox.push(copy);
+            }
+            None => fleet_api::artifact::forget(&mut st.threads, key),
         }
+        fleet_api::artifact::settle(&mut st.threads, &st.declared);
         obj.status = encode_status(&st)?;
         obj.metadata.resource_version = self.next_rv()?;
         self.write(&obj)?;

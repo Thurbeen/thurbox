@@ -23,7 +23,7 @@
 <text x="32" y="207" font-size="12.5" class="muted">what is new since the cursor</text>
 <rect class="box adapter" x="20" y="236" width="260" height="58" rx="8"/>
 <text x="32" y="259" font-size="13.5" font-weight="650">The worker&#x27;s declarations</text>
-<text x="32" y="279" font-size="12.5" class="muted">Questions, Comments, Drafts</text>
+<text x="32" y="279" font-size="12.5" class="muted">Questions, Comments, Drafts, Artifacts</text>
 <rect class="box process" x="620" y="92" width="260" height="58" rx="8"/>
 <text x="632" y="115" font-size="13.5" font-weight="650">Task status.gateway</text>
 <text x="632" y="135" font-size="12.5" class="muted">the tie, cursor, post records</text>

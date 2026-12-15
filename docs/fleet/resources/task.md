@@ -106,6 +106,7 @@ repositories.
 | `gateway` | GatewayController | The tie to a chat thread, the relay cursor and the posts. See [Talking in a conversation](#talking-in-a-conversation). |
 | `inbox` | nobody; typed appends | Messages queued for the session. See [Inbox](#inbox). |
 | `answered` | nobody; inbox appends | Per Question id, the entry that answered it. First answer wins. |
+| `threads` | nobody; inbox appends, and the store on a status write | Per thread id, the feedback on a declared Artifact and who owes the next word. See [Artifacts and threads](../artifact.md). |
 | `wakeRequestedAt` | nobody; `fleet attach --wake` and `fleet shell --wake` | When a wake last asked for the session. TaskController resumes a paused session for a request made at or after its pause. See [Pausing an idle session](../controllers/task.md#pausing-an-idle-session). |
 | `pauseRequestedAt` | nobody; `fleet pause` | When `fleet pause` last asked for a pause. TaskController pauses the session for a request made after the last `Paused` transition and after the last wake. See [Pausing on request](../controllers/task.md#pausing-on-request). |
 | `restartRequested` | nobody; `fleet restart` | `{at, fresh}`: when `fleet restart` last asked for a restart, and whether the agent starts on a new conversation. TaskController restarts the session once for a request newer than `restartRequestAnswered`. See [Restarting on request](../controllers/task.md#restarting-on-request). |
@@ -298,6 +299,7 @@ prints the entry as appended.
 | `about` | For a relay: the mirror's `uid`, `revision` and `head`. Absent for `fleet send`. |
 | `answers` | The declared Question ids this entry answers: `fleet send --answers ID`, or a plugin append's `answers`. Absent when empty. The store refuses an id that names no declared Question. |
 | `amends` | For an amendment: the spec generation it created. Absent otherwise. |
+| `thread` | For a message on an Artifact: the thread `id`, the `artifact` and its `revision`, the `anchor` when one was given, and the `text` as written. `fleet send --about` and `--thread` set it. Absent otherwise. See [Artifacts and threads](../artifact.md). |
 | `notice` | For an `event-notice`: `board`, `count`, `first`, `last` and `expiredBefore`. See [Subscriptions](#subscriptions). Absent otherwise. |
 | `queuedAt` | Unix milliseconds. |
 
@@ -400,7 +402,7 @@ each into the inbox.
 | Field or verb | Owner | Meaning |
 | --- | --- | --- |
 | `spec.forge` | `apply`; mutable like `dispatch` | Optional overrides of the `[forge]` defaults: `relay.notes`, `relay.checks`, `draft.policy` (a name under `[forge.readyPolicies]`, refused at apply when the config does not define it; `null` disables mark-ready). Field-level: absent fields inherit. |
-| `status.declared` | `worker`, through `fleet declare` | Facts the worker declared, each a JSON object with a required string `kind` and nothing else validated. `--change-request URL` writes `{kind: "ChangeRequest", url, name}` and ensures the named ChangeRequest exists; `--json` writes any object. Accepted after the brief has a receipt and before deletion; a repeated URL is a no-op; it concludes nothing. |
+| `status.declared` | `worker`, through `fleet declare` | Facts the worker declared, each a JSON object with a required string `kind`. `fleet declare` also checks an `Artifact` and a `Comment` that names a thread, see [Artifacts and threads](../artifact.md); it validates nothing else. `--change-request URL` writes `{kind: "ChangeRequest", url, name}` and ensures the named ChangeRequest exists; `--json` writes any object. Accepted after the brief has a receipt and before deletion; a repeated URL is a no-op; it concludes nothing. |
 | `status.forge` | ForgeController | One entry per declared change, keyed by ChangeRequest name: its `uid`, `state`, `cursor`, `gaps`, mark-ready record and `notBefore`; plus this controller's conditions. Absent for a Task that declared nothing. |
 
 The Forge controller appends to `status.inbox` as `forge/<change>`, with
@@ -442,7 +444,7 @@ declares, and Fleet relays.
 | `status.gateway` | GatewayController | `conversation`, the verified tie; `cursor`, the Conversation revision relayed through; `seen`, `declared`, `logged`, `result`, `changes`, `ready`, `announced`, `children` and `posted`, what was read, posted or logged; `posts`, the post, log and reaction effects' intents and receipts; `questions`, each posted Question; `gaps`; `reactions`, how each message of the thread is marked; and its conditions. Absent for a Task that never talks. |
 | `status.answered` | none; inbox appends carrying `answers` | Per Question id `{key, from, at}`, first writer wins. Another channel showing the same Question reads it and stops waiting. |
 | `gateway.fleet.dev/conversation`, `gateway.fleet.dev/conversation-uid` labels | the Conversation's controller, at creation; `apply` refuses both | The Conversation a conversation Task was created for, by name and `uid`. |
-| `gateway.fleet.dev/parent`, `gateway.fleet.dev/parent-uid` labels | whoever creates a child and may already append to the parent's inbox (a person, or a plugin whose Task scope covers the parent), at creation only | The parent Task's name and `uid`. A child never talks in a thread; its parent relays its Questions, Comments, Drafts and results into its own inbox, so naming a parent is writing to it. A verified tie wins over them. |
+| `gateway.fleet.dev/parent`, `gateway.fleet.dev/parent-uid` labels | whoever creates a child and may already append to the parent's inbox (a person, or a plugin whose Task scope covers the parent), at creation only | The parent Task's name and `uid`. A child never talks in a thread; its parent relays its Questions, Comments, Drafts, Artifacts and results into its own inbox, so naming a parent is writing to it. A verified tie wins over them. |
 | `gateway.fleet.dev/route` label | whoever creates the Task | The route whose channel a Question from this untied Task opens a thread in, instead of `gateway.questions`. |
 | `fleet send TASK --answers ID TEXT` | `cli` | Answer a declared Question from the command line, or as a parent answering a child, recording `status.answered`. On a Concluded Task, the answer is an amendment that re-opens it. |
 | `fleet send TASK --retry KEY`, `fleet send TASK --drop KEY` | `cli` | Send an inbox entry given up on again under a new key, or remove it. See [delivery](#inbox). |
@@ -453,12 +455,24 @@ Inbox entries from the Gateway come from `gateway/<conversation>` or
 Unknown declaration kinds are ignored, as the Forge controller ignores
 them.
 
+## Artifacts and threads
+
+A worker shows a plan, a design, a doc or a report as an `Artifact`
+declaration, and a new version as the same `id` with a higher `revision`.
+A person comments on it or asks about it with `fleet send --about`, which
+opens a thread in `status.threads` in the same write as the inbox entry.
+The thread is `open` until the worker replies.
+
+[Artifacts and threads](../artifact.md) owns the declaration's fields, the
+verbs, the thread record and its states.
+
 ## Commands
 
 ```sh
 fleet apply -f task.json             # create, or change dispatch or keepAlive
 fleet status task design-305 --json  # phase and conditions
 fleet send design-305 "Also update the docs."  # queue a message for the session
+fleet send design-305 --about design "Add the cost of option C."  # comment on an Artifact, or ask about it
 fleet pause design-305               # pause the session now; a message or attach --wake resumes it
 fleet keep-alive design-305          # never pause it for idleness; --off lets it pause again
 fleet event subscribe design-305 --type 'ci.*'  # hear of new ci events on Board shared

@@ -152,7 +152,7 @@ Three rules apply to every controller:
 | `result`, `declared` | The worker, with `fleet result` and `fleet declare`. |
 | `forge` | ForgeController. |
 | `gateway` | GatewayController. |
-| `inbox`, `answered` | Nobody. `fleet send`, `fleet amend` and the Forge and Gateway relays append through a typed store mutation. TaskController removes an entry after it delivers it. `fleet send --retry` and `--drop` remove an entry given up on. |
+| `inbox`, `answered`, `threads` | Nobody. `fleet send`, `fleet amend` and the Forge and Gateway relays append through a typed store mutation. TaskController removes an entry after it delivers it. `fleet send --retry` and `--drop` remove an entry given up on. `threads` is the feedback on a declared [Artifact](artifact.md); the store sets each thread's `state`. |
 | `wakeRequestedAt` | Nobody. `fleet attach` and `fleet shell` set it through a typed store mutation: with `--wake` for a paused Task, and for a lost session. |
 | `pauseRequestedAt` | Nobody. `fleet pause` sets it through a typed store mutation. |
 | `restartRequested` | Nobody. `fleet restart` sets it through a typed store mutation. |
@@ -221,6 +221,7 @@ running:
 | --- | --- |
 | [architecture.md](architecture.md) | The crates, their boundaries and ports, persistence, workspaces, views |
 | [contracts.md](contracts.md) | What each part guarantees, and which tests hold it to that |
+| [artifact.md](artifact.md) | Artifacts and threads: a plan, design, doc or report a worker declares, and the feedback on it |
 | [attention.md](attention.md) | `fleet attention`: the list of places where a person must act |
 | [configuration.md](configuration.md) | `fleet init`, `fleet up`, every `fleet.toml` field, the environment file |
 | [integration.md](integration.md) | `fleet integration`: the hooks Fleet installs for an agent that takes none at launch |

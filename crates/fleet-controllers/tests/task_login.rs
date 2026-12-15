@@ -218,6 +218,7 @@ fn an_inbox_entry_waits_while_the_login_is_broken() {
         answers: Vec::new(),
         amends: None,
         notice: None,
+        thread: None,
         queued_at: NOW - 10,
     });
     let obj = task(Some(st));
