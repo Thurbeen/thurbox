@@ -1545,8 +1545,8 @@ numbered messages and the spool. A Conversation manifest is applied
 through the account's adapter, under its derived name; a Listener manifest
 is refused, since the config is its only source. A Login manifest is
 refused too, since the manager creates one Login per harness and place that
-a Task uses. `fleet gateway receive
---account NAME [--beat]` is what a listener runs per envelope and per
+a Task uses, when the harness profile has a `[login]` plug. `fleet gateway
+receive --account NAME [--beat]` is what a listener runs per envelope and per
 heartbeat; `fleet gateway account NAME --json` is what it starts from, and
 `fleet gateway status` shows each account's listener. `fleet gateway file
 TASK FILE_ID [--out DIR]` downloads a file shared in the Task's tied thread
