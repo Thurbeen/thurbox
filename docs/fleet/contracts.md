@@ -850,13 +850,9 @@ Guarantees, each with its test in `gateway_controller`,
   field.
 - **Threads.** An append that carries `thread` (`fleet send --about` or
   `--thread`) records the message in `status.threads` in the same write.
-  The store refuses a new thread on an Artifact revision that is not
-  declared, a thread id that is not the next one, and a message on a
-  thread of another Artifact. No status write may change the field. The
-  store alone sets each thread's `state`, on the append, on every Task
-  status write and on a retry or a drop, from the declarations made after
-  the thread's last message. A drop removes the entry's message from its
-  thread, and a retry moves the message to the new key.
+  The store refuses a thread that breaks the rules of
+  [Artifacts and threads](artifact.md#threads). No status write may
+  change the field. The store alone sets each thread's `state`.
 - **Children.** The parent's controller lists the Tasks whose
   `gateway.fleet.dev/parent` and `parent-uid` labels name it, from the
   sweep's one Task listing, and relays each of a child's Questions,

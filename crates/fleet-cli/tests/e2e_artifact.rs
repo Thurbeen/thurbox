@@ -82,13 +82,14 @@ fn each_revision_of_an_artifact_is_kept_and_relayed_to_the_parent_with_its_url()
             && relayed[0].contains("Export pipeline design")
             && relayed[0].contains("> revision 1 of the design")
             && relayed[0].contains("> https://example.test/design/r1")
-            && relayed[0].contains("fleet send c --about design TEXT"),
+            && relayed[0].contains("fleet send c --about design@1 TEXT"),
         "{}",
         relayed[0]
     );
     assert!(
         relayed[1].contains("(design, revision 2)")
-            && relayed[1].contains("> https://example.test/design/r2"),
+            && relayed[1].contains("> https://example.test/design/r2")
+            && relayed[1].contains("fleet send c --about design@2 TEXT"),
         "{}",
         relayed[1]
     );

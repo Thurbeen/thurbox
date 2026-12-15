@@ -764,10 +764,8 @@ Rules:
 
 A child's Questions, Comments, Drafts, Artifacts and result each become one
 entry in its parent's inbox, from `gateway/child/<child>`. An
-[Artifact](../resources/task.md#artifacts-and-threads) becomes one entry per
-revision, with its title, its summary, the URL of each render and the
-command that comments on it. The parent comments with
-`fleet send CHILD --about ID TEXT`. A child's declared
+[Artifact](../artifact.md#what-a-parent-receives) becomes one entry per
+revision. A child's declared
 ChangeRequest becomes no entry: it wakes the parent with nothing to do, and
 the child's `status.declared` already holds it. A child logs its
 Drafts, result and change news as every Task does. The parent

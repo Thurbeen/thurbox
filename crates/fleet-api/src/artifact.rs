@@ -132,9 +132,22 @@ pub fn check_declaration(
     let named: Vec<&str> = match kind_of(item) {
         Some(DECLARED_ARTIFACT) => {
             check_artifact(declared, item)?;
+            let listed = item.get("addresses").is_none_or(|ids| {
+                ids.as_array()
+                    .is_some_and(|ids| ids.iter().all(Value::is_string))
+            });
+            if !listed {
+                return Err("`addresses` is a list of thread ids".into());
+            }
             addressed(item)
         }
-        _ => replied_thread(item).into_iter().collect(),
+        Some(DECLARED_COMMENT) => {
+            if item.get("thread").is_some_and(|id| !id.is_string()) {
+                return Err("`thread` is a thread id, a string".into());
+            }
+            replied_thread(item).into_iter().collect()
+        }
+        _ => Vec::new(),
     };
     match named.into_iter().find(|id| !threads.contains_key(*id)) {
         Some(id) => Err(format!("no thread {id} is open on this Task")),
@@ -146,9 +159,10 @@ fn check_artifact(declared: &[Value], item: &Value) -> Result<(), String> {
     let Some(id) = declared_id(item) else {
         return Err("an Artifact needs a string `id`".into());
     };
-    if id.contains('@') || id.contains(char::is_whitespace) {
+    let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-');
+    if !id.chars().all(plain) {
         return Err(format!(
-            "Artifact {id:?}: an id has no '@' and no white space"
+            "Artifact {id:?}: an id holds only letters, digits, '.', '_' and '-'"
         ));
     }
     let labelled = match item.get("type") {
@@ -529,9 +543,23 @@ mod tests {
         assert!(
             check(with("id", json!("api@v2")))
                 .unwrap_err()
-                .contains("'@'")
+                .contains("letters")
         );
         assert!(check(with("id", json!("my design"))).is_err());
+        assert!(check(with("id", json!("design's"))).is_err());
+        assert!(check(with("id", json!("a;$(b)"))).is_err());
+        assert!(check(with("id", json!("api-v2.1_final"))).is_ok());
+        assert!(
+            check(with("addresses", json!("t-1")))
+                .unwrap_err()
+                .contains("addresses")
+        );
+        assert!(check(with("addresses", json!([1]))).is_err());
+        assert!(
+            check(json!({"kind": "Comment", "id": "c", "thread": 1}))
+                .unwrap_err()
+                .contains("thread")
+        );
         assert!(check(with("type", json!("de sign"))).is_err());
         assert!(check(with("type", json!("design"))).is_ok());
         assert!(check(with("renders", json!("https://x"))).is_err());

@@ -2310,7 +2310,7 @@ fn render_child_artifact(name: &str, uid: &str, id: &str, item: &Value) -> Strin
         text.push_str(&format!("> {url}\n"));
     }
     text.push_str(&format!(
-        "Comment or ask with: fleet send {name} --about {id} TEXT\n"
+        "Comment or ask with: fleet send {name} --about {id}@{revision} TEXT\n"
     ));
     text
 }

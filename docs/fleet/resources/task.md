@@ -106,7 +106,7 @@ repositories.
 | `gateway` | GatewayController | The tie to a chat thread, the relay cursor and the posts. See [Talking in a conversation](#talking-in-a-conversation). |
 | `inbox` | nobody; typed appends | Messages queued for the session. See [Inbox](#inbox). |
 | `answered` | nobody; inbox appends | Per Question id, the entry that answered it. First answer wins. |
-| `threads` | nobody; inbox appends, and the store on a status write | Per thread id, the feedback on a declared Artifact and who owes the next word. See [Artifacts and threads](#artifacts-and-threads). |
+| `threads` | nobody; inbox appends, and the store on a status write | Per thread id, the feedback on a declared Artifact and who owes the next word. See [Artifacts and threads](../artifact.md). |
 | `wakeRequestedAt` | nobody; `fleet attach --wake` and `fleet shell --wake` | When a wake last asked for the session. TaskController resumes a paused session for a request made at or after its pause. See [Pausing an idle session](../controllers/task.md#pausing-an-idle-session). |
 | `pauseRequestedAt` | nobody; `fleet pause` | When `fleet pause` last asked for a pause. TaskController pauses the session for a request made after the last `Paused` transition and after the last wake. See [Pausing on request](../controllers/task.md#pausing-on-request). |
 | `restartRequested` | nobody; `fleet restart` | `{at, fresh}`: when `fleet restart` last asked for a restart, and whether the agent starts on a new conversation. TaskController restarts the session once for a request newer than `restartRequestAnswered`. See [Restarting on request](../controllers/task.md#restarting-on-request). |
@@ -299,7 +299,7 @@ prints the entry as appended.
 | `about` | For a relay: the mirror's `uid`, `revision` and `head`. Absent for `fleet send`. |
 | `answers` | The declared Question ids this entry answers: `fleet send --answers ID`, or a plugin append's `answers`. Absent when empty. The store refuses an id that names no declared Question. |
 | `amends` | For an amendment: the spec generation it created. Absent otherwise. |
-| `thread` | For a message on an Artifact: the thread `id`, the `artifact` and its `revision`, the `anchor` when one was given, and the `text` as written. `fleet send --about` and `--thread` set it. Absent otherwise. See [Artifacts and threads](#artifacts-and-threads). |
+| `thread` | For a message on an Artifact: the thread `id`, the `artifact` and its `revision`, the `anchor` when one was given, and the `text` as written. `fleet send --about` and `--thread` set it. Absent otherwise. See [Artifacts and threads](../artifact.md). |
 | `notice` | For an `event-notice`: `board`, `count`, `first`, `last` and `expiredBefore`. See [Subscriptions](#subscriptions). Absent otherwise. |
 | `queuedAt` | Unix milliseconds. |
 
@@ -402,7 +402,7 @@ each into the inbox.
 | Field or verb | Owner | Meaning |
 | --- | --- | --- |
 | `spec.forge` | `apply`; mutable like `dispatch` | Optional overrides of the `[forge]` defaults: `relay.notes`, `relay.checks`, `draft.policy` (a name under `[forge.readyPolicies]`, refused at apply when the config does not define it; `null` disables mark-ready). Field-level: absent fields inherit. |
-| `status.declared` | `worker`, through `fleet declare` | Facts the worker declared, each a JSON object with a required string `kind`. `fleet declare` also checks an `Artifact` and a `Comment` that names a thread, see [Artifacts and threads](#artifacts-and-threads); it validates nothing else. `--change-request URL` writes `{kind: "ChangeRequest", url, name}` and ensures the named ChangeRequest exists; `--json` writes any object. Accepted after the brief has a receipt and before deletion; a repeated URL is a no-op; it concludes nothing. |
+| `status.declared` | `worker`, through `fleet declare` | Facts the worker declared, each a JSON object with a required string `kind`. `fleet declare` also checks an `Artifact` and a `Comment` that names a thread, see [Artifacts and threads](../artifact.md); it validates nothing else. `--change-request URL` writes `{kind: "ChangeRequest", url, name}` and ensures the named ChangeRequest exists; `--json` writes any object. Accepted after the brief has a receipt and before deletion; a repeated URL is a no-op; it concludes nothing. |
 | `status.forge` | ForgeController | One entry per declared change, keyed by ChangeRequest name: its `uid`, `state`, `cursor`, `gaps`, mark-ready record and `notBefore`; plus this controller's conditions. Absent for a Task that declared nothing. |
 
 The Forge controller appends to `status.inbox` as `forge/<change>`, with
@@ -457,57 +457,14 @@ them.
 
 ## Artifacts and threads
 
-An Artifact is a plan, a design, a doc or a report that a worker shows to
-people. A thread is the feedback on one Artifact. Fleet stores both on the
-Task, so no feedback depends on the page that showed the Artifact.
+A worker shows a plan, a design, a doc or a report as an `Artifact`
+declaration, and a new version as the same `id` with a higher `revision`.
+A person comments on it or asks about it with `fleet send --about`, which
+opens a thread in `status.threads` in the same write as the inbox entry.
+The thread is `open` until the worker replies.
 
-```sh
-fleet declare design-305 --json '{"kind":"Artifact","id":"design","type":"design","title":"Export pipeline","revision":2,"summary":"r2: writes go through the queue","source":{"path":"design.md","media":"text/markdown"},"renders":[{"renderer":"page","url":"https://example.test/design"}],"questions":["gate-approval-g1"],"addresses":["t-1"]}'
-fleet send design-305 --about design --anchor "writes go through the queue" "Why not a direct write?"
-fleet send design-305 --thread t-2 "Then say so in the design."
-fleet declare design-305 --json '{"kind":"Comment","id":"re-t-2-1","thread":"t-2","text":"Added to section 3.","resolves":true}'
-```
-
-| Field or verb | Owner | Meaning |
-| --- | --- | --- |
-| `fleet declare --json '{"kind":"Artifact",…}'` | `worker` | Show an Artifact. `id`, `title` and `revision`, a whole number from 1, are required. An `id` has no `@` and no white space. `type` is a label without white space: `plan`, `design`, `doc` or `report`. `summary` says what the revision holds or changes. `source` names the content. `renders` lists the views of it as `{renderer, url}`, each with a `url`. `questions` lists the ids of the declared Questions that belong to it. `addresses` lists the threads this revision settles. `fleet declare` checks `id`, `title`, `revision`, `type`, `renders` and `addresses`. Fleet reads `summary` and each render's `url` for the parent, and no other field. |
-| A new revision | `worker` | The same `id` declared again with a higher `revision`. `fleet declare` refuses a revision that is not higher than the last one. `status.declared` keeps every revision, and the highest is the current one. |
-| `fleet send TASK --about ID[@REVISION] [--anchor QUOTE] TEXT` | `cli` | Comment on an Artifact, or ask its session about it. Opens the thread `t-<n>` on the current revision, or on the revision named. `--anchor` quotes the text the message is about. Refused when no Artifact with that id and revision is declared. |
-| `fleet send TASK --thread ID TEXT` | `cli` | Continue a thread. The thread is `open` again. Refused when the Task has no such thread. |
-| `fleet declare --json '{"kind":"Comment","thread":"t-1",…}'` | `worker` | Reply in a thread. The Comment is relayed as every Comment is. `"resolves": true` settles the thread. Refused when the Task has no such thread. |
-| `status.threads` | none; inbox appends, and the store on a status write | Per thread id `{artifact, revision, anchor, state, messages}`. Each message is `{key, from, at, text, declared}`: the inbox entry that carried it, the text as written, and how many declarations the Task had then. |
-
-The store writes the thread and the inbox entry in one write. The entry's
-`text` names the thread, the Artifact, the revision and the anchor before
-the message, and ends with the declaration that replies. The thread keeps
-the message after the entry is delivered and removed.
-
-A thread has one of three states. The store sets the state from the
-declarations made after the thread's last message, on the append and on
-every status write:
-
-| State | Meaning |
-| --- | --- |
-| `open` | The worker owes a reply. No declaration after the last message names the thread. Delivery of the entry does not change the state. |
-| `replied` | A Comment after the last message names the thread. The person can answer with `--thread`. |
-| `resolved` | A Comment after the last message names the thread with `"resolves": true`, or an Artifact revision after it lists the thread in `addresses`. |
-
-A thread stays on a Concluded Task and on a Task whose session is gone,
-in the state it had. A Task holds at most 200 threads, and a thread holds
-at most 50 messages. A message is at most 4000 bytes, and so is an anchor.
-
-`fleet send --drop KEY` removes the message of an entry given up on from
-its thread. A thread with no message left is `resolved`, and its id is not
-used again. `fleet send --retry KEY` keeps the message under the new key.
-
-A Question that belongs to an Artifact is an ordinary Question:
-`fleet send --answers ID` answers it. `--about` and `--thread` do not
-combine with `--answers`.
-
-A [parent](#talking-in-a-conversation) receives each revision of a
-child's Artifact in its inbox: the title, the summary, the URL of each
-render and the command that comments on it. The Gateway posts no Artifact
-in a thread and logs none in the `gateway.logs` channel.
+[Artifacts and threads](../artifact.md) owns the declaration's fields, the
+verbs, the thread record and its states.
 
 ## Commands
 
