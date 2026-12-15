@@ -1537,13 +1537,16 @@ Exit codes:
 0 ok, 1 refused, 2 usage, 3 not found, 4 Unknown, 5 conflict, 6 lease, 7 timed out,
 78 `fleet up` refused for a reason no retry can fix (config, store format).
 `apply`, `get`, `list`, `status` and `delete` take `changerequest`,
-`conversation` and `listener` as well as `task`, `taskconfig` and
-`envprovider`; `status changerequest NAME --json` prints the ref and the
-whole numbered snapshot, `status conversation NAME --json` the tie, the
+`conversation`, `listener`, `login`, `crontask`, `workflow` and `board` as
+well as `task`, `taskconfig` and `envprovider`; `status changerequest NAME
+--json` prints the ref and the whole numbered snapshot, `status conversation
+NAME --json` the tie, the
 numbered messages and the spool. A Conversation manifest is applied
 through the account's adapter, under its derived name; a Listener manifest
-is refused, since the config is its only source. `fleet gateway receive
---account NAME [--beat]` is what a listener runs per envelope and per
+is refused, since the config is its only source. A Login manifest is
+refused too, since the manager creates one Login per harness and place that
+a Task uses, when the harness profile has a `[login]` plug. `fleet gateway
+receive --account NAME [--beat]` is what a listener runs per envelope and per
 heartbeat; `fleet gateway account NAME --json` is what it starts from, and
 `fleet gateway status` shows each account's listener. `fleet gateway file
 TASK FILE_ID [--out DIR]` downloads a file shared in the Task's tied thread
