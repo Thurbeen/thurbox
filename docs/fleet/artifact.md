@@ -131,9 +131,13 @@ revision of a child's Artifact into the inbox of the parent Task, from
 of each render and the command that comments on that revision:
 `fleet send CHILD --about ID@REVISION TEXT`.
 
+A worker's reply is a Comment, so a tied thread and a parent receive it.
+The parent's entry names the thread and the Artifact, says when the reply
+settled the thread, and ends with the command that continues it:
+`fleet send CHILD --thread ID TEXT`.
+
 The Gateway posts no Artifact in a chat thread, and it logs none in the
-`gateway.logs` channel. A worker's reply is a Comment, so a tied thread
-and a parent receive it.
+`gateway.logs` channel.
 
 ## What Fleet does not do
 

@@ -185,11 +185,15 @@ fn a_comment_on_an_artifact_is_a_thread_recorded_with_its_inbox_entry_and_open_u
     .ok();
     assert_eq!(thread(&env, "t-1")["state"], "replied");
     env.reconcile().ok();
+    let reply = texts(&env, "p")
+        .into_iter()
+        .find(|t| t.contains("A direct write loses ordering."))
+        .expect("the parent got the reply");
     assert!(
-        texts(&env, "p")
-            .iter()
-            .any(|t| t.contains("A direct write loses ordering.")),
-        "the parent got the reply"
+        reply.contains("replied in thread t-1 on Artifact design (re-t-1-1)")
+            && !reply.contains("settled")
+            && reply.contains("Continue with: fleet send c --thread t-1 TEXT"),
+        "{reply}"
     );
 
     env.fleet(&["send", "c", "--thread", "t-1", "Then say so in the design."])
@@ -204,6 +208,14 @@ fn a_comment_on_an_artifact_is_a_thread_recorded_with_its_inbox_entry_and_open_u
     )
     .ok();
     assert_eq!(thread(&env, "t-1")["state"], "resolved");
+    env.reconcile().ok();
+    assert!(
+        texts(&env, "p")
+            .iter()
+            .any(|t| t
+                .contains("replied in thread t-1 on Artifact design and settled it (re-t-1-2)")),
+        "the parent learns the thread is settled"
+    );
 }
 
 #[test]
