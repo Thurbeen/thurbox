@@ -195,7 +195,7 @@ wins:
 | `Gone` | `ended` | red `✗`, `session gone · delete and recreate` | Delete it and create a new session |
 | `SessionLost=True/CannotResume` | `cannot_resume` | red `✗`, `cannot resume · delete and recreate` | Delete it and create a new session |
 | `spec.dispatch: false` | `held` | red `✗`, `held · Fleet does not restore it` | Set `spec.dispatch` to `true`; then `s` when its work is finished |
-| `NeedsAttention/ReviveFailed` | `failing` | red `✗`, `not restored · Fleet keeps trying` | Read why with `fleet doctor` and `fleet get task`; Fleet tries again every 30 s by itself |
+| `NeedsAttention/ReviveFailed` | `failing` | red `✗`, `not restored · revives fail` | Read why with `fleet doctor` and `fleet get task`; while it runs, Fleet tries again every 30 s by itself |
 | `NeedsAttention/HarnessUnknown` | `harness_unknown` | red `✗`, `cannot restore · harness unknown` | Add the harness profile, then press `s` |
 | Concluded, with no message, catch-up note or revive pending | `at_rest` | green `○`, `finished · agent not running` | Nothing; `s` brings the agent back |
 | any other lost Task, while no manager is known to run | `waiting` | grey `◌`, `waiting for Fleet` | Start Fleet; the message band names the command |

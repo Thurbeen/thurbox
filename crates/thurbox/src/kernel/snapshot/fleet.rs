@@ -1137,6 +1137,17 @@ mod tests {
         }
 
         assert_eq!(
+            state_why(
+                Some("Lost"),
+                &lost("Briefed", attention("WindowGone", "CannotResume")),
+                Dispatch::On
+            )
+            .as_deref(),
+            Some("lost · cannot resume"),
+            "mods read the published words, which do not follow recovery"
+        );
+
+        assert_eq!(
             row(true, lost("Concluded", none.clone())),
             Some(Recovery::AtRest)
         );

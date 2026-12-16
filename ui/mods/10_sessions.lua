@@ -427,7 +427,7 @@ end
 local NOT_STARTABLE = {
   restoring = " is already being restored by Fleet",
   waiting = " comes back once Fleet runs",
-  failing = " is tried again by Fleet every 30 seconds",
+  failing = " is tried again every 30 seconds while Fleet runs",
   held = " is held: set its spec.dispatch to true first",
 }
 
