@@ -48,6 +48,7 @@ fn row(id: &str, name: &str, agent: &str, branch: &str) -> SessionRow {
         state_why: None,
         doing: None,
         keep_alive: false,
+        recovery: None,
         status_source: None,
     }
 }
@@ -1098,6 +1099,7 @@ fn many_row(n: usize) -> SessionRow {
         state_why: None,
         doing: None,
         keep_alive: false,
+        recovery: None,
         status_source: None,
     }
 }

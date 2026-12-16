@@ -56,6 +56,7 @@ fn row(name: &str, repo: &str, status: &str) -> SessionRow {
         state_why: None,
         doing: None,
         keep_alive: false,
+        recovery: None,
         status_source: None,
     }
 }
@@ -386,6 +387,30 @@ fn the_preview_shows_the_workers_own_line_before_its_terminal_title() {
     type_text(&host, "docs");
     let silent = frame(&host);
     assert!(silent.contains("title of docs-sweep"), "{silent}");
+}
+
+#[test]
+fn a_session_fleet_restores_is_offered_as_restoring_not_failed() {
+    let home = tempfile::tempdir().expect("home");
+    let host = LuaHost::new(interface(home.path()));
+    let mut lost = row("docs-site", "webapp", "idle");
+    lost.status = SessionState::Failed;
+    lost.state_why = Some("lost · window gone".to_string());
+    lost.recovery = Some(thurbox::kernel::snapshot::Recovery::Restoring);
+    publish(
+        &host,
+        &Snapshot {
+            sessions: vec![lost],
+            ..Snapshot::default()
+        },
+    );
+    open(&host);
+    type_text(&host, "docs");
+    let frame = frame(&host);
+    assert!(frame.contains("restoring…"), "{frame}");
+    for alarm in ["✗", "failed", "lost"] {
+        assert!(!frame.contains(alarm), "{alarm}: {frame}");
+    }
 }
 
 #[test]

@@ -183,7 +183,7 @@ local function session_by_id(id)
 end
 
 local function session_item(session, hint, positions)
-  local status = ui.status(session.status, 0, false, session.status_source)
+  local status = ui.session_status(session, 0)
   return {
     kind = "session",
     key = session.id,
@@ -192,7 +192,10 @@ local function session_item(session, hint, positions)
     positions = positions,
     glyph = status.glyph,
     colour = status.color,
-    hint = hint or (session.status == "blocked" and "needs you" or session.status),
+    hint = hint
+      or (session.status == "blocked" and "needs you")
+      or (session.recovery and session_model.state_text(session))
+      or session.status,
   }
 end
 
@@ -852,7 +855,7 @@ local function agent_line(session, reported)
 end
 
 local function session_preview(session, width)
-  local status = ui.status(session.status, 0, false, session.status_source)
+  local status = ui.session_status(session, 0)
   local git = session.git
   local rows = {
     line({
@@ -869,7 +872,7 @@ local function session_preview(session, width)
       },
     }),
     line({}),
-    pair("State", session.state_why or session.status, status.color),
+    pair("State", session_model.state_text(session) or session.status, status.color),
   }
   if git then
     rows[#rows + 1] = line({

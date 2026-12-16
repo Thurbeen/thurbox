@@ -353,6 +353,7 @@
 ---@field deleting_why? string Why Fleet has not finished that deletion: its `Released` condition.
 ---@field state_why? string Why a Fleet session is stopped, lost or gone, or stalled: `paused · idle`, `paused · on request`, `paused · resuming`, `stopped · outside Fleet`, `lost · window gone`, `lost · revive failed`, `lost · cannot resume`, `gone · session ended`, `stalled · <reason>`.
 ---@field keep_alive boolean Whether Fleet keeps the session from being paused when idle: its Task's `spec.keepAlive`. A person can still pause it.
+---@field recovery? "restoring"|"waiting"|"at_rest"|"held"|"failing"|"harness_unknown"|"cannot_resume"|"ended" What Fleet does about a session whose agent's window is gone, as after a reboot: `restoring`, it brings it back by itself; `waiting`, it will once its manager runs; `at_rest`, the work is finished and only a start brings the agent back; `held`, its Task is held; `failing`, the revives keep failing; `harness_unknown`, Fleet has no profile for its harness; `cannot_resume`, its agent cannot resume its conversation; `ended`, the session is gone for good. Absent for every other session.
 ---@field backend string
 ---@field repo? string
 ---@field branch? string

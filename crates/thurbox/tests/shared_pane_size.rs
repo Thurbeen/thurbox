@@ -285,6 +285,7 @@ fn snapshot(pane: &str) -> Snapshot {
             state_why: None,
             doing: None,
             keep_alive: false,
+            recovery: None,
             status_source: None,
         }],
         ..Snapshot::default()

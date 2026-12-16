@@ -557,11 +557,45 @@ function session_model.build(rows, folded, reveal, host_rows, folded_repos, fold
   return items
 end
 
+local RECOVERY_TEXT = {
+  restoring = "restoring…",
+  waiting = "waiting for Fleet",
+  at_rest = "finished · agent not running",
+  held = "held · Fleet does not restore it",
+  failing = "not restored · Fleet keeps trying",
+  harness_unknown = "cannot restore · harness unknown",
+  cannot_resume = "cannot resume · delete and recreate",
+  ended = "session gone · delete and recreate",
+}
+
+---@param session thurbox.Session
+---@return string?
+function session_model.state_text(session)
+  return RECOVERY_TEXT[session.recovery] or session.state_why
+end
+
+---@param rows thurbox.Session[]
+---@return integer
+function session_model.restoring(rows)
+  local count = 0
+  for _, session in ipairs(rows) do
+    if session.recovery == "restoring" then
+      count = count + 1
+    end
+  end
+  return count
+end
+
+local RECREATE = { cannot_resume = true, ended = true }
+
 ---@param session thurbox.Session
 ---@return "start"|"recreate"|nil
 function session_model.revival(session)
   if session.status == "stopped" then
     return "start"
+  end
+  if session.recovery then
+    return RECREATE[session.recovery] and "recreate" or "start"
   end
   local why = session.state_why or ""
   if why == "lost · cannot resume" or why:find("^gone") then
