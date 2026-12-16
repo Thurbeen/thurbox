@@ -6799,6 +6799,24 @@ fn the_pane_of_a_session_whose_revives_fail_says_so_and_where_to_look() {
 }
 
 #[test]
+fn the_pane_of_a_session_whose_revives_fail_stays_an_alarm_while_fleet_does_not_run() {
+    let failing = serde_json::json!([
+        {"type": "SessionLost", "status": "True", "reason": "WindowGone"},
+        {"type": "NeedsAttention", "status": "True", "reason": "ReviveFailed"},
+    ]);
+    pane_of_the_only_lost_session(
+        false,
+        lost_task("api-server", "Briefed", true, failing),
+        &[
+            "api-server could not be restored yet",
+            "every 30 seconds",
+            "fleet doctor",
+        ],
+        &["Restoring", "restoring", "Press s"],
+    );
+}
+
+#[test]
 fn the_pane_of_a_finished_session_says_how_to_bring_its_agent_back() {
     pane_of_the_only_lost_session(
         true,

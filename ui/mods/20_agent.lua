@@ -638,7 +638,7 @@ local RECOVERY_DETAIL = {
     "then start it if its work is finished.",
   },
   failing = {
-    "Fleet tries again by itself every 30 seconds.",
+    "While it runs, Fleet tries again every 30 seconds.",
     "See why with fleet doctor and fleet get task.",
   },
   harness_unknown = {
