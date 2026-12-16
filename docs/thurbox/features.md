@@ -110,7 +110,7 @@ snapshot maps those onto a `SessionState`
 
 | Task status | State | Colour | Glyph |
 |-------------|-------|--------|-------|
-| `sessionState: Lost`, `Gone` | `failed` | `status_error` (red) | `✗` |
+| `sessionState: Lost`, `Gone` | `failed` | `status_error` (red), or a calm dot while nothing is wrong ([after a reboot](#after-a-reboot)) | `✗` |
 | `sessionState: Paused`, or the `Paused` condition `True` | `stopped` | green | `○` |
 | `agentState: working` | `working` | yellow | braille spinner |
 | `agentState: attention` | `blocked` | red | `◆` |
@@ -133,8 +133,7 @@ conditions (`kernel::snapshot::fleet::state_why`, published as `state_why`):
 | `Paused`, `Paused=True/Requested` | `paused · on request`: `fleet pause` (thurbox's `p`) paused it |
 | `Paused=True`, `spec.dispatch` not `false`, and a resume due: `wakeRequestedAt` at or after the pause, an inbox entry to deliver, or `resumeAttempts` above 0 | `paused · resuming`: Fleet is resuming its agent |
 | `Paused`, `Paused=True/External` | `stopped · outside Fleet` |
-| `Lost` | `lost · window gone`; `lost · cannot resume` after `NeedsAttention/CannotResume`; `lost · revive failed` after `NeedsAttention/ReviveFailed` |
-| `Gone` | `gone · session ended` |
+| `Lost`, `Gone` | the text in [after a reboot](#after-a-reboot) |
 
 `s` on the session list, or Start in its menu, starts a stopped session again
 through Fleet's own contract: thurbox runs `fleet attach --wake --json
@@ -178,9 +177,46 @@ how to bring it back:
 | Row | Agent pane |
 |-----|------------|
 | paused | `❚❚ <name> is paused` in the accent role, the row's reason, and `Press s in the session list, or choose Start in its menu, to resume it.`; the pane title says `[Paused]` |
-| stopped, or lost with its window gone | `<name> is stopped` (or `is lost`), the row's reason, and `Press s in the session list, or choose Start in its menu, to resume it.` |
-| `lost · cannot resume`, `gone · session ended` | `<name> cannot resume`, the reason, and `Delete it with ctrl+d, then create a new session with ctrl+n.` |
+| stopped | `<name> is stopped`, the row's reason, and `Press s in the session list, or choose Start in its menu, to resume it.` |
+| lost or gone | what Fleet does about it, and what to do when Fleet does nothing: [after a reboot](#after-a-reboot) |
 | a start or a resume in progress | a spinner and `Starting <name>…` until the pane attaches; the pane title says `[Starting]`. A resume Fleet runs on its own (a message, a wake from another client) counts: the row reads `paused · resuming`, or leaves `stopped` before its pane attaches |
+
+#### After a reboot
+
+A reboot ends every agent and closes its window. Fleet then brings most
+sessions back by itself
+([after a host reboot](../fleet/controllers/task.md#after-a-host-reboot)).
+The snapshot reads from the Task what Fleet does about each one
+(`kernel::snapshot::fleet::recovery`, published as `recovery`), first match
+wins:
+
+| Task | `recovery` | Row | What to do |
+|------|------------|-----|------------|
+| `Gone` | `ended` | red `✗`, `session gone · delete and recreate` | Delete it and create a new session |
+| `SessionLost=True/CannotResume` | `cannot_resume` | red `✗`, `cannot resume · delete and recreate` | Delete it and create a new session |
+| `spec.dispatch: false` | `held` | red `✗`, `held · Fleet does not restore it` | Set `spec.dispatch` to `true`; then `s` when its work is finished |
+| `NeedsAttention/ReviveFailed` | `failing` | red `✗`, `not restored · Fleet keeps trying` | Read why with `fleet doctor` and `fleet get task`; Fleet tries again every 30 s by itself |
+| `NeedsAttention/HarnessUnknown` | `harness_unknown` | red `✗`, `cannot restore · harness unknown` | Add the harness profile, then press `s` |
+| Concluded, with no message, catch-up note or revive pending | `at_rest` | green `○`, `finished · agent not running` | Nothing; `s` brings the agent back |
+| any other lost Task, while no manager is known to run | `waiting` | grey `◌`, `waiting for Fleet` | Start Fleet; the message band names the command |
+| any other lost Task | `restoring` | accent spinner, `restoring…` | Nothing |
+
+- From two restoring sessions up, the list's title reads
+  `Restoring 3 of 10 sessions`: how many are still to come back, of every
+  session listed.
+- The interface asks Fleet for a view of every session it lists, and that
+  asks for a revive. So a finished session normally goes from `at_rest` to
+  `restoring` when the interface runs beside a running Fleet.
+- `s` sends nothing for a session that is `restoring`, `waiting`, `failing`
+  or `held`: a start changes nothing there, and the message band says why.
+- A paused session has no window to lose. It still reads `paused · idle`.
+- The text says that the terminal closed, as after a restart: Fleet
+  cannot tell a reboot from a multiplexer server that stopped.
+- Until a manager has looked at a session, its row keeps the state Fleet
+  recorded before the reboot.
+- `status` stays `failed` and `state_why` keeps its values (`lost · window
+  gone`, `lost · revive failed`, `lost · cannot resume`, `gone · session
+  ended`), so a mod that reads them still works.
 
 The keys in a hint are read from the key registry, so a rebinding changes
 them. Each hint is split into lines that fit an 80-column terminal. `s` on a

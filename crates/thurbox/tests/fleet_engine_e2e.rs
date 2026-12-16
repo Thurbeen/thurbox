@@ -1451,6 +1451,131 @@ fn a_concluded_task_fleet_paused_is_a_stopped_row_that_start_resumes() {
     });
 }
 
+const CLAUDE_THAT_CAN_BREAK: &str = r#"#!/bin/sh
+[ -e "$PWD/broken" ] && exit 1
+fleet signal idle
+while IFS= read -r line; do
+  fleet signal prompt '{"prompt":"x","session_id":"conv-1"}'
+  fleet signal idle
+done
+"#;
+
+impl Fleet {
+    fn skip_revive_wait(&self, name: &str) {
+        let path = self.data().join(format!("objects/Task/{name}.json"));
+        let mut stored: Value =
+            serde_json::from_slice(&std::fs::read(&path).expect("the Task's file")).unwrap();
+        if stored["status"]["notBefore"].is_u64() {
+            stored["status"]["notBefore"] = json!(0);
+            std::fs::write(&path, stored.to_string()).expect("a revive due");
+        }
+    }
+}
+
+#[test]
+fn after_a_reboot_only_the_session_fleet_revives_reads_as_restoring() {
+    use thurbox::kernel::snapshot::Recovery;
+    let Some(bin) = fleet_bin() else { return };
+    let runtime_mux = bin.with_file_name("runtime-mux");
+    if !runtime_mux.is_file()
+        || !bin.with_file_name("workspace-git").is_file()
+        || thurbox::paths::resolve_on_path("tmux").is_none()
+    {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "no tmux, runtime-mux or workspace-git in CI, where this test must run"
+        );
+        eprintln!("skipping: needs tmux and `cargo build -p runtime-mux -p workspace-git`");
+        return;
+    }
+    let sockets = Sockets::new();
+    let fleet = Fleet::with(
+        bin.clone(),
+        &format!(
+            "[runtimes.mux]\nprogram = '{}'\ncallTimeoutMs = 10000\n",
+            runtime_mux.display()
+        ),
+        &format!("TMUX_TMPDIR='{}'", sockets.0.display()),
+    );
+    let bin_dir = fleet.root.path().join("bin");
+    std::fs::create_dir_all(&bin_dir).expect("bin");
+    std::os::unix::fs::symlink(&bin, bin_dir.join("fleet")).expect("fleet on PATH");
+    std::fs::write(bin_dir.join("claude"), CLAUDE_THAT_CAN_BREAK).expect("harness");
+    make_executable(&bin_dir.join("claude"));
+
+    let names = ["returns", "unsaved", "parked"];
+    let work = |name: &str| fleet.root.path().join("work").join(name);
+    let applied = |name: &str, dispatch: bool| {
+        let mut task = task(name);
+        task["spec"]["workspace"] = json!([format!("file://{}", work(name).display())]);
+        task["spec"]["dispatch"] = json!(dispatch);
+        task
+    };
+    for name in names {
+        std::fs::create_dir_all(work(name)).expect("work");
+        fleet.apply(applied(name, true));
+    }
+    let status = |name: &str| fleet.get(name).expect("the Task")["status"].clone();
+    until("every agent runs", || {
+        fleet.run(&["reconcile"]).ok();
+        names
+            .iter()
+            .all(|name| status(name)["agentState"] == "idle")
+    });
+    fleet.apply(applied("parked", false));
+
+    for name in ["returns", "unsaved"] {
+        std::fs::write(work(name).join("broken"), "").expect("broken");
+    }
+    Process::new("tmux")
+        .env("TMUX_TMPDIR", &sockets.0)
+        .env_remove("TMUX")
+        .args(["-L", "runtime-mux", "kill-server"])
+        .output()
+        .expect("tmux");
+    for entry in std::fs::read_dir(&sockets.0).expect("socket dir") {
+        std::fs::remove_dir_all(entry.expect("entry").path()).expect("tmux's directory");
+    }
+
+    let mut store = store_over(&fleet);
+    let mut recovery = |name: &str| {
+        store.refresh_if_due();
+        store
+            .current()
+            .session(&format!("local:{name}"))
+            .and_then(|row| row.recovery)
+    };
+    until("one session cannot be resumed", || {
+        fleet.skip_revive_wait("unsaved");
+        fleet.run(&["reconcile"]).ok();
+        recovery("unsaved") == Some(Recovery::CannotResume)
+    });
+    assert_eq!(recovery("parked"), Some(Recovery::Held));
+    assert_eq!(
+        recovery("returns"),
+        Some(Recovery::Waiting),
+        "no manager runs"
+    );
+
+    fleet.up();
+    until("the manager is seen to run", || {
+        recovery("returns") == Some(Recovery::Restoring)
+    });
+    std::fs::remove_file(work("returns").join("broken")).expect("mended");
+    until("the session is back", || recovery("returns").is_none());
+    let conditions = &status("returns")["conditions"];
+    assert!(
+        conditions
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["type"] == "SessionLost" && c["status"] == "False"),
+        "{conditions:#}"
+    );
+    assert_eq!(recovery("unsaved"), Some(Recovery::CannotResume));
+    assert_eq!(recovery("parked"), Some(Recovery::Held));
+}
+
 #[test]
 fn the_link_reaches_a_fleet_over_ssh() {
     use thurbox::fleet_link::FleetLink;

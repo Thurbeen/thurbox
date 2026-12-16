@@ -234,6 +234,14 @@ pub static SESSION: Class = Class {
         leaf("keep_alive", "boolean").doc(
             "Whether Fleet keeps the session from being paused when idle: its Task's `spec.keepAlive`. A person can still pause it.",
         ),
+        leaf(
+            "recovery",
+            "\"restoring\"|\"waiting\"|\"at_rest\"|\"held\"|\"failing\"|\"harness_unknown\"|\"cannot_resume\"|\"ended\"",
+        )
+        .opt()
+        .doc(
+            "What Fleet does about a session whose agent's window is gone, as after a reboot: `restoring`, it brings it back by itself; `waiting`, it will once its manager runs; `at_rest`, the work is finished and only a start brings the agent back; `held`, its Task is held; `failing`, the revives keep failing; `harness_unknown`, Fleet has no profile for its harness; `cannot_resume`, its agent cannot resume its conversation; `ended`, the session is gone for good. Absent for every other session.",
+        ),
         leaf("backend", "string"),
         leaf("repo", "string").opt(),
         leaf("branch", "string").opt(),

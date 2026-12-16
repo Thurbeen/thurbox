@@ -516,7 +516,7 @@ ui.modal({ title = "Pick one", cols = 60, children = { body, ui.footer({ … }) 
 | `ui.row{width, tone}` | a span builder that knows the row's columns: `:add`, `:gap`, `:button`, `:match`, `:trailing`, `:spans_list` |
 | `ui.empty{title, width, hint, hint_action}` | the one empty state, its chord shown only while something is bound to it |
 | `ui.modal{title, cols, children}` / `ui.footer{actions, primary, cancel}` | a float sized from its children, and hints resolved from the key registry |
-| `ui.status` / `ui.dots` / `ui.rule` / `ui.chord` / `ui.describe` / `ui.follow` / `ui.reset` | a status glyph with its spinner, the border strip of them, a group heading, and the registry lookups |
+| `ui.status` / `ui.session_status` / `ui.dots` / `ui.rule` / `ui.chord` / `ui.describe` / `ui.follow` / `ui.reset` | a status glyph with its spinner, the glyph of a session row with its `recovery`, the border strip of them, a group heading, and the registry lookups |
 
 `lib/widgets.lua` is the **primitive kit** underneath it — measurement,
 windowing, `widgets.list`, `widgets.panel`, `widgets.gauge`. Reach past `ui` for

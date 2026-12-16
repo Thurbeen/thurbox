@@ -166,6 +166,7 @@ to `widgets` for the piece it does not cover.
 | `ui.modal{title, cols, children, crumbs, border}` | a float sized from what is in it |
 | `ui.footer{actions, primary, cancel}` | key hints resolved **from the registry**, plus the confirm/dismiss pills |
 | `ui.status(name, elapsed, printing)` / `ui.dots(items, elapsed, status_of, id_of)` | a status glyph, spinner included; and the strip of them a panel puts on its border. `working` always animates; `running` animates only while `printing` says its pane is producing output |
+| `ui.session_status(session, elapsed, printing)` | the glyph of a session row: `ui.status` of its `status`, or a calm one while its `recovery` needs nothing from the user |
 | `ui.printing(session_id)` | whether that session's pane is producing output, from `thurbox.printing` |
 | `ui.rule(label, width)` | `── label ────`, the group heading |
 | `ui.chord(action)` / `ui.describe(action)` / `ui.follow(key, id)` / `ui.reset(key)` | the registry lookups, and a cursor addressed without holding one |

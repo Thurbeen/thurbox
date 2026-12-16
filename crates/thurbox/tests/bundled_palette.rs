@@ -55,6 +55,7 @@ fn row(name: &str, repo: &str, status: &str) -> SessionRow {
         deleting: None,
         state_why: None,
         keep_alive: false,
+        recovery: None,
         status_source: None,
     }
 }
@@ -339,6 +340,30 @@ fn the_palette_opens_on_recent_items_and_acts_on_a_session_without_opening_it() 
     press_while_open(&host, "esc");
     press_while_open(&host, "esc");
     assert!(!frame(&host).contains("RECENT"), "esc closes the palette");
+}
+
+#[test]
+fn a_session_fleet_restores_is_offered_as_restoring_not_failed() {
+    let home = tempfile::tempdir().expect("home");
+    let host = LuaHost::new(interface(home.path()));
+    let mut lost = row("docs-site", "webapp", "idle");
+    lost.status = SessionState::Failed;
+    lost.state_why = Some("lost · window gone".to_string());
+    lost.recovery = Some(thurbox::kernel::snapshot::Recovery::Restoring);
+    publish(
+        &host,
+        &Snapshot {
+            sessions: vec![lost],
+            ..Snapshot::default()
+        },
+    );
+    open(&host);
+    type_text(&host, "docs");
+    let frame = frame(&host);
+    assert!(frame.contains("restoring…"), "{frame}");
+    for alarm in ["✗", "failed", "lost"] {
+        assert!(!frame.contains(alarm), "{alarm}: {frame}");
+    }
 }
 
 #[test]
