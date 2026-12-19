@@ -146,6 +146,7 @@ fn row(name: &str, repo: &str, status: &str) -> SessionRow {
         deleting: None,
         state_why: None,
         keep_alive: false,
+        recovery: None,
         status_source: None,
     }
 }

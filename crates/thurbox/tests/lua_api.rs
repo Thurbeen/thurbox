@@ -181,6 +181,7 @@ fn row(name: &str) -> SessionRow {
         deleting: None,
         state_why: None,
         keep_alive: false,
+        recovery: None,
         status_source: None,
     }
 }

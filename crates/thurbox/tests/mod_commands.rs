@@ -1650,6 +1650,7 @@ fn file_snapshot(root: &std::path::Path) -> thurbox::kernel::snapshot::Snapshot 
             deleting: None,
             state_why: None,
             keep_alive: false,
+            recovery: None,
             status_source: None,
         });
     snapshot

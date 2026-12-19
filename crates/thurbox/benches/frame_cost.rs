@@ -97,6 +97,7 @@ fn snapshot(sessions: usize) -> Snapshot {
                 deleting: None,
                 state_why: None,
                 keep_alive: false,
+                recovery: None,
                 status_source: None,
             }
         })

@@ -979,8 +979,10 @@ first match wins:
 | anything else, or absent | unreported |
 
 A row that does not run also says why, from the Task's conditions: `paused ·
-idle`, `stopped · outside Fleet`, `lost · window gone`, `gone · session
-ended` or `stalled · <reason>` ([features](features.md)).
+idle`, `stopped · outside Fleet` or `stalled · <reason>`
+([features](features.md)). A lost or gone row says what Fleet does about it:
+`restoring…` while Fleet brings it back by itself
+([after a reboot](features.md#after-a-reboot)).
 
 thurbox installs no hooks into an agent's own config: Fleet's
 [harness profiles](../fleet/controllers/task.md#harness-profiles) do.
@@ -996,7 +998,10 @@ blocked's diamond hollow (`◇`); a state from neither source draws `?` in
 session with no hooks and no screen rules, such as a shell, is never unknown:
 it keeps the dot of what the runtime proved.
 `status_error` is the role of a failed *command* in the list and of the one
-session state that is a failure: `failed`.
+session state that is a failure: `failed`. A lost session that needs nothing
+from you keeps a calm role instead: `status_running` while Fleet restores it,
+`status_unknown` while it waits for Fleet, `status_idle` once its work is
+finished.
 
 ## themes.toml
 
