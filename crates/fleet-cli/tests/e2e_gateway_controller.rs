@@ -270,6 +270,43 @@ fn context_messages_wait_for_the_next_admitted_one_and_fleets_own_posts_are_neve
 }
 
 #[test]
+fn declare_refuses_a_known_kind_in_another_case_and_warns_on_an_unknown_kind() {
+    let (env, _conv, task) = tied("declare-kinds");
+    env.reconcile().ok();
+    env.fleet(&[
+        "declare",
+        &task,
+        "--json",
+        r#"{"kind":"question","id":"q","text":"Which export?"}"#,
+    ])
+    .code(1)
+    .stderr_has("did you mean `Question`?");
+    let warned = env.fleet(&["declare", &task, "--json", r#"{"kind":"Note","text":"n"}"#]);
+    warned
+        .ok()
+        .stderr_has(
+            "warning: kind `Note` is stored, but the Gateway and Forge controllers ignore it",
+        )
+        .stderr_has("ChangeRequest, Artifact, Question, Comment, Draft");
+    let quiet = env.fleet(&[
+        "declare",
+        &task,
+        "--json",
+        r#"{"kind":"Question","id":"q","text":"Which export?"}"#,
+    ]);
+    quiet.ok();
+    assert!(!quiet.stderr.contains("warning"), "{}", quiet.stderr);
+    let declared = env.get(&task)["status"]["declared"].clone();
+    let kinds: Vec<&str> = declared
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(kinds, vec!["Note", "Question"], "{declared:#}");
+}
+
+#[test]
 fn answers_are_recorded_by_send_and_refused_for_an_undeclared_question() {
     let (env, _conv, task) = tied("answers");
     env.reconcile().ok();

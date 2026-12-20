@@ -3764,6 +3764,12 @@ fn cmd_declare(
                     "already declared"
                 }
             );
+            if !fleet_api::follow::is_known_declaration_kind(&kind) {
+                warn(&format!(
+                    "kind `{kind}` is stored, but the Gateway and Forge controllers ignore it; the kinds they act on are {}",
+                    fleet_api::follow::KNOWN_DECLARATION_KINDS.join(", ")
+                ));
+            }
             Ok(())
         }
         _ => Err(fail(
