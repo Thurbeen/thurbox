@@ -402,7 +402,7 @@ each into the inbox.
 | Field or verb | Owner | Meaning |
 | --- | --- | --- |
 | `spec.forge` | `apply`; mutable like `dispatch` | Optional overrides of the `[forge]` defaults: `relay.notes`, `relay.checks`, `draft.policy` (a name under `[forge.readyPolicies]`, refused at apply when the config does not define it; `null` disables mark-ready). Field-level: absent fields inherit. |
-| `status.declared` | `worker`, through `fleet declare` | Facts the worker declared, each a JSON object with a required string `kind`. `fleet declare` also checks an `Artifact` and a `Comment` that names a thread, see [Artifacts and threads](../artifact.md); it validates nothing else. `--change-request URL` writes `{kind: "ChangeRequest", url, name}` and ensures the named ChangeRequest exists; `--json` writes any object. Accepted after the brief has a receipt and before deletion; a repeated URL is a no-op; it concludes nothing. |
+| `status.declared` | `worker`, through `fleet declare` | Facts the worker declared, each a JSON object with a required string `kind`. `fleet declare` also checks an `Artifact` and a `Comment` that names a thread, see [Artifacts and threads](../artifact.md), and refuses a known kind written in another case; it validates nothing else. `--change-request URL` writes `{kind: "ChangeRequest", url, name}` and ensures the named ChangeRequest exists; `--json` writes any object. Accepted after the brief has a receipt and before deletion; a repeated URL is a no-op; it concludes nothing. |
 | `status.forge` | ForgeController | One entry per declared change, keyed by ChangeRequest name: its `uid`, `state`, `cursor`, `gaps`, mark-ready record and `notBefore`; plus this controller's conditions. Absent for a Task that declared nothing. |
 
 The Forge controller appends to `status.inbox` as `forge/<change>`, with
@@ -452,8 +452,12 @@ declares, and Fleet relays.
 Inbox entries from the Gateway come from `gateway/<conversation>` or
 `gateway/child/<child>`, under keys the
 [interface](../controllers/gateway.md#inbox-entries) defines.
-Unknown declaration kinds are ignored, as the Forge controller ignores
-them.
+The kinds Fleet acts on are `ChangeRequest`, `Artifact`, `Question`,
+`Comment` and `Draft`, and they are case-sensitive. `fleet declare`
+refuses a kind that differs from one of them only in case, such as
+`question`, and names the kind it resembles. Any other kind is stored
+without a warning: a plugin may act on it, while the Gateway and Forge
+controllers ignore it.
 
 ## Artifacts and threads
 

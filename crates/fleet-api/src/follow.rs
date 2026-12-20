@@ -165,19 +165,53 @@ pub struct Declaration {
     pub name: String,
 }
 
+/// The declaration kinds a controller acts on. Kinds are case-sensitive.
+pub const KNOWN_DECLARATION_KINDS: [&str; 5] = [
+    DECLARED_CHANGE_REQUEST,
+    crate::artifact::DECLARED_ARTIFACT,
+    crate::talk::DECLARED_QUESTION,
+    crate::talk::DECLARED_COMMENT,
+    crate::talk::DECLARED_DRAFT,
+];
+
+pub fn is_known_declaration_kind(kind: &str) -> bool {
+    KNOWN_DECLARATION_KINDS.contains(&kind)
+}
+
+/// Checks the stored entries of `status.declared`. It does not refuse a kind
+/// that differs from a known one only in case, so a Task that already holds
+/// such an entry stays writable.
 pub fn validate_declared(items: &[Value]) -> Result<(), String> {
     for (i, item) in items.iter().enumerate() {
-        validate_declaration(item).map_err(|why| format!("status.declared[{i}]: {why}"))?;
+        declaration_kind(item).map_err(|why| format!("status.declared[{i}]: {why}"))?;
     }
     Ok(())
 }
 
+/// Checks a new declaration. On top of the shape, it refuses a kind that
+/// differs from a known kind only in case, which no controller would act on.
 pub fn validate_declaration(item: &Value) -> Result<(), String> {
+    let kind = declaration_kind(item)?;
+    if is_known_declaration_kind(kind) {
+        return Ok(());
+    }
+    match KNOWN_DECLARATION_KINDS
+        .iter()
+        .find(|known| known.eq_ignore_ascii_case(kind))
+    {
+        Some(known) => Err(format!(
+            "unknown kind `{kind}`; kinds are case-sensitive, did you mean `{known}`?"
+        )),
+        None => Ok(()),
+    }
+}
+
+fn declaration_kind(item: &Value) -> Result<&str, String> {
     let Some(map) = item.as_object() else {
         return Err("a declaration is a JSON object".into());
     };
     match map.get("kind").and_then(Value::as_str) {
-        Some(k) if !k.trim().is_empty() => Ok(()),
+        Some(k) if !k.trim().is_empty() => Ok(k),
         _ => Err("a declaration needs a string `kind`".into()),
     }
 }
@@ -295,6 +329,56 @@ pub fn ready_key(name: &str, uid: &str, change_uid: &str, head: &str) -> String 
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_new_declaration_refuses_a_known_kind_in_another_case() {
+        let why =
+            validate_declaration(&json!({"kind": "question", "id": "q", "text": "?"})).unwrap_err();
+        assert_eq!(
+            why,
+            "unknown kind `question`; kinds are case-sensitive, did you mean `Question`?"
+        );
+        let why = validate_declaration(&json!({"kind": "CHANGEREQUEST"})).unwrap_err();
+        assert!(why.contains("`ChangeRequest`"), "{why}");
+    }
+
+    #[test]
+    fn a_new_declaration_accepts_known_and_unknown_kinds() {
+        for kind in [
+            "ChangeRequest",
+            "Artifact",
+            "Question",
+            "Comment",
+            "Draft",
+            "Note",
+            "note",
+        ] {
+            assert_eq!(
+                validate_declaration(&json!({"kind": kind})),
+                Ok(()),
+                "{kind}"
+            );
+        }
+        assert!(is_known_declaration_kind("Question"));
+        assert!(!is_known_declaration_kind("question"));
+        assert!(!is_known_declaration_kind("Note"));
+        assert!(validate_declaration(&json!({"kind": ""})).is_err());
+        assert!(validate_declaration(&json!({"kind": 1})).is_err());
+        assert!(validate_declaration(&json!("Question")).is_err());
+    }
+
+    #[test]
+    fn stored_declarations_keep_a_kind_in_another_case() {
+        let items = [
+            json!({"kind": "question", "id": "q"}),
+            json!({"kind": "Note"}),
+        ];
+        assert_eq!(validate_declared(&items), Ok(()));
+        assert_eq!(
+            validate_declared(&[json!({"kind": "Question"}), json!({})]),
+            Err("status.declared[1]: a declaration needs a string `kind`".into())
+        );
+    }
 
     #[test]
     fn the_mark_names_a_task_uid() {
