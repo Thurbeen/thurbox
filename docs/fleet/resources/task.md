@@ -455,8 +455,9 @@ Inbox entries from the Gateway come from `gateway/<conversation>` or
 The kinds Fleet acts on are `ChangeRequest`, `Artifact`, `Question`,
 `Comment` and `Draft`, and they are case-sensitive. `fleet declare`
 refuses a kind that differs from one of them only in case, such as
-`question`, and names the kind it resembles. Any other kind is stored with
-a warning on stderr, and the Gateway and Forge controllers ignore it.
+`question`, and names the kind it resembles. Any other kind is stored
+without a warning: a plugin may act on it, while the Gateway and Forge
+controllers ignore it.
 
 ## Artifacts and threads
 

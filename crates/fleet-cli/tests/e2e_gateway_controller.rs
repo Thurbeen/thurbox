@@ -270,7 +270,7 @@ fn context_messages_wait_for_the_next_admitted_one_and_fleets_own_posts_are_neve
 }
 
 #[test]
-fn declare_refuses_a_known_kind_in_another_case_and_warns_on_an_unknown_kind() {
+fn declare_refuses_a_known_kind_in_another_case_and_stores_an_unknown_kind() {
     let (env, _conv, task) = tied("declare-kinds");
     env.reconcile().ok();
     env.fleet(&[
@@ -281,13 +281,8 @@ fn declare_refuses_a_known_kind_in_another_case_and_warns_on_an_unknown_kind() {
     ])
     .code(1)
     .stderr_has("did you mean `Question`?");
-    let warned = env.fleet(&["declare", &task, "--json", r#"{"kind":"Note","text":"n"}"#]);
-    warned
-        .ok()
-        .stderr_has(
-            "warning: kind `Note` is stored, but the Gateway and Forge controllers ignore it",
-        )
-        .stderr_has("ChangeRequest, Artifact, Question, Comment, Draft");
+    env.fleet(&["declare", &task, "--json", r#"{"kind":"Note","text":"n"}"#])
+        .ok();
     let quiet = env.fleet(&[
         "declare",
         &task,
