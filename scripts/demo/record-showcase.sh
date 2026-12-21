@@ -9,6 +9,7 @@ if [ -n "${SETUP_ONLY:-}" ] && [ -z "${SHOWCASE_UNCONTAINED:-}" ]; then
 fi
 if [ -z "${SHOWCASE_CONTAINED:-}" ] && [ -z "${SHOWCASE_UNCONTAINED:-}" ]; then
     uid="$(id -u)"
+    # shellcheck disable=SC2016
     exec unshare --user --map-root-user --mount --pid --fork --mount-proc sh -c '
         set -e
         [ ! -d "/run/user/$1" ] || mount -t tmpfs none "/run/user/$1"
