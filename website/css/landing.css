@@ -206,6 +206,11 @@
   text-align: center;
 }
 
+.showcase__lede {
+  max-width: var(--measure);
+  margin: 0 auto;
+}
+
 .showcase__frame {
   max-width: 1100px;
   margin: var(--space-lg) auto 0;

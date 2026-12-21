@@ -3,11 +3,16 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
+if [ -n "${SETUP_ONLY:-}" ] && [ -z "${SHOWCASE_UNCONTAINED:-}" ]; then
+    echo "error: SETUP_ONLY needs SHOWCASE_UNCONTAINED=1: the namespace ends, with its Fleet, when the script exits" >&2
+    exit 1
+fi
 if [ -z "${SHOWCASE_CONTAINED:-}" ] && [ -z "${SHOWCASE_UNCONTAINED:-}" ]; then
     uid="$(id -u)"
     exec unshare --user --map-root-user --mount --pid --fork --mount-proc sh -c '
-        mount -t tmpfs none "/run/user/$1" 2>/dev/null
-        [ -d "/tmp/tmux-$1" ] && mount -t tmpfs -o mode=700 none "/tmp/tmux-$1"
+        set -e
+        [ ! -d "/run/user/$1" ] || mount -t tmpfs none "/run/user/$1"
+        [ ! -d "/tmp/tmux-$1" ] || mount -t tmpfs -o mode=700 none "/tmp/tmux-$1"
         shift
         exec unshare --user --map-user="$0" --map-group="$(id -g "$0" 2>/dev/null || echo "$0")" \
             env -u XDG_RUNTIME_DIR -u DBUS_SESSION_BUS_ADDRESS SHOWCASE_CONTAINED=1 "$@"
@@ -93,7 +98,7 @@ make_repo() {
     git_q -C "$1" add -A
     git_q -C "$1" commit -qm init
 }
-for repo in api web docs infra; do make_repo "$HOME/$repo"; done
+for repo in api web docs infra; do make_repo "$HOME/$repo" || exit 1; done
 
 
 export TBX_SANDBOX_ROOT="$SBX"
@@ -204,14 +209,21 @@ PY
 
 CAST="$SBX/showcase.cast"
 echo "==> recording thurbox (${COLS}x${ROWS})"
+{
+    printf '#!/usr/bin/env bash\n'
+    printf 'export TERM=xterm-256color\n'
+    for var in HOME TMUX_TMPDIR XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME \
+        THURBOX_CONFIG_DIR THURBOX_DATA_DIR THURBOX_SOCKET FLEET_CONFIG PATH; do
+        printf 'export %s=%q\n' "$var" "${!var}"
+    done
+    printf 'thurbox\nclear\n'
+    printf 'printf %q\n' $'\n  $ thurbox  \e[2m# quit: Fleet keeps every agent running\e[0m\n'
+    printf 'sleep 2\nexec thurbox\n'
+} > "$SBX/bin/showcase-session" || exit 1
+chmod +x "$SBX/bin/showcase-session"
 tmux -L "$REC_SOCKET" new-session -d -x "$COLS" -y "$ROWS" -c "$HOME" -s r \
-    "env TERM=xterm-256color HOME=$HOME TMUX_TMPDIR=$TMUX_TMPDIR \
-     XDG_CONFIG_HOME=$XDG_CONFIG_HOME XDG_DATA_HOME=$XDG_DATA_HOME \
-     XDG_STATE_HOME=$XDG_STATE_HOME XDG_CACHE_HOME=$XDG_CACHE_HOME \
-     THURBOX_CONFIG_DIR=$THURBOX_CONFIG_DIR THURBOX_DATA_DIR=$THURBOX_DATA_DIR \
-     THURBOX_SOCKET=$THURBOX_SOCKET FLEET_CONFIG=$FLEET_CONFIG PATH=$PATH \
-     asciinema rec --overwrite --quiet --cols $COLS --rows $ROWS \
-     -c 'sh -c \"thurbox; clear; printf \\\"\\\\n  \\$ thurbox  \\\\033[2m# quit: Fleet keeps every agent running\\\\033[0m\\\\n\\\"; sleep 2; thurbox\"' '$CAST'"
+    "$(printf '%q ' asciinema rec --overwrite --quiet --cols "$COLS" --rows "$ROWS" \
+        -c "$SBX/bin/showcase-session" "$CAST")"
 START=$SECONDS
 MARKS="$SBX/marks"
 : > "$MARKS"
@@ -291,7 +303,7 @@ agg --font-dir "$FONT_DIR" --font-family "$FONT_FAMILY" --font-size "$FONT_SIZE"
     --fps-cap "$FPS" --theme asciinema "$TRIMMED" "$SBX/take.gif" || exit 1
 ffmpeg -y -loglevel error -i "$SBX/take.gif" -r "$FPS" -c:v libx264 -crf 16 -pix_fmt yuv420p \
     -vf "scale=$WIDTH:-2:flags=lanczos" "$SBX/take.mp4" || exit 1
-mkdir -p "$OUT/showcase"
-cp "$SBX/take.mp4" "$OUT/showcase/take.mp4"
-cp "$MARKS" "$OUT/showcase/marks.txt"
+mkdir -p "$OUT/showcase" || exit 1
+cp "$SBX/take.mp4" "$OUT/showcase/take.mp4" || exit 1
+cp "$MARKS" "$OUT/showcase/marks.txt" || exit 1
 echo "take: $OUT/showcase/take.mp4; edit with scripts/demo/edit-showcase.sh"

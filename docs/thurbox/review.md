@@ -27,14 +27,14 @@ slash matches by basename at any depth.
 - `vendor/**` — a published crate copied as released; `docs/thurbox/development.md`
   → *Cargo profiles and manifests* says why. The hunks marked `thurbox patch`
   are the exception: they are this repository's code and stay under review.
-- `media/**` — tutorial stills and Fleet's images. The demo GIFs/MP4s that
+- `media/**` — tutorial stills and Fleet's images. The demo GIFs/MP4s/WebMs that
   `scripts/demo/record*.sh` write there are gitignored and live on the `media`
   release (`scripts/demo/publish-media.sh`).
 - `website/assets/tutorial/**`, `*-poster.webp` — only the unreviewable part of
   `website/assets`: the tutorial stills that `scripts/demo/record-tutorial.sh`
   copies from `media/tutorial/`, and the committed poster frames, which are
-  rasters carrying no reviewable diff (`record-doom.sh` and `record-hero.sh`
-  produce them). Everything else there — `favicon.svg`,
+  rasters carrying no reviewable diff (`record-doom.sh`, `record-hero.sh` and
+  `edit-showcase.sh` produce them). Everything else there — `favicon.svg`,
   `logo*.svg`, `og-image.*`, the fonts — is hand-authored source and stays under
   review; an SVG is text and can carry a script element or an external
   reference.

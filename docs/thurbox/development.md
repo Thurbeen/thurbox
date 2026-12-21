@@ -392,7 +392,7 @@ To run the dev TUI against **this checkout's** `ui/` instead of a copy, ask for 
   your real, logged-in agents without polluting your real thurbox state.
 - **full (`--isolate-home`)** — also overrides `HOME` + `XDG_*`, so the env is
   hermetic and agents boot with no credentials. `scripts/demo/record-tutorial.sh`
-  uses it (via `tbx_sandbox_init_full`); `record-hero.sh` sets its own `HOME`,
+  uses it (via `tbx_sandbox_init_full`); `record-hero.sh` and `record-showcase.sh` set their own `HOME`,
   and `record-doom.sh` keeps the real `HOME`.
 
 **Profile lifetimes:**

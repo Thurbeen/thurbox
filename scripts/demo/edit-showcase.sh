@@ -23,7 +23,15 @@ for f in "$TAKE" "$MARKS" "$FONT" "$BOLD"; do
 done
 
 read -r W H < <(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0:s=x "$TAKE" | tr x ' ')
-at() { echo $(($(awk -v m="$1" '$1 == m { print $2 }' "$MARKS") - BOOT_SECS)); }
+at() {
+    local second
+    second="$(awk -v m="$1" '$1 == m { print $2 }' "$MARKS")"
+    [ -n "$second" ] || {
+        echo "error: no mark '$1' in $MARKS" >&2
+        exit 1
+    }
+    echo $((second - BOOT_SECS))
+}
 
 label() {
     local text="$1" from="$2" to="$3"
