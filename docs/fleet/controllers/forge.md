@@ -406,8 +406,11 @@ method reads the clock, disk, environment, forge or runtime itself.
 ### Fields this controller reads and owns
 
 `status.declared` is the worker's, one item per `fleet declare`. Each item
-is a JSON object with a required string `kind` and nothing else validated,
-so other tools can declare their own facts through the same verb. This
+is a JSON object with a required string `kind`. `fleet declare` also checks
+an `Artifact` and a `Comment` that names a thread, see
+[Artifacts and threads](../artifact.md), and refuses a known kind written in
+another case. It validates nothing else, so other tools can declare their
+own facts through the same verb. This
 controller reads items whose `kind` is `ChangeRequest` and ignores the rest.
 The item `fleet declare --change-request` writes:
 
@@ -603,7 +606,8 @@ a generation it has not seen.
    A repeated URL is a no-op.
 
 `fleet declare TASK --json '{"kind": "…", …}'` appends any object with a
-string `kind`; Fleet validates nothing else and this controller ignores
+string `kind`; Fleet checks only an `Artifact`, a `Comment` that names a
+thread and the case of a known kind, and this controller ignores
 kinds it does not know; the same object again is a no-op. Both forms are
 accepted after the brief has a receipt and before deletion, and conclude
 nothing; the Task is checked before any ChangeRequest is created, so an

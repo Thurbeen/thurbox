@@ -29,7 +29,7 @@ navScrolled: true
       <li>Register the plugin under <code>[plugins]</code> in the manager's Fleet config. Its README gives the <code>program</code> and the other fields.</li>
       <li>Check that Fleet sees its kinds, then apply objects of those kinds.</li>
     </ol>
-    <pre data-title="fleet.toml"><code class="language-toml">[plugins.fleet-tickets]
+    <pre data-title="config.toml"><code class="language-toml">[plugins.fleet-tickets]
 program = "/opt/fleet-plugins/fleet-tickets/bin/tickets"
 cwd = "/opt/fleet-plugins/fleet-tickets"</code></pre>
     <pre data-title="Check"><code class="language-bash">fleet list plugins --json</code></pre>

@@ -12,7 +12,7 @@ that decision through the store and runtime ports.
 | [Session](../resources/session.md) | What is the agent a Task runs, and what does `sessionState` say about it? |
 | [TaskConfig](../resources/task-config.md) | How do reusable defaults and frozen launches work? |
 | [EnvProvider](../resources/env-provider.md) | How do stored/file/command environment sources work? |
-| [Native config](../configuration.md#native-fleet-configuration-fleettoml) | How do I configure the store, runtime and model variables? |
+| [Native config](../configuration.md#native-fleet-configuration-configtoml) | How do I configure the store, runtime and model variables? |
 | [State machine](#task-state-machine) | Which transitions, retries and recovery paths are possible? |
 | [Interface](#task-controller-interface) | What are the inputs, outputs, ports and write ordering? |
 | [Overall architecture](../architecture.md) | Where does this controller fit in Fleet? |

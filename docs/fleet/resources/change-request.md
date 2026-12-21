@@ -32,7 +32,7 @@ settles, unless you set `settledTtlMs` in its spec. See [Retention](#retention).
 ```
 
 The URL's host must be under `[forge.hosts]` in
-[`fleet.toml`](../configuration.md#the-forge-section). Without a name, Fleet
+[`config.toml`](../configuration.md#the-forge-section). Without a name, Fleet
 derives one: `cr-` and 12 hex digits of the SHA-256 of
 `<kind>/<host>/<project>/<id>`. `fleet apply` prints it.
 

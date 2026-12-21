@@ -461,10 +461,12 @@ ChangeRequest. Guarantees, each with its test in `forge_controller`,
   verified) and appends `{kind, url, name}` to `status.declared` as
   `worker`, with CAS; a repeated URL, or any URL of the same change, is a
   no-op. `--json OBJECT` appends any
-  object with a string `kind`. Both need a brief receipt and refuse a
-  deleting Task, and an ineligible Task creates no orphan; a crash between
-  the two steps leaves a ChangeRequest nobody follows, which the next
-  `declare` of that URL finds.
+  object with a string `kind`, after the checks of
+  [Artifacts and threads](artifact.md) on an `Artifact` and a `Comment` that
+  names a thread; it refuses a known kind written in another case. Both
+  need a brief receipt and refuse a deleting Task, and an ineligible Task
+  creates no orphan; a crash between the two steps leaves a ChangeRequest
+  nobody follows, which the next `declare` of that URL finds.
 - **Join at the present.** A declaration whose object is Known with a `ref`
   gets an entry with the object's `uid` and `cursor = revision`, and one
   message holding the whole snapshot, under
@@ -1755,7 +1757,7 @@ its own through `fleet-exec` and relays it as the terminal stream on its stdin
 and stdout, until the view detaches or the command exits.
 
 The config file is versioned TOML; relative paths are relative to it, and
-[configuration](configuration.md#native-fleet-configuration-fleettoml) owns its
+[configuration](configuration.md#native-fleet-configuration-configtoml) owns its
 fields. This one runs the fake runtime, and the test
 `the_contract_examples_apply_as_written` applies it with the Task below:
 

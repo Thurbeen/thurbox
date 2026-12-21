@@ -242,7 +242,7 @@ every session is a Fleet Task, and thurbox keeps no session rows.
 #### T4. Logging never touches stdout
 
 Stdout belongs to the TUI. All diagnostic output goes to the log file
-at `~/.local/share/thurbox/thurbox.log`.
+at `~/.local/share/thurbox/thurbox.log.<date>`.
 
 ### Fleet
 

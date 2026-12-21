@@ -649,7 +649,7 @@ On the Discord side, the operator does these steps:
    Grant the six permissions below on the route's channels
    ([permissions](https://docs.discord.com/developers/topics/permissions#permissions-bitwise-permission-flags)).
 5. Enable Developer Mode in the Discord client. Copy the guild id, the bot user
-   id and the channel ids into `fleet.toml`.
+   id and the channel ids into Fleet's `config.toml`.
 
 | Permission | Bit | Why |
 | --- | --- | --- |
@@ -661,7 +661,7 @@ On the Discord side, the operator does these steps:
 | `ADD_REACTIONS` | `1 << 6` | Add the queued, working and replied reactions. Discord asks for it only when nobody has reacted with that emoji yet ([create reaction](https://docs.discord.com/developers/resources/message#create-reaction)). |
 
 Fleet never passes the token to the listener. The listener never reads Fleet's
-curl config. No token appears in `fleet.toml`, in an envelope, in a heartbeat,
+curl config. No token appears in Fleet's `config.toml`, in an envelope, in a heartbeat,
 in a record or in a log.
 
 The listener is a program outside Fleet. It does these things:

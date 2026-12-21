@@ -152,7 +152,7 @@ an argument list.
 - A [Task](task.md) names a TaskConfig in `spec.configRef`.
 - A TaskConfig names [EnvProviders](env-provider.md) in `spec.envFrom`.
 - A TaskConfig is a resource, separate from
-  [`fleet.toml`](../configuration.md#native-fleet-configuration-fleettoml).
+  [`config.toml`](../configuration.md#native-fleet-configuration-configtoml).
   A Task with no `configRef` takes [the default TaskConfig](#the-default-taskconfig).
 
 ## Commands

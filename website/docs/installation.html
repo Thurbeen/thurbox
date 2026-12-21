@@ -569,8 +569,9 @@ fleet integration uninstall --all</code></pre>
             scripts also ship <code>fleet</code>, <code>runtime-mux</code>,
             <code>runtime-herdr</code> and <code>workspace-git</code>.
           </p>
-          <pre data-wrap><code class="language-bash"># install.sh: the six programs and the LICENSE beside them, in ~/.local/bin or your INSTALL_DIR
-cd ~/.local/bin &amp;&amp; rm -f thurbox thurbox-cli fleet runtime-mux runtime-herdr workspace-git LICENSE
+          <pre data-wrap><code class="language-bash"># install.sh: six links in ~/.local/bin or your INSTALL_DIR, and the releases in ../lib/thurbox beside it
+cd ~/.local/bin &amp;&amp; rm -f thurbox thurbox-cli fleet runtime-mux runtime-herdr workspace-git
+rm -rf ~/.local/lib/thurbox
 
 brew uninstall thurbox          # Homebrew
 paru -R thurbox-bin             # Arch (AUR), prebuilt package
