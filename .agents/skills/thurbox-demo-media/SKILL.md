@@ -57,6 +57,23 @@ change, since Doom flashes the whole view red when the player is hit.
 `DOOM_PLUGIN_SRC` points the install at a local checkout of the mod instead of
 the GitHub clone, and `FONT_DIR`/`FONT_FAMILY` choose agg's fonts.
 
+**The website's "See it run" clip is the showcase.** `scripts/demo/record-showcase.sh`
+records one take of the real TUI under asciinema and writes it to
+`media/showcase/take.mp4`, with the second of each scene in
+`media/showcase/marks.txt`. `scripts/demo/edit-showcase.sh` adds the title and
+closing cards and the scene labels. It writes `media/thurbox-showcase.{mp4,webm}`
+and `website/assets/thurbox-showcase-poster.webp`. Re-run only the edit to
+change the cards or labels. The agents are a stand-in:
+`scripts/demo/showcase-agent.sh` is the program of a `showcase` harness profile
+in the scratch Fleet. It plays the scene file named after its Task, and it uses
+no agent CLI and no quota. A scene file waits on a cue file, so the recorder
+decides when the agent asks its Question or starts its child Tasks. The
+recorder runs in its own user, PID and mount namespace. That namespace hides
+`/tmp/tmux-<uid>` and `/run/user/<uid>`. Without it, the scratch Fleet ended the
+Fleet session that ran the recorder, twice. `SHOWCASE_UNCONTAINED=1` skips the
+namespace. The recorder also refuses a `FLEET_CONFIG` outside its sandbox,
+because the agent creates Tasks with `fleet apply`.
+
 **The herdr guide's clip is a GUI recording.** `scripts/demo/record-herdr.sh`
 writes `media/herdr-fleet-vega.{mp4,gif}`, the clip at the top of
 `docs/runtime/herdr-users.md`. It records herdr's desktop app on a private Xvfb
