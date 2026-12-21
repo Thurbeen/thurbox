@@ -91,7 +91,7 @@ failing check.
 | `~/.local/share/thurbox/notify-dedupe.json` | JSON | `thurbox-cli notify send --key` | each keyed send | each dedupe key and when its hold ends; expired holds are dropped on the next keyed send. Rewritten whole under a lock (`notify-dedupe.json.lock`) |
 | `~/.local/share/thurbox/perf.json` | JSON | thurbox, while perf timing is on | each perf window | the perf snapshot `thurbox-cli perf` prints |
 | `~/.local/share/thurbox/thurbox.db.migrated` | text | `thurbox-cli migrate` | startup | marks that a run imported each session and automation of the 2.x `thurbox.db` that it can import; while `thurbox.db` exists without it, thurbox names `thurbox-cli migrate` at startup ([Migrating to v3](../migrating-to-v3.md#3-start-your-work-again-as-tasks)) |
-| `~/.local/share/thurbox/thurbox.log` | text | thurbox | — | logs (incl. config warnings). Rotated daily into `thurbox.log.<date>`; the 30 most recent are kept and older ones deleted at startup |
+| `~/.local/share/thurbox/thurbox.log.<date>` | text | thurbox | — | logs (incl. config warnings). One file per day; the 30 most recent are kept and older ones deleted at startup |
 
 Before mods were mods, these files had other names: `ui/plugins/`,
 `ui/plugins.toml`, `ui/plugins.lock` and `plugin-state.json`. thurbox moves
