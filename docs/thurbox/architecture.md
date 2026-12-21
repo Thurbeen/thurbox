@@ -1261,7 +1261,7 @@ One repository keeps a change across components in one change and one CI.
 version 2 has landed: each request names a place, and `manifest` reports
 places. Fleet's config declares places, and its `[hosts]` table is gone.
 thurbox reads no `hosts.toml`: its companion shell opens through Fleet.
-`runtime-mux` places over ssh and WSL are planned.
+`runtime-mux` runs places over ssh and WSL.
 
 **Choice**: a host is a place of a runtime.
 

@@ -119,7 +119,7 @@ docs/
 │   ├── README.md              its index
 │   ├── architecture.md        components, ports, flow, views (+ .svg)
 │   ├── contracts.md           guarantees and their tests
-│   ├── configuration.md       init, fleet.toml, environment
+│   ├── configuration.md       init, config.toml, environment
 │   ├── integration.md · plugins.md · connectors.md · signal-contract.md
 │   ├── controllers/           one page per controller (+ its state-machine .svg)
 │   └── resources/             one page per resource kind

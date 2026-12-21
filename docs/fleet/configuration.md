@@ -3,7 +3,7 @@
 ## Initialization and `fleet up`
 
 `fleet init` writes the native config. `fleet up` keeps every due Task
-reconciling. This page owns their behaviour. The [native Fleet TOML](#native-fleet-configuration-fleettoml)
+reconciling. This page owns their behaviour. The [native Fleet TOML](#native-fleet-configuration-configtoml)
 reference owns the config fields.
 
 ### Prerequisites
@@ -359,7 +359,7 @@ sessions.
 
 ### Configuration and customization
 
-Reference: [native Fleet TOML](#native-fleet-configuration-fleettoml),
+Reference: [native Fleet TOML](#native-fleet-configuration-configtoml),
 [Task](resources/task.md), [TaskConfig](resources/task-config.md),
 [EnvProvider](resources/env-provider.md), and
 [environment JSON](#environment-json-file-and-command-output).
@@ -491,7 +491,7 @@ creator label. Worker results remain the worker's responsibility. Plugin
 programs run as the manager user; controller environment scrubbing is a
 purity contract, not a sandbox.
 
-## Native Fleet configuration (fleet.toml)
+## Native Fleet configuration (config.toml)
 
 The native versioned TOML file selects a resource store, runtimes and hosts,
 and the forges ChangeRequests are read from. It is separate
@@ -1176,7 +1176,7 @@ workspace, so a route carries both.
 An [EnvProvider](resources/env-provider.md) file source reads a UTF-8 JSON
 object whose values are strings. Command sources must emit this same format
 on stdout and exit zero. This is environment data, separate from Fleet's
-[native TOML configuration](#native-fleet-configuration-fleettoml) and JSON resource manifests.
+[native TOML configuration](#native-fleet-configuration-configtoml) and JSON resource manifests.
 
 Save this example as `agent-env.json` in a private manager-local directory:
 

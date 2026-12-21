@@ -223,7 +223,7 @@ running:
 | [contracts.md](contracts.md) | What each part guarantees, and which tests hold it to that |
 | [artifact.md](artifact.md) | Artifacts and threads: a plan, design, doc or report a worker declares, and the feedback on it |
 | [attention.md](attention.md) | `fleet attention`: the list of places where a person must act |
-| [configuration.md](configuration.md) | `fleet init`, `fleet up`, every `fleet.toml` field, the environment file |
+| [configuration.md](configuration.md) | `fleet init`, `fleet up`, every `config.toml` field, the environment file |
 | [integration.md](integration.md) | `fleet integration`: the hooks Fleet installs for an agent that takes none at launch |
 | [plugins.md](plugins.md) | Write a plugin: a new kind and its controller, step by step, with a working example |
 | [connectors.md](connectors.md) | Write a gateway connector: a chat platform in a program outside Fleet, with a reference connector |

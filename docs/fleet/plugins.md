@@ -99,7 +99,7 @@ echo '{"protocol":1,"plugin":"files","call":"observe","id":"observe","probe":{"i
 
 ## Step 2: register it
 
-Add the plugin to `fleet.toml`. The key is the plugin's name, and the
+Add the plugin to Fleet's `config.toml`. The key is the plugin's name, and the
 manifest's `name` must be the same. `program` and `cwd` are absolute paths
 on the manager. Fleet runs the program directly, with no shell.
 

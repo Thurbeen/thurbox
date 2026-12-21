@@ -34,7 +34,7 @@ Question. Apply one yourself to mirror a thread before anyone writes in it.
 
 The account and the route must be in the
 [`[gateway]` section](../configuration.md#the-gateway-section) of
-`fleet.toml`. Fleet derives the name: `conv-` and 12 hex digits of the
+Fleet's `config.toml`. Fleet derives the name: `conv-` and 12 hex digits of the
 SHA-256 of `<account>/<address>`. A manifest that gives another name is
 refused, so one thread names one object.
 
