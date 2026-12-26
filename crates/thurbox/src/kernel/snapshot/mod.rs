@@ -58,6 +58,34 @@ pub struct SessionRow {
     pub deleting: Option<Deleting>,
     pub state_why: Option<String>,
     pub keep_alive: bool,
+    pub recovery: Option<Recovery>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Recovery {
+    Restoring,
+    Waiting,
+    AtRest,
+    Held,
+    Failing,
+    HarnessUnknown,
+    CannotResume,
+    Ended,
+}
+
+impl Recovery {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Restoring => "restoring",
+            Self::Waiting => "waiting",
+            Self::AtRest => "at_rest",
+            Self::Held => "held",
+            Self::Failing => "failing",
+            Self::HarnessUnknown => "harness_unknown",
+            Self::CannotResume => "cannot_resume",
+            Self::Ended => "ended",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

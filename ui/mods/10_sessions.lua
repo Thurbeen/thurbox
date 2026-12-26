@@ -71,8 +71,9 @@ local function agent_status(session)
     end
     return "unreachable", nil
   end
-  if session.state_why then
-    return session.state_why, nil
+  local state_text = session_model.state_text(session)
+  if state_text then
+    return state_text, nil
   end
   local detail = source_detail(session)
   if detail then
@@ -195,7 +196,7 @@ end
 
 local function session_line(item, layout, elapsed, is_selected, work, search)
   local session = item.session
-  local spec = ui.status(session.status, elapsed, ui.printing(session.id), session.status_source)
+  local spec = ui.session_status(session, elapsed, ui.printing(session.id))
   local glyph, glyph_color, glyph_dim = spec.glyph, spec.color, spec.dim
   local width = layout.width
   local reason, action = agent_status(session)
@@ -421,6 +422,24 @@ end
 
 local function sessions()
   return thurbox and thurbox.sessions or {}
+end
+
+local NOT_STARTABLE = {
+  restoring = " is already being restored by Fleet",
+  waiting = " comes back once Fleet runs",
+  failing = " is tried again every 30 seconds while Fleet runs",
+  held = " is held: set its spec.dispatch to true first",
+}
+
+local MANY_RESTORING = 2
+
+local function panel_title()
+  local rows = sessions()
+  local restoring = session_model.restoring(rows)
+  if restoring < MANY_RESTORING then
+    return "Sessions"
+  end
+  return "Restoring " .. restoring .. " of " .. #rows .. " sessions"
 end
 
 local function focus_new_session()
@@ -1088,7 +1107,7 @@ pane = {
     layout.column = action_column(items, layout)
 
     return ui.panel({
-      title = "Sessions",
+      title = panel_title(),
       focused = ctx.focused,
       body = ui.list({
         items = items,
@@ -1420,6 +1439,10 @@ pane = {
       local revival = session_model.revival(session)
       if session.starting then
         command("message", { text = (session.name or "this session") .. " is already starting" })
+      elseif NOT_STARTABLE[session.recovery] then
+        command("message", {
+          text = (session.name or "this session") .. NOT_STARTABLE[session.recovery],
+        })
       elseif revival == "start" then
         command("start", { session = id })
       elseif revival == "recreate" then

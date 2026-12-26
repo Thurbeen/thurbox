@@ -59,11 +59,23 @@ A row that does not run carries `state_why`, which `state_why` in
 <reason>` (any state), `paused · idle`, `paused · on request`, `paused · resuming`, `stopped · outside Fleet`, `lost ·
 window gone`, `lost · cannot resume`, `lost · revive failed` or `gone ·
 session ended`. The sessions
-pane prints it after the name. `s` on the list (or Start in its menu) sends
+pane prints it after the name.
+
+A lost or gone row also carries `recovery`, what Fleet does about it
+(`recovery` in the same file; the table is in `docs/thurbox/features.md` →
+After a reboot). `restoring` is only for a session Fleet revives by itself, and
+`FleetWatch::poll` turns it into `waiting` while the Fleet is not `up`. When
+`TaskController::lost` or `concluded` changes what it revives, change
+`recovery` with it. The panes draw the words and the dot from it
+(`session_model.state_text`, `ui.session_status`) in place of `state_why` and
+`status`, whose published values stay. The animation clock runs while a row is
+`restoring`.
+
+`s` on the list (or Start in its menu) sends
 the `start` command, which runs `fleet attach --wake --json <task>`: Fleet's
 controller resumes the paused agent. `session_model.revival` (in
 `ui/lib/session_model.lua`) says which rows `s` starts: a stopped row and a
-lost one whose window is gone; `lost · cannot resume` and `gone` rows cannot
+lost one; `cannot_resume` and `ended` rows cannot
 come back. `p` (or Pause in the menu) asks `60_confirm` to issue the `pause`
 command, which runs `fleet pause <task>` and needs the `sessions` capability;
 `sessions.pause` refuses a row whose agent does not run (stopped, lost, or no
