@@ -2527,3 +2527,26 @@ fn removing_a_mod_that_only_accepts_a_topic_names_no_one_to_clean_up() {
         removed.human
     );
 }
+
+#[test]
+fn installs_run_at_once_all_keep_their_entries() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = home.path().join("ui");
+    std::fs::create_dir_all(&ui).expect("mkdir");
+    let sources: Vec<PathBuf> = (0..8)
+        .map(|n| package(home.path(), &format!("atonce{n}"), "1.0.0", "x"))
+        .collect();
+
+    std::thread::scope(|scope| {
+        for src in &sources {
+            scope.spawn(|| {
+                thurbox::kernel::packages::install(&ui, &src.display().to_string(), None, None)
+                    .expect("install");
+            });
+        }
+    });
+
+    let spec = thurbox::kernel::packages::read_spec(&ui).expect("spec");
+    let lock = thurbox::kernel::packages::read_lock(&ui).expect("lock");
+    assert_eq!((spec.mods.len(), lock.mods.len()), (8, 8));
+}

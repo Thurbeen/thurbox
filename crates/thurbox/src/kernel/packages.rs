@@ -861,7 +861,20 @@ fn install_repository(
     })
 }
 
+fn locked<T>(dir: &Path, change: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    crate::paths::with_file_lock(dir, change).map_err(|e| format!("{}: {e}", dir.display()))?
+}
+
 pub fn install(
+    dir: &Path,
+    src: &str,
+    as_file: Option<&str>,
+    pin: Option<&str>,
+) -> Result<EntryReport, String> {
+    locked(dir, || install_locked(dir, src, as_file, pin))
+}
+
+fn install_locked(
     dir: &Path,
     src: &str,
     as_file: Option<&str>,
@@ -996,6 +1009,10 @@ fn record_repository(
 }
 
 pub fn sync(dir: &Path) -> Result<Vec<EntryReport>, String> {
+    locked(dir, || sync_locked(dir))
+}
+
+fn sync_locked(dir: &Path) -> Result<Vec<EntryReport>, String> {
     let spec = read_spec(dir)?;
     let mut lock = read_lock(dir)?;
     let mut reports = withdraw_stale(dir, &spec, &mut lock, |_| true)?;
@@ -1066,6 +1083,10 @@ fn withdraw_stale(
 }
 
 pub fn update(dir: &Path, key: Option<&str>) -> Result<Vec<EntryReport>, String> {
+    locked(dir, || update_locked(dir, key))
+}
+
+fn update_locked(dir: &Path, key: Option<&str>) -> Result<Vec<EntryReport>, String> {
     let key = key.map(|key| entry_key(dir, key)).transpose()?;
     let key = key.as_deref();
     let spec = read_spec(dir)?;
@@ -1128,6 +1149,10 @@ pub fn update(dir: &Path, key: Option<&str>) -> Result<Vec<EntryReport>, String>
 }
 
 pub fn remove(dir: &Path, key: &str) -> Result<EntryReport, String> {
+    locked(dir, || remove_locked(dir, key))
+}
+
+fn remove_locked(dir: &Path, key: &str) -> Result<EntryReport, String> {
     let removed = remove_from_spec(dir, &entry_key(dir, key)?)?;
     let mut lock = read_lock(dir)?;
     let record = lock.forget(&removed.file);
