@@ -49,7 +49,7 @@ jobs:
       - name: Download demo videos into website assets
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release download media --repo "${{ github.repository }}" --pattern '*.mp4' --dir website/assets
+        run: gh release download media --repo "${{ github.repository }}" --pattern '*.mp4' --pattern '*.webm' --dir website/assets
 
       - name: Install dependencies
         run: npm ci
