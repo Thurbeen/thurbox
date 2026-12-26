@@ -861,8 +861,11 @@ fn install_repository(
     })
 }
 
+// The lock (`.commands.lock`) sits inside the directory: every path to it, a
+// symlink included, shares one lock, and only the directory has to be writable.
 fn locked<T>(dir: &Path, change: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
-    crate::paths::with_file_lock(dir, change).map_err(|e| format!("{}: {e}", dir.display()))?
+    crate::paths::with_file_lock(&dir.join(".commands"), change)
+        .map_err(|e| format!("{}: {e}", dir.display()))?
 }
 
 pub fn install(
