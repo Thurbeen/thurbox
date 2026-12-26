@@ -2527,3 +2527,79 @@ fn removing_a_mod_that_only_accepts_a_topic_names_no_one_to_clean_up() {
         removed.human
     );
 }
+
+#[test]
+fn installs_run_at_once_all_keep_their_entries() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = home.path().join("ui");
+    std::fs::create_dir_all(&ui).expect("mkdir");
+    let sources: Vec<PathBuf> = (0..8)
+        .map(|n| package(home.path(), &format!("atonce{n}"), "1.0.0", "x"))
+        .collect();
+
+    let start = std::sync::Barrier::new(sources.len());
+    std::thread::scope(|scope| {
+        for src in &sources {
+            let (ui, start) = (&ui, &start);
+            scope.spawn(move || {
+                start.wait();
+                thurbox::kernel::packages::install(ui, &src.display().to_string(), None, None)
+                    .expect("install");
+            });
+        }
+    });
+
+    let spec = thurbox::kernel::packages::read_spec(&ui).expect("spec");
+    let lock = thurbox::kernel::packages::read_lock(&ui).expect("lock");
+    assert_eq!((spec.mods.len(), lock.mods.len()), (8, 8));
+}
+
+#[cfg(unix)]
+#[test]
+fn an_install_through_a_symlink_waits_for_the_directorys_lock() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let ui = home.path().join("ui");
+    let link = home.path().join("link");
+    std::fs::create_dir_all(&ui).expect("mkdir");
+    std::os::unix::fs::symlink(&ui, &link).expect("symlink");
+    let src = package(home.path(), "waits", "1.0.0", "x");
+    let held = std::fs::File::create(ui.join(".commands.lock")).expect("lock file");
+    held.lock().expect("lock");
+
+    let early = std::thread::scope(|scope| {
+        let (done, finished) = std::sync::mpsc::channel();
+        scope.spawn(move || {
+            let src = src.display().to_string();
+            done.send(thurbox::kernel::packages::install(&link, &src, None, None).map(drop))
+        });
+        let early = finished.recv_timeout(std::time::Duration::from_secs(2));
+        drop(held);
+        if early.is_err() {
+            finished.recv().expect("result").expect("install");
+        }
+        early.is_ok()
+    });
+
+    assert!(!early, "the install finished while the lock was held");
+    let lock = thurbox::kernel::packages::read_lock(&ui).expect("lock");
+    assert_eq!(lock.mods.len(), 1);
+}
+
+// Root may write anywhere, so this only tells something for another user.
+#[cfg(unix)]
+#[test]
+fn an_install_needs_no_write_access_beside_the_directory() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = tempfile::tempdir().expect("tempdir");
+    let mount = home.path().join("mnt");
+    let ui = mount.join("ui");
+    std::fs::create_dir_all(&ui).expect("mkdir");
+    let src = package(home.path(), "readonly", "1.0.0", "x");
+    let mode = |bits| std::fs::set_permissions(&mount, std::fs::Permissions::from_mode(bits));
+    mode(0o555).expect("chmod");
+
+    let installed = thurbox::kernel::packages::install(&ui, &src.display().to_string(), None, None);
+    mode(0o755).expect("chmod back");
+
+    installed.expect("install");
+}
