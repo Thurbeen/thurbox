@@ -1,6 +1,6 @@
 ---
 name: thurbox-demo-media
-description: Generating thurbox's demo media: the hero demo recorder (scripts/demo/record-hero.sh, asciinema), the asciinema-based doom easter-egg recorder, and the tutorial screenshot recorder whose stills and prose must change together. Use when re-recording or editing demo GIFs/MP4s, the website media, or the tutorial screenshots.
+description: Generating thurbox's demo media: the hero demo recorder (scripts/demo/record-hero.sh, asciinema), the asciinema-based doom easter-egg recorder, the website showcase recorder (scripts/demo/record-showcase.sh with a stand-in agent, then edit-showcase.sh), and the tutorial screenshot recorder whose stills and prose must change together. Use when re-recording or editing demo GIFs/MP4s/WebMs, the website media, or the tutorial screenshots.
 ---
 
 # Thurbox demo videos and screenshots
@@ -23,11 +23,11 @@ own, and agg 1.x draws no text at all when the Noto family is named too.
 The README GIF is a second agg pass at a smaller font, not an ffmpeg re-encode,
 which turned agg's change-only frames into ~66 MB of full frames.
 
-**Recordings are not committed.** `media/*.gif` and `media/*.mp4` are
-gitignored. After recording, run `scripts/demo/publish-media.sh [FILE...]`. It
+**Recordings are not committed.** `media/*.gif`, `media/*.mp4`, `media/*.webm`
+and `media/showcase/` are gitignored. After recording, run `scripts/demo/publish-media.sh [FILE...]`. It
 replaces the assets on the `media` GitHub release (a prerelease, so the update
-check ignores it) and dispatches `pages.yml`, which downloads the MP4s into
-`website/assets/`. The README links the hero GIF at
+check ignores it) and dispatches `pages.yml`, which downloads the MP4s and WebMs
+into `website/assets/`. The README links the hero GIF at
 `https://github.com/Thurbeen/thurbox/releases/download/media/<file>`. A
 replaced asset has no history: keep a copy if you may want the old take back.
 `cd.yml` finds the last release with `git describe --match 'v*'` so the
@@ -37,10 +37,10 @@ A fresh checkout has no recordings. For a local website preview
 (`npm run dev:website`), fetch the videos the deploy uses:
 
 ```bash
-gh release download media --pattern '*.mp4' --dir website/assets --clobber
+gh release download media --pattern '*.mp4' --pattern '*.webm' --dir website/assets --clobber
 ```
 
-`.github/workflows/pages.yml` copies the mp4s into `website/assets/` at deploy time
+`.github/workflows/pages.yml` copies the mp4s and webms into `website/assets/` at deploy time
 and `README.md` embeds the hero GIF, so regenerating them propagates everywhere. A
 clip whose dimensions change also changes the `width`/`height` on its `<video>`
 in `website/`, or the page reflows when it decodes.
@@ -56,6 +56,23 @@ retime the phase variables from. Check which frame becomes the poster after any
 change, since Doom flashes the whole view red when the player is hit.
 `DOOM_PLUGIN_SRC` points the install at a local checkout of the mod instead of
 the GitHub clone, and `FONT_DIR`/`FONT_FAMILY` choose agg's fonts.
+
+**The website's "See it run" clip is the showcase.** `scripts/demo/record-showcase.sh`
+records one take of the real TUI under asciinema and writes it to
+`media/showcase/take.mp4`, with the second of each scene in
+`media/showcase/marks.txt`. `scripts/demo/edit-showcase.sh` adds the title and
+closing cards and the scene labels. It writes `media/thurbox-showcase.{mp4,webm}`
+and `website/assets/thurbox-showcase-poster.webp`. Re-run only the edit to
+change the cards or labels. The agents are a stand-in:
+`scripts/demo/showcase-agent.sh` is the program of a `showcase` harness profile
+in the scratch Fleet. It plays the scene file named after its Task, and it uses
+no agent CLI and no quota. A scene file waits on a cue file, so the recorder
+decides when the agent asks its Question or starts its child Tasks. The
+recorder runs in its own user, PID and mount namespace. That namespace hides
+`/tmp/tmux-<uid>` and `/run/user/<uid>`. Without it, the scratch Fleet ended the
+Fleet session that ran the recorder, twice. `SHOWCASE_UNCONTAINED=1` skips the
+namespace. The recorder also refuses a `FLEET_CONFIG` outside its sandbox,
+because the agent creates Tasks with `fleet apply`.
 
 **The herdr guide's clip is a GUI recording.** `scripts/demo/record-herdr.sh`
 writes `media/herdr-fleet-vega.{mp4,gif}`, the clip at the top of
