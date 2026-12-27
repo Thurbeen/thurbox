@@ -13,8 +13,9 @@ const TYPES = {
 
 export async function openPage(root, start, beforeLoad, argument) {
   const server = http.createServer(async (request, response) => {
-    const file = path.join(root, decodeURIComponent(request.url.split('?')[0]));
     try {
+      const file = path.join(root, decodeURIComponent(request.url.split('?')[0]));
+      if (path.relative(root, file).startsWith('..')) throw new Error(`outside ${root}: ${file}`);
       const body = await readFile(file);
       response.setHeader('content-type', TYPES[path.extname(file)] ?? 'application/octet-stream');
       response.end(body);

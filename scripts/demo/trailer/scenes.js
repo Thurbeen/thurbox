@@ -319,13 +319,17 @@ window.setup = async () => {
     '<svg style="width:100%;height:100%"',
   );
 };
+const neverBackwards = (keys) => {
+  let latest = 0;
+  return keys.map(([at, source]) => [at, (latest = Math.max(latest, source))]);
+};
 window.at = async (time) => {
   const s = scenes.findLast((x) => time >= x.at),
     t = time - s.at;
   let real = 0,
     rate = 0;
   if (s.src) {
-    const k = s.src();
+    const k = neverBackwards(s.src());
     let i = 0;
     while (i < k.length - 2 && t >= k[i + 1][0]) i++;
     const [[a, x], [b, y]] = [k[i], k[i + 1]];

@@ -30,8 +30,7 @@ require_clean_start() {
   for tool in asciinema bwrap claude git jq node nsenter thurbox tmux; do
     command -v "$tool" >/dev/null || die "$tool is not installed"
   done
-  [ -f "$CLAUDE_HOME/.claude.json" ] ||
-    die "$CLAUDE_HOME has no .claude.json: name a logged-in Claude config folder in CLAUDE_CONFIG_DIR"
+  [ -d "$CLAUDE_HOME" ] || die "$CLAUDE_HOME is missing: log in with claude, or name its folder in CLAUDE_CONFIG_DIR"
   [[ "$WORK" != *[[:space:]\']* ]] || die "WORK must not hold spaces or quotes: $WORK"
   ! outer_tmux has-session 2>/dev/null || die "another take is running on the tmux socket $SOCKET"
   [ ! -e "$WORK" ] || die "$WORK holds an earlier take: move it away, or name another folder in WORK"
@@ -153,6 +152,17 @@ run_box() {
     --clearenv "${setenv[@]}" --chdir "$BOX_HOME" bash "$BOX_HOME/serve.sh"
 }
 
+state_mount_point=""
+ensure_state_mount_point() {
+  if [ ! -e "$CLAUDE_HOME/.claude.json" ]; then
+    state_mount_point="$CLAUDE_HOME/.claude.json"
+    touch "$state_mount_point"
+  fi
+}
+stop_box() {
+  outer_tmux kill-server 2>/dev/null || true
+  if [ -n "$state_mount_point" ] && [ ! -s "$state_mount_point" ]; then rm -f "$state_mount_point"; fi
+}
 start_box() {
   outer_tmux new-session -d -s box -x 100 -y 20 "WORK='$WORK' '$0' --box 2>'$WORK/box/error.log'"
   for _ in $(seq 360); do
@@ -314,7 +324,8 @@ case "${1:-}" in
   *)
     require_clean_start
     prepare_home
-    trap 'outer_tmux kill-server 2>/dev/null || true' EXIT
+    trap stop_box EXIT
+    ensure_state_mount_point
     start_box
     start_recording
     ask_and_watch
