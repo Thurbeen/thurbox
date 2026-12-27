@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT="$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
 SRC="$ROOT/scripts/demo/trailer"
-WORK="${WORK:-$ROOT/media/trailer}"
+WORK="$(realpath -m "${WORK:-$ROOT/media/trailer}")"
 VEGA_TAG="${VEGA_TAG:-v0.12.0}"
 THURSTACK_TAG="${THURSTACK_TAG:-v0.22.0}"
 THURBOX_BIN="${THURBOX_BIN:-$(dirname "$(readlink -f "$(command -v thurbox)")")}"
@@ -30,6 +30,10 @@ require_clean_start() {
   for tool in asciinema bwrap claude git jq node nsenter thurbox tmux; do
     command -v "$tool" >/dev/null || die "$tool is not installed"
   done
+  [ -f "$CLAUDE_HOME/.claude.json" ] ||
+    die "$CLAUDE_HOME has no .claude.json: name a logged-in Claude config folder in CLAUDE_CONFIG_DIR"
+  [[ "$WORK" != *[[:space:]\']* ]] || die "WORK must not hold spaces or quotes: $WORK"
+  ! outer_tmux has-session 2>/dev/null || die "another take is running on the tmux socket $SOCKET"
   [ ! -e "$WORK" ] || die "$WORK holds an earlier take: move it away, or name another folder in WORK"
 }
 
@@ -106,6 +110,8 @@ RC
   echo "demo:x:$(id -g):" >"$WORK/box/group"
   echo '127.0.0.1 localhost demo' >"$WORK/box/hosts"
   echo '{}' >"$WORK/box/empty.json"
+  jq -n --arg home "$BOX_HOME" \
+    '{hasCompletedOnboarding: true, projects: ([$home + "/vega", $home + "/starfall"] | map({(.): {hasTrustDialogAccepted: true}}) | add)}' >"$WORK/box/claude.json"
   touch "$WORK/box/empty" "$WORK/box/history.jsonl"
 }
 
@@ -116,13 +122,15 @@ mask_file() {
 }
 mask_personal_claude_files() {
   local name
-  for name in skills plugins commands file-history paste-cache session-env sessions shell-snapshots backups; do
+  for name in agents rules plans skills plugins commands file-history paste-cache session-env sessions shell-snapshots backups; do
     if [ -d "$CLAUDE_HOME/$name" ] && [ ! -L "$CLAUDE_HOME/$name" ]; then
       masks+=(--tmpfs "$BOX_HOME/.config/claude/$name")
     fi
   done
   mask_file CLAUDE.md --ro-bind empty
   mask_file settings.json --ro-bind empty.json
+  mask_file settings.local.json --ro-bind empty.json
+  mask_file .claude.json --bind claude.json
   mask_file history.jsonl --bind history.jsonl
 }
 
@@ -147,7 +155,7 @@ run_box() {
 
 start_box() {
   outer_tmux new-session -d -s box -x 100 -y 20 "WORK='$WORK' '$0' --box 2>'$WORK/box/error.log'"
-  for _ in $(seq 120); do
+  for _ in $(seq 360); do
     [ -f "$WORK/home/.box-ready" ] && return
     sleep .5
   done
@@ -258,8 +266,10 @@ quit_and_return() {
 }
 
 wait_for_new_commit() {
+  local head
   for _ in $(seq 180); do
-    if [ "$(arcade_head)" != "$1" ]; then return; fi
+    head="$(arcade_head || true)"
+    if [ -n "$head" ] && [ "$head" != "$1" ]; then return; fi
     sleep 1
   done
   die "no agent answered the review note: check that the code-review mod declares the sessions capability"
@@ -268,7 +278,7 @@ wait_for_new_commit() {
 review_and_send_a_note() {
   local rows before
   press F7; sleep 1.5; press t; sleep 1.2
-  rows="$(see | grep -oE '[0-9a-f]{7} .*' | grep -niE neon | grep -viE merge | sed -n '1s/:.*//p')"
+  rows="$(see | grep -oE '[0-9a-f]{7} .*' | grep -niE neon | grep -viE merge | sed -n '1s/:.*//p' || true)"
   [ -n "$rows" ] || die "the review picker lists no neon commit"
   for _ in $(seq "$rows"); do press j; sleep .15; done
   press Enter; sleep 1.5; press f; sleep .5
@@ -304,8 +314,8 @@ case "${1:-}" in
   *)
     require_clean_start
     prepare_home
-    start_box
     trap 'outer_tmux kill-server 2>/dev/null || true' EXIT
+    start_box
     start_recording
     ask_and_watch
     answer_the_question

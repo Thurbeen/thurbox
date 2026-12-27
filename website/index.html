@@ -5,6 +5,7 @@ description: 'Fleet runs coding agents on this machine or one you reach over ssh
 root: '.'
 extraCss: ['landing.css']
 image: '/assets/thurbox-trailer-social.jpg'
+imageAlt: 'thurbox: One request later, over a neon space game built by agents'
 footer: true
 ---
     <section class="hero section">
@@ -56,7 +57,7 @@ footer: true
             <video
               data-poster="assets/thurbox-trailer-poster.webp"
               aria-label="thurbox and Fleet trailer, 75 seconds, no sound"
-              aria-describedby="showcase-summary"
+              aria-describedby="showcase-summary showcase-mods"
               width="1920"
               height="1080"
               autoplay
@@ -72,7 +73,7 @@ footer: true
             </video>
           </div>
         </div>
-        <p class="showcase__note">
+        <p class="showcase__note" id="showcase-mods">
           <strong>This video shows custom mods, which a plain install does not have.</strong>
           Install them separately:
           <a href="https://github.com/Thurbeen/thurbox-mission-control">Mission Control</a>,

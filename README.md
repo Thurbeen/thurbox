@@ -13,7 +13,7 @@
 [![Discord](https://img.shields.io/discord/1542644702984142928?label=Discord&logo=discord&logoColor=white&color=5865F2)](https://discord.gg/fGumcHaxFY)
 [![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=Thurbeen_thurbox&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=Thurbeen_thurbox)
 
-[![Four agents at work in thurbox: one asks a question, gets its answer, and all go on](https://github.com/Thurbeen/thurbox/releases/download/media/thurbox-trailer-loop.gif)](https://thurbox.thurbeen.eu/#see-it-run)
+[![Four agents at work in thurbox: one asks a question and gets its answer](https://github.com/Thurbeen/thurbox/releases/download/media/thurbox-trailer-loop.gif)](https://thurbox.thurbeen.eu/#see-it-run)
 
 Real Claude Code agents, sped up where the clock says so. The loop is part of
 the [75-second trailer](https://thurbox.thurbeen.eu/#see-it-run).

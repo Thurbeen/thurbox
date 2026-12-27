@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT="$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
 SRC="$ROOT/scripts/demo/trailer"
-WORK="${WORK:-$ROOT/media/trailer}"
+WORK="$(realpath -m "${WORK:-$ROOT/media/trailer}")"
 PARTS="${PARTS:-5}"
 GAME_SKIP="${GAME_SKIP:-35}"
 GAME_SEED="${GAME_SEED:-37}"
@@ -12,7 +12,7 @@ XTERM_VERSION=6.0.0
 NAME=thurbox-trailer
 POSTER_AT=63.7
 MP4_BITRATE=850k
-SOCIAL="scale=1200:-1,crop=1200:630,drawtext=font='JetBrains Mono ExtraBold':text=thurbox:fontsize=120:fontcolor=0xff5c54:x=70:y=190"
+SOCIAL="scale=1200:-1,crop=1200:630:0:6,drawtext=font='JetBrains Mono ExtraBold':text=thurbox:fontsize=120:fontcolor=0xff5c54:x=70:y=190"
 LOOP_FROM=20.5
 LOOP_SECONDS=12
 
@@ -23,17 +23,18 @@ cd "$WORK"
 [ -d node_modules ] || npm install --silent --no-save --prefix . \
   "playwright-core@$PLAYWRIGHT_VERSION" "@xterm/xterm@$XTERM_VERSION"
 
-if [ ! -d frames/after ]; then
-  node play-game.mjs "$SRC/starfall" frames/before 5.2 0 nobody 1
-  node play-game.mjs game frames/after 9.2 "$GAME_SKIP" bot "$GAME_SEED"
-fi
+rm -rf frames
+node play-game.mjs "$SRC/starfall" frames/before 5.2 0 nobody 1
+node play-game.mjs game frames/after 9.2 "$GAME_SKIP" bot "$GAME_SEED"
 
 jobs=()
+trap 'kill "${jobs[@]}" 2>/dev/null || true' EXIT
 for ((part = 0; part < PARTS; part++)); do
   node render-part.mjs "$WORK" "$part" "$PARTS" &
   jobs+=($!)
 done
 for job in "${jobs[@]}"; do wait "$job"; done
+trap - EXIT
 for ((part = 0; part < PARTS; part++)); do echo "file 'part$part.mp4'"; done >parts.txt
 ffmpeg -v error -y -f concat -i parts.txt -c copy master.mp4
 

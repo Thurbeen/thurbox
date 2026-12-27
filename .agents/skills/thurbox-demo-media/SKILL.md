@@ -71,8 +71,10 @@ the GitHub clone, and `FONT_DIR`/`FONT_FAMILY` choose agg's fonts.
   this one to change a scene in `scripts/demo/trailer/scenes.js`.
 
 The run is a bubblewrap sandbox with its own user, host name, `HOME`, Fleet store and
-thurbox configuration. It has your Claude login, and it hides your settings, skills,
-history and projects. The agents work on `scripts/demo/trailer/starfall`, a dull game
+thurbox configuration. It uses your Claude login and a Claude state file of its own, and
+it hides your settings, skills, agents, history and projects. The clip shows custom mods,
+which a plain install does not have: `MODS` in `scenes.js` names them on screen, and the
+website and the README name them beside the clip. Keep the three lists equal. The agents work on `scripts/demo/trailer/starfall`, a dull game
 made for the clip. Its `RULES.md` tells them to ask how many lives the player has. A
 take is a live run: watch it, and check every scene before you publish. When a re-take
 builds another game, look for its best seconds with `GAME_SKIP` and `GAME_SEED`. Keep

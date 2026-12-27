@@ -28,11 +28,11 @@ slash matches by basename at any depth.
   → *Cargo profiles and manifests* says why. The hunks marked `thurbox patch`
   are the exception: they are this repository's code and stay under review.
 - `media/**` — tutorial stills and Fleet's images. The demo GIFs/MP4s/WebMs that
-  `scripts/demo/record*.sh` write there are gitignored and live on the `media`
+  `scripts/demo/record*.sh` and `render-trailer.sh` write there are gitignored and live on the `media`
   release (`scripts/demo/publish-media.sh`).
-- `website/assets/tutorial/**`, `*-poster.webp` — only the unreviewable part of
+- `website/assets/tutorial/**`, `*-poster.webp`, `*-social.jpg` — only the unreviewable part of
   `website/assets`: the tutorial stills that `scripts/demo/record-tutorial.sh`
-  copies from `media/tutorial/`, and the committed poster frames, which are
+  copies from `media/tutorial/`, and the committed video frames, which are
   rasters carrying no reviewable diff (`record-doom.sh`, `record-hero.sh` and
   `render-trailer.sh` produce them). Everything else there — `favicon.svg`,
   `logo*.svg`, `og-image.*`, the fonts — is hand-authored source and stays under
@@ -290,7 +290,8 @@ Bash is the norm here - judge a script by the line at the top of it rather than
 by a repo-wide default.
 
 Not everything under this path is shell. scripts/demo/trim-cast.mjs is Node,
-and the installers have their own block.
+scripts/demo/trailer/ holds the trailer's page, Node renderer and demo game, and
+the installers have their own block.
 
 ### `scripts/install.*`
 

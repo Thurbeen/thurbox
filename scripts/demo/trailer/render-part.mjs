@@ -13,9 +13,11 @@ const seconds = await page.evaluate(async () => {
 const frames = Math.round(seconds * FPS);
 const encoder = spawn(
   'ffmpeg',
-  `-v error -y -f image2pipe -framerate ${FPS} -c:v mjpeg -i - -c:v libx264 -threads 2 -preset veryfast -crf 12 -pix_fmt yuv420p ${work}/part${part}.mp4`.split(
-    ' ',
-  ),
+  [
+    ...`-v error -y -f image2pipe -framerate ${FPS} -c:v mjpeg -i -`.split(' '),
+    ...'-c:v libx264 -threads 2 -preset veryfast -crf 12 -pix_fmt yuv420p'.split(' '),
+    `${work}/part${part}.mp4`,
+  ],
   { stdio: ['pipe', 'inherit', 'inherit'] },
 );
 const encoded = once(encoder, 'close');
