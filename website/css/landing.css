@@ -36,6 +36,11 @@
   z-index: 1;
 }
 
+.hero-mark {
+  display: block;
+  margin: 0 auto var(--space-md);
+}
+
 .hero h1 {
   font-size: clamp(1.4rem, 4.4vw, 3.2rem);
   margin-bottom: var(--space-lg);
