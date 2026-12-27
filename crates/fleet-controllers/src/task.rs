@@ -996,8 +996,8 @@ impl Pass<'_, '_> {
             return why;
         }
         let why = format!(
-            "{why}; no hook report yet for harness {}: check `fleet doctor` for its integration",
-            self.spec.harness
+            "{why}; no hook report yet for harness {}: see its screen with `fleet attach {}`, then check `fleet doctor` for its integration",
+            self.spec.harness, self.input.task.metadata.name
         );
         self.needs_attention(BRIEF_HELD, why.clone());
         why

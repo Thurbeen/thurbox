@@ -251,8 +251,9 @@ Guarantees, each with its test:
   `WorkspaceTrusted=False`, raises `NeedsAttention/WorkspaceUntrusted` and
   is probed again after each wait. Unknown holds the brief and is probed
   again on the next pass. After one minute of Unknown, the message names the
-  cause to check: no hook report yet for the harness, and `fleet doctor` for
-  its integration. `NeedsAttention/BriefHeld` then carries the same message. A
+  cause to check: no hook report yet for the harness, `fleet attach` to see
+  its screen, and `fleet doctor` for its integration.
+  `NeedsAttention/BriefHeld` then carries the same message. A
   readiness wait (`Briefed=Unknown/ReadyUnknown`) does the same after one
   minute. The next brief sent clears the attention.
   A held brief spends no send, and no inbox entry goes out before the

@@ -2382,6 +2382,7 @@ fn a_claude_composer_on_screen_reads_as_a_trusted_workspace() {
             && message.contains("check `fleet doctor` for its integration"),
         "a silent Claude waits on readiness, and the wait names its cause: {message}"
     );
+    assert_eq!(attention(&env), "BriefHeld");
 }
 
 const COPILOT: &str = r#"#!/bin/sh
