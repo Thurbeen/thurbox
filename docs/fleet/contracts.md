@@ -249,11 +249,12 @@ Guarantees, each with its test:
 - **Trust before the brief.** The brief is sent only after the runtime
   reports that the session's agent trusts its workspace. A known gap sets
   `WorkspaceTrusted=False`, raises `NeedsAttention/WorkspaceUntrusted` and
-  is probed again after each wait. Unknown holds the brief, raises nothing
-  and is probed again on the next pass. After one minute of Unknown, the
-  message names the cause to check: no hook report yet for the harness,
-  and `fleet doctor` for its integration. A readiness wait
-  (`Briefed=Unknown/ReadyUnknown`) names the same cause after one minute.
+  is probed again after each wait. Unknown holds the brief and is probed
+  again on the next pass. After one minute of Unknown, the message names the
+  cause to check: no hook report yet for the harness, and `fleet doctor` for
+  its integration. `NeedsAttention/BriefHeld` then carries the same message. A
+  readiness wait (`Briefed=Unknown/ReadyUnknown`) does the same after one
+  minute. The next brief sent clears the attention.
   A held brief spends no send, and no inbox entry goes out before the
   brief.
 - **Retries.** Spawns and brief sends are tried at most `MAX_ATTEMPTS` (3)
@@ -1322,8 +1323,11 @@ screen, in this order:
    A Codex, Kimi Code, Copilot or Claude Code trust dialog is `Untrusted`
    with the gap `Unsupported`. Its message asks a person to trust the
    directory once in the session.
-4. Codex's initial empty composer, with Codex in the foreground, is
-   `Trusted`: the launch override trusts the workspace.
+4. Codex's empty composer with the status line of a live session under it
+   (`<model> · <directory>`), and Codex in the foreground, is `Trusted`. Codex
+   also shows an empty composer while it starts, before its trust dialog. That
+   composer has no status line, so it is Unknown. Codex has no earlier signal:
+   its `SessionStart` hook and `notify` run only after the first prompt.
 5. Kimi Code's empty composer, with Kimi in the foreground, is `Trusted`:
    Kimi asks its folder trust before it shows the composer.
 6. GitHub Copilot CLI's empty composer, with Copilot in the foreground, is

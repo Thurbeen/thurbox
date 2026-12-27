@@ -48,13 +48,14 @@ env = { CLAUDE_CODE_ENABLE_TELEMETRY = "1", OTEL_METRICS_EXPORTER = "otlp", OTEL
 "#;
 
 // Codex splits a dotted `-c` key on every `.` and reads no `OTEL_EXPORTER_OTLP_*` variable.
+// Its update check asks a person on a full screen before the session starts.
 pub const CODEX: &str = r#"
 name = "codex"
 program = "codex"
 authority = "partial"
 
 [launch]
-args = ["-c", 'notify=["fleet","signal","idle"]']
+args = ["-c", 'notify=["fleet","signal","idle"]', "-c", "check_for_update_on_startup=false"]
 add_dir = "--add-dir"
 
 [resume]

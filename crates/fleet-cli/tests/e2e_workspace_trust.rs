@@ -89,9 +89,16 @@ fn trust_unknown_past_a_minute_names_the_missing_hook_report_and_fleet_doctor() 
         "a starting agent gets no hint yet: {fresh}"
     );
 
+    assert_ne!(
+        condition(&env.status("u2"), "NeedsAttention")["status"],
+        "True",
+        "a starting agent asks for nobody yet"
+    );
+
     env.backdate_condition("u2", "WorkspaceTrusted", 61_000);
     env.reconcile().ok();
     let st = env.status("u2");
+    assert_condition(&st, "NeedsAttention", "True", "BriefHeld");
     assert_condition(&st, "WorkspaceTrusted", "Unknown", "TrustUnknown");
     let message = condition(&st, "WorkspaceTrusted")["message"]
         .as_str()
@@ -102,4 +109,15 @@ fn trust_unknown_past_a_minute_names_the_missing_hook_report_and_fleet_doctor() 
             && message.contains("check `fleet doctor` for its integration"),
         "{message}"
     );
+    assert_eq!(
+        condition(&st, "NeedsAttention")["message"],
+        message.as_str()
+    );
+
+    trust(&env, "u2");
+    env.host().update(|s| s.faults.clear()).unwrap();
+    env.reconcile().ok();
+    let st = env.status("u2");
+    assert_eq!(st["phase"], "Briefed", "{st:#}");
+    assert_condition(&st, "NeedsAttention", "False", "Resolved");
 }

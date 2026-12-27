@@ -2156,14 +2156,80 @@ fn a_reference_script_killed_holding_its_perl_lock_does_not_block_the_next_start
 
 const CODEX: &str = r#"#!/bin/sh
 { printf '%s\n' "$@"; echo --; } >> "$PWD/argv.log"
-printf '>_ OpenAI Codex (v0.164.0)\n\nTo get started, describe a task or try one of these commands:\n\n'
-printf '\342\200\272 Ask Codex to do anything\r\033[2C'
+composer() {
+  printf '\033[H\033[J\n  >_ OpenAI Codex (v0.167.1)\n     %s\n\n\n' "$1"
+  printf '\342\200\272 Ask Codex to do anything\n\n%s' "$2"
+  printf '\033[%sA\r\033[2C' "$3"
+}
+composer loading '  ? for shortcuts' 2
+while ! [ -e "$PWD/started" ]; do sleep 0.1; done
+case "$*" in
+  *trust_level*)
+    composer "~/t1" "  gpt-6-astra default · ~/t1" 2 ;;
+  *)
+    printf '\033[H\033[J\n  Folder access\n  ~/t1\n\n  Trust this folder? Codex can read files here.\n\n'
+    printf '\342\200\272 1. Trust and continue\n  2. Quit\n\n  enter continue \302\267 esc quit'
+    printf '\033[3A\r\033[1C' ;;
+esac
 while IFS= read -r line; do
   line=$(printf '%s' "$line" | tr -d '\033' | sed 's/\[20[01]~//g')
   printf '%s\n' "$line" >> "$PWD/typed.log"
   fleet signal idle "{\"type\":\"agent-turn-complete\",\"thread-id\":\"t9\",\"input-messages\":[\"$line\"]}"
 done
 "#;
+
+const CODEX_WITHOUT_TRUST: &str = r#"name = "codex-asks"
+program = "codex"
+authority = "partial"
+
+[launch]
+args = ["-c", 'notify=["fleet","signal","idle"]', "-c", "check_for_update_on_startup=false"]
+
+[trust]
+mode = "dialog"
+
+[payload]
+prompt = ["input-messages"]
+conversation = ["thread-id"]
+"#;
+
+fn attention(env: &Env) -> String {
+    env.get("t1")["status"]["conditions"]
+        .as_array()
+        .and_then(|cs| cs.iter().find(|c| c["type"] == "NeedsAttention"))
+        .and_then(|c| c["reason"].as_str())
+        .unwrap_or_default()
+        .to_string()
+}
+
+fn codex_task(env: &Env, harness: &str) -> PathBuf {
+    let harnesses = env.config.parent().unwrap().join("harnesses");
+    fs::create_dir_all(&harnesses).expect("harnesses dir");
+    fs::write(harnesses.join("codex-asks.toml"), CODEX_WITHOUT_TRUST).expect("profile");
+    let work = env.root.join("work").join("t1");
+    fs::create_dir_all(&work).expect("workspace");
+    git(&work, &["init", "-q", "-b", "main"]);
+    let mut task = support::task("t1", true);
+    task["spec"]["harness"] = json!(harness);
+    task["spec"]["env"] = json!({"CODEX_MANAGED_BY_NPM": "1"});
+    task["spec"]["workspace"] = json!([format!("file://{}", work.display())]);
+    env.apply(json!([task])).ok();
+    work
+}
+
+fn codex_stand_in_past_its_startup_draft(env: &Env, sockets: &Sockets, work: &Path) {
+    reconcile_until(env, "codex shows its startup draft", |_| {
+        screen_in(sockets, work).contains("? for shortcuts")
+    });
+    env.reconcile().ok();
+    let status = env.get("t1")["status"].clone();
+    support::assert_condition(&status, "WorkspaceTrusted", "Unknown", "TrustUnknown");
+    assert!(
+        !work.join("typed.log").exists(),
+        "the draft comes before the trust dialog, so nothing is typed in it"
+    );
+    fs::write(work.join("started"), "").expect("started");
+}
 
 #[test]
 fn a_codex_task_on_runtime_mux_is_briefed_before_its_first_turn_ends() {
@@ -2173,12 +2239,8 @@ fn a_codex_task_on_runtime_mux_is_briefed_before_its_first_turn_ends() {
     let sockets = Sockets::new("codex");
     let mut env = mux_env("runtime-mux-codex", &program, &sockets);
     stand_in(&mut env, "codex", "codex", CODEX);
-    let work = env.root.join("work").join("t1");
-    fs::create_dir_all(&work).expect("workspace");
-    let mut task = support::task("t1", true);
-    task["spec"]["harness"] = json!("codex");
-    task["spec"]["workspace"] = json!([format!("file://{}", work.display())]);
-    env.apply(json!([task])).ok();
+    let work = codex_task(&env, "codex");
+    codex_stand_in_past_its_startup_draft(&env, &sockets, &work);
 
     reconcile_until(&env, "briefed on its notify's proof", |env| {
         env.get("t1")["status"]["phase"] == "Briefed"
@@ -2186,6 +2248,23 @@ fn a_codex_task_on_runtime_mux_is_briefed_before_its_first_turn_ends() {
     let typed = fs::read_to_string(work.join("typed.log")).unwrap_or_default();
     assert_eq!(typed, "Do the work for t1.\n");
     assert_eq!(env.get("t1")["status"]["conversation"], "t9");
+}
+
+#[test]
+fn a_codex_that_asks_for_trust_is_never_typed_into_and_raises_attention() {
+    let (Some(program), Some(_)) = (runtime_mux(), tmux()) else {
+        return;
+    };
+    let sockets = Sockets::new("codex-asks");
+    let mut env = mux_env("runtime-mux-codex-asks", &program, &sockets);
+    stand_in(&mut env, "codex", "codex", CODEX);
+    let work = codex_task(&env, "codex-asks");
+    codex_stand_in_past_its_startup_draft(&env, &sockets, &work);
+
+    reconcile_until(&env, "the trust dialog raises attention", |env| {
+        attention(env) == "WorkspaceUntrusted"
+    });
+    assert!(!work.join("typed.log").exists(), "Fleet never answers it");
 }
 
 fn stand_in(env: &mut Env, program: &str, argv0: &str, script: &str) {
@@ -3829,6 +3908,32 @@ impl FakeModel {
         FakeModel { url }
     }
 
+    fn answer_codex(mut stream: std::net::TcpStream) -> std::io::Result<()> {
+        use std::io::Write;
+        let item = json!({"type": "message", "role": "assistant", "id": "m1",
+            "content": [{"type": "output_text", "text": "done"}]});
+        let usage = json!({"input_tokens": 1, "input_tokens_details": null, "output_tokens": 1,
+            "output_tokens_details": null, "total_tokens": 2});
+        let body: String = [
+            json!({"type": "response.created", "response": {"id": "r1"}}),
+            json!({"type": "response.output_item.done", "item": item}),
+            json!({"type": "response.completed", "response": {"id": "r1", "usage": usage}}),
+        ]
+        .iter()
+        .map(|e| {
+            format!(
+                "event: {}\ndata: {e}\n\n",
+                e["type"].as_str().unwrap_or_default()
+            )
+        })
+        .collect();
+        write!(
+            stream,
+            "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+            body.len()
+        )
+    }
+
     fn answer(mut stream: std::net::TcpStream) -> std::io::Result<()> {
         use std::io::{Read, Write};
         let mut bytes = Vec::new();
@@ -3855,6 +3960,9 @@ impl FakeModel {
                 break;
             }
             bytes.extend_from_slice(&buf[..n]);
+        }
+        if head.starts_with("post /v1/responses") {
+            return FakeModel::answer_codex(stream);
         }
         let request: Value = serde_json::from_slice(&bytes[body_at..]).unwrap_or(Value::Null);
         let messages = request["messages"].as_array().cloned().unwrap_or_default();
@@ -4174,6 +4282,87 @@ fn copilot_reports_its_state_through_the_plugin_fleet_passes_at_launch() {
     );
     end_agent(&sockets, &work);
     assert_eq!(snapshot(&hooks, &[]), before, "the user's hooks changed");
+}
+
+fn codex_env(name: &str, program: &Path, sockets: &Sockets, model: &FakeModel) -> Env {
+    let env = agent_env(name, program, sockets);
+    let home = env.root.join(".codex");
+    fs::create_dir_all(&home).expect("codex home");
+    fs::write(
+        home.join("config.toml"),
+        format!(
+            "model = \"fake-model\"\nmodel_provider = \"fake\"\n\n[model_providers.fake]\nname = \"fake\"\nbase_url = \"{}\"\nwire_api = \"responses\"\nrequires_openai_auth = false\n",
+            model.url
+        ),
+    )
+    .expect("codex config");
+    fs::write(
+        home.join("version.json"),
+        r#"{"latest_version":"999.0.0","last_checked_at":"2099-01-01T00:00:00Z"}"#,
+    )
+    .expect("a cached newer version");
+    let mut login = Command::new("codex")
+        .args(["login", "--with-api-key"])
+        .env("HOME", &env.root)
+        .env("CODEX_HOME", &home)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .expect("codex login");
+    use std::io::Write;
+    login
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"fake")
+        .expect("fake key");
+    assert!(login.wait().expect("codex login").success());
+    env
+}
+
+#[test]
+fn codex_is_briefed_in_a_folder_it_was_never_told_to_trust() {
+    let (Some(program), Some(_), Some(_)) = (runtime_mux(), tmux(), agent("codex")) else {
+        return;
+    };
+    let model = FakeModel::start();
+    let sockets = Sockets::new("codex-real");
+    let env = codex_env("runtime-mux-codex-real", &program, &sockets, &model);
+    let work = codex_task(&env, "codex");
+
+    reconcile_until(&env, "briefed", |env| {
+        env.get("t1")["status"]["phase"] == "Briefed"
+    });
+    support::assert_condition(
+        &env.get("t1")["status"],
+        "WorkspaceTrusted",
+        "True",
+        "Trusted",
+    );
+    end_agent(&sockets, &work);
+    let config = fs::read_to_string(env.root.join(".codex/config.toml")).expect("codex config");
+    assert!(
+        !config.contains("trust_level"),
+        "Fleet's trust lasts for the session: {config}"
+    );
+}
+
+#[test]
+fn codex_asking_for_trust_is_never_briefed_and_raises_attention() {
+    let (Some(program), Some(_), Some(_)) = (runtime_mux(), tmux(), agent("codex")) else {
+        return;
+    };
+    let model = FakeModel::start();
+    let sockets = Sockets::new("codex-real-asks");
+    let env = codex_env("runtime-mux-codex-real-asks", &program, &sockets, &model);
+    let work = codex_task(&env, "codex-asks");
+
+    reconcile_until(&env, "the trust dialog raises attention", |env| {
+        attention(env) == "WorkspaceUntrusted"
+    });
+    assert!(screen_in(&sockets, &work).contains("Trust and continue"));
+    end_agent(&sockets, &work);
 }
 
 #[test]

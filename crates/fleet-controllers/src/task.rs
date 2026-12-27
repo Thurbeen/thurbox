@@ -79,7 +79,8 @@ const ARCHIVE_FAILED: &str = "ArchiveFailed";
 const UNSUPPORTED: &str = "WorkspaceUnsupported";
 const TRUST_UNMAPPED: &str = "TrustUnmapped";
 const WORKSPACE_UNTRUSTED: &str = "WorkspaceUntrusted";
-const HOOK_REPORT_HINT_MS: Millis = 60_000;
+const BRIEF_HELD: &str = "BriefHeld";
+const BRIEF_HELD_AFTER_MS: Millis = 60_000;
 const BRIEF: &str = "brief";
 const INTERACTIVE: &str = "Interactive";
 const BRIEF_UNDELIVERED: &str = "BriefUndelivered";
@@ -932,12 +933,13 @@ impl Pass<'_, '_> {
                 return;
             }
             Some(Observation::Unknown { why }) => {
-                let why = self.with_hook_report_hint(BRIEFED, why);
+                let why = self.brief_held(BRIEFED, why);
                 self.cond(BRIEFED, ConditionStatus::Unknown, "ReadyUnknown", why);
                 return;
             }
             None => return,
         }
+        self.settle_attention(BRIEF_HELD);
         self.st.brief_sends += 1;
         self.st.brief_probe_failures = 0;
         self.st.not_before = None;
@@ -976,7 +978,7 @@ impl Pass<'_, '_> {
                 false
             }
             Some(Observation::Unknown { why }) => {
-                let why = self.with_hook_report_hint(WORKSPACE_TRUSTED, why);
+                let why = self.brief_held(WORKSPACE_TRUSTED, why);
                 self.cond(
                     WORKSPACE_TRUSTED,
                     ConditionStatus::Unknown,
@@ -989,14 +991,16 @@ impl Pass<'_, '_> {
         }
     }
 
-    fn with_hook_report_hint(&self, type_: &str, why: String) -> String {
-        if self.unknown_since(type_) + HOOK_REPORT_HINT_MS > self.now() {
+    fn brief_held(&mut self, type_: &str, why: String) -> String {
+        if self.unknown_since(type_) + BRIEF_HELD_AFTER_MS > self.now() {
             return why;
         }
-        format!(
+        let why = format!(
             "{why}; no hook report yet for harness {}: check `fleet doctor` for its integration",
             self.spec.harness
-        )
+        );
+        self.needs_attention(BRIEF_HELD, why.clone());
+        why
     }
 
     fn unknown_since(&self, type_: &str) -> Millis {
@@ -1009,6 +1013,7 @@ impl Pass<'_, '_> {
         self.st.brief_probe_failures = 0;
         self.st.not_before = None;
         self.settle_attention("BriefUnconfirmed");
+        self.settle_attention(BRIEF_HELD);
         let generation = self
             .st
             .intents

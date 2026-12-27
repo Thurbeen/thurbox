@@ -147,10 +147,10 @@ concludes nothing.
 | Spawned | Known Delivered receipt, and the agent's prompt hook reported the brief (or its harness has none); or, with the answer lost, the hook reported it, or for a harness with no prompt hook the journal proves it | Briefed | Record the brief key and the generation of the brief intent; a recovered delivery becomes a receipt. |
 | Spawned | The brief was sent, or may have been, and the agent's prompt hook has not reported it, or its report cannot be read | Spawned | Set `Briefed=Unknown/AwaitingPrompt`. Never send it again; read the hook's report on the next pass. |
 | Spawned | Workspace trust Known untrusted | Spawned | Set `WorkspaceTrusted=False` with the gap as reason, raise `NeedsAttention/WorkspaceUntrusted`, wait, then probe again. Do not send. |
-| Spawned | Workspace trust Unknown | Spawned | Set `WorkspaceTrusted=Unknown/TrustUnknown`. After one minute of Unknown, add to the message that the harness has made no hook report yet and that `fleet doctor` checks its integration. Do not send and raise no attention. Probe again on the next pass, without a wait. |
+| Spawned | Workspace trust Unknown | Spawned | Set `WorkspaceTrusted=Unknown/TrustUnknown`. After one minute of Unknown, add to the message that the harness has made no hook report yet and that `fleet doctor` checks its integration, and raise `NeedsAttention/BriefHeld` with that message. Do not send. Probe again on the next pass, without a wait. |
 | Spawned | Workspace trust unanswered | Spawned | Do not send. Change nothing. |
 | Spawned | No brief intent yet, or delivery proven absent; workspace trusted; fresh readiness true; fewer than 3 sends spent | Spawned | Set `WorkspaceTrusted=True/Trusted` and clear its attention. Persist brief intent and plan Brief, with the brief and every amendment so far as one message, for the current generation. A later pass consumes its receipt. |
-| Spawned | Session not ready or readiness Unknown | Spawned | Do not send, including on a retry. Receipt recovery may still proceed. After one minute of `Briefed=Unknown/ReadyUnknown`, add the same hook-report hint as for `TrustUnknown`. |
+| Spawned | Session not ready or readiness Unknown | Spawned | Do not send, including on a retry. Receipt recovery may still proceed. After one minute of `Briefed=Unknown/ReadyUnknown`, add the same hook-report hint, and raise the same attention, as for `TrustUnknown`. |
 | Spawned | Delivery unreadable after an ambiguous send | Spawned | Wait, then probe again; after 3 unreadable probes raise NeedsAttention. |
 | Spawned | Another send would exceed the 3-send bound | Stalled | Raise `Stalled/BriefAttemptsExhausted` and NeedsAttention. |
 | Briefed | No result for `status.brief.generation`; recorded session present or lookup unreadable | Briefed | Wait for result; Unknown does not mean WorkerGone. |
@@ -285,7 +285,7 @@ are last recorded observations; absence of a condition is not a True value.
 | Restarted | The last `fleet restart` started the agent again: `Resumed` on its conversation, `Fresh` on a new one. False with `Unsupported` when the runtime cannot pause, and nothing was stopped, and with `RestartFailed`. Unknown with `RestartUnconfirmed` when the answer was lost. The phase does not change. |
 | Paused | The runtime holds the session with its agent stopped. `Idle` when Fleet paused it while its agent was idle; `Requested` when Fleet paused it for `fleet pause`; `External` when Fleet found it stopped. False with `Resumed` once the agent runs again, and with `PauseFailed` after a pause that did not happen. The phase does not change. |
 | LoginHeld | `LoginBroken`: the Task's harness has an open incident on its place ([Login](../resources/login.md)). The Task does not spawn, send its brief, deliver its inbox or type a note until the incident closes. False with `LoginWorks` once it closes. Unknown with `LoginUnreadable` while the Login cannot be read: the spawn waits 1 s and tries again. |
-| NeedsAttention | Reason is Stalled, WorkerGone, BriefUnconfirmed, ReleaseFailed, DeliveryFailed, DeliveryUnconfirmed, DeliveryQueued, BriefUndelivered, InboxFull, WorkspaceUnsupported, TrustUnmapped, WorkspaceUntrusted, ReviveFailed, CannotResume, ResumeFailed, CleanFailed or HarnessUnknown. |
+| NeedsAttention | Reason is Stalled, WorkerGone, BriefUnconfirmed, ReleaseFailed, DeliveryFailed, DeliveryUnconfirmed, DeliveryQueued, BriefUndelivered, InboxFull, WorkspaceUnsupported, TrustUnmapped, WorkspaceUntrusted, BriefHeld, ReviveFailed, CannotResume, ResumeFailed, CleanFailed or HarnessUnknown. |
 
 A Task whose agent's last report is a turn that failed on the login
 records it in `status.loginFailed`. When the incident closes, the Task
@@ -301,6 +301,7 @@ delivery recovery clears attention whose reason is BriefUnconfirmed. A
 delivery clears attention whose reason is DeliveryUnconfirmed while no
 entry is marked failed. An inbox drained back within its bound clears InboxFull.
 A Trusted answer clears WorkspaceUntrusted.
+A sent brief clears BriefHeld.
 BriefUndelivered stays until a person acts on the Task.
 ReviveFailed and CannotResume clear when the session is seen not lost.
 ResumeFailed clears when the session is seen running.
@@ -688,7 +689,7 @@ A profile is data: one TOML document per harness. Fleet ships these:
 | Harness | Launch argv | Resume argv | Trust |
 | --- | --- | --- | --- |
 | `claude-code`, `claude` | `claude --settings <hooks>` and `--add-dir` per extra directory | the launch argv, then `--resume <conversation>` | its dialog is read from the screen and never answered |
-| `codex` | `codex -c notify=… -c projects=<root>` and `--add-dir` per extra directory | `codex resume <conversation>` and the launch arguments | the `projects=` launch override, for this session only |
+| `codex` | `codex -c notify=… -c check_for_update_on_startup=false -c projects=<root>` and `--add-dir` per extra directory | `codex resume <conversation>` and the launch arguments | the `projects=` launch override, for this session only |
 | `pi` | `pi -e <Fleet's extension> --approve` | the launch argv, then `--session <conversation>` | `--approve`, for this run only |
 | `opencode` | `opencode --standalone`, and `OPENCODE_CONFIG_CONTENT` naming Fleet's plugin | the launch argv, then `--session <conversation>` | none Fleet knows |
 | `kilo` | `kilo`, with `KILO_CONFIG_CONTENT` and `KILO_TUI_CONFIG` naming Fleet's plugins, and `KILO_NO_DAEMON=1` | the launch argv, then `--session <conversation>` | none Fleet knows |
