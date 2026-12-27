@@ -764,8 +764,8 @@ pub fn claude_trust_dialog(output: &str, cursor_row: usize) -> bool {
         && choice("Yes, I trust this folder")
 }
 
-// Codex draws this composer before it asks for trust. Only its live session adds the status line,
-// `<model> · <directory>`, and Enter typed any earlier can answer the trust dialog.
+// Codex draws this composer before it asks for trust, and Enter typed then can answer the dialog.
+// Only a live session has a footer with ` · `: its status line, or a hint when that line is off.
 pub fn codex_initial_composer(output: &str, cursor_row: usize, cursor_col: usize) -> bool {
     let mut from_cursor = output.lines().skip(cursor_row);
     cursor_col == 2

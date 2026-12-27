@@ -1324,10 +1324,11 @@ screen, in this order:
    A Codex, Kimi Code, Copilot or Claude Code trust dialog is `Untrusted`
    with the gap `Unsupported`. Its message asks a person to trust the
    directory once in the session.
-4. Codex's empty composer with the status line of a live session under it
-   (`<model> · <directory>`), and Codex in the foreground, is `Trusted`. Codex
-   also shows an empty composer while it starts, before its trust dialog. That
-   composer has no status line, so it is Unknown. Codex has no earlier signal:
+4. Codex's empty composer with a footer that holds ` · ` under it, and Codex
+   in the foreground, is `Trusted`. The footer is the status line of a live
+   session (`<model> · <directory>`), or its key hints when the user turned the
+   status line off. Codex also shows an empty composer while it starts, before
+   its trust dialog. That composer never has such a footer, so it is Unknown. Codex has no earlier signal:
    its `SessionStart` hook and `notify` run only after the first prompt.
 5. Kimi Code's empty composer, with Kimi in the foreground, is `Trusted`:
    Kimi asks its folder trust before it shows the composer.
