@@ -4,6 +4,7 @@ title: 'thurbox and Fleet — run coding agents'
 description: 'Fleet runs coding agents on this machine or one you reach over ssh, reconciles them like Kubernetes, lets them work together and follows their pull requests. thurbox is the terminal interface on top.'
 root: '.'
 extraCss: ['landing.css']
+image: '/assets/thurbox-trailer-social.jpg'
 footer: true
 ---
     <section class="hero section">
@@ -40,11 +41,11 @@ footer: true
       <div class="container">
         <div class="showcase__head" data-reveal>
           <p class="section-eyebrow">See it run</p>
-          <h2>Fleet and thurbox in 80 seconds</h2>
+          <h2>One request later</h2>
           <p class="showcase__lede" id="showcase-summary">
-            Six agents work side by side. A Task starts from a one-line brief, an agent asks a
-            Question and gets its answer, and a parent Task hands work to three child Tasks.
-            thurbox quits and comes back with every agent still running.
+            One request turns a boring game into an exciting one. Fleet starts three Claude Code
+            agents, one asks a question and gets its answer, and a fourth merges their branches.
+            thurbox quits and comes back while they work, and a review note becomes a commit.
           </p>
         </div>
         <div class="terminal-frame showcase__frame" data-reveal>
@@ -53,11 +54,11 @@ footer: true
           </div>
           <div class="terminal-body">
             <video
-              data-poster="assets/thurbox-showcase-poster.webp"
-              aria-label="thurbox and Fleet showcase, 80 seconds, no sound"
+              data-poster="assets/thurbox-trailer-poster.webp"
+              aria-label="thurbox and Fleet trailer, 75 seconds, no sound"
               aria-describedby="showcase-summary"
-              width="1280"
-              height="846"
+              width="1920"
+              height="1080"
               autoplay
               loop
               muted
@@ -65,12 +66,25 @@ footer: true
               controls
               preload="none"
             >
-              <source src="assets/thurbox-showcase.webm" type="video/webm" />
-              <source src="assets/thurbox-showcase.mp4" type="video/mp4" />
+              <source src="assets/thurbox-trailer.webm" type="video/webm" />
+              <source src="assets/thurbox-trailer.mp4" type="video/mp4" />
               Your browser cannot play this video. The paragraph above describes it.
             </video>
           </div>
         </div>
+        <p class="showcase__note">
+          <strong>This video shows custom mods, which a plain install does not have.</strong>
+          Install them separately:
+          <a href="https://github.com/Thurbeen/thurbox-mission-control">Mission Control</a>,
+          <a href="https://github.com/Thurbeen/thurbox-code-review">Code Review</a> and
+          <a href="https://github.com/Thurbeen/thurbox-status-cards">Status Cards</a>.
+        </p>
+        <p class="showcase__note">
+          Real agents, one run, in order. The clock shows real time, and it jumps where time is
+          skipped. The starting game was made for this video, and its rules tell the agents to ask
+          about the number of lives. A script plays the finished game. Camera, titles and speed
+          were added afterwards.
+        </p>
       </div>
     </section>
 

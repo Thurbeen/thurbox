@@ -221,6 +221,14 @@
   margin: var(--space-lg) auto 0;
 }
 
+.showcase__note {
+  max-width: var(--measure);
+  margin: var(--space-md) auto 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  text-align: center;
+}
+
 .showcase__frame .terminal-body {
   padding: 0;
 }
