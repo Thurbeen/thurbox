@@ -187,6 +187,28 @@ test('the site looks for gallery changes every 10 minutes and skips a scheduled 
     assert.match(text(built(page)), /can take up to a day to appear/, page);
 });
 
+test('the README and the hero play the animated mark once, in reserved space', () => {
+  const file = 'website/assets/logo-mark-boot.svg';
+  const readme = parse(readFileSync('README.md', 'utf8')).querySelector('img');
+  assert.equal(readme.getAttribute('src'), `./${file}`);
+  const hero = built('index.html').querySelector('.hero img');
+  assert.equal(hero?.getAttribute('src'), 'assets/logo-mark-boot.svg');
+  for (const img of [readme, hero]) {
+    assert.ok(img.getAttribute('width'), 'the image reserves its width');
+    assert.equal(img.getAttribute('height'), img.getAttribute('width'), 'the image reserves its height');
+    const still = img.parentNode.querySelector('source[media="(prefers-reduced-motion: reduce)"]');
+    assert.match(still?.getAttribute('srcset') ?? '', /assets\/logo-mark\.svg$/, 'reduced motion gets the still mark');
+  }
+
+  const svg = readFileSync(file, 'utf8');
+  assert.match(svg, /@media \(prefers-reduced-motion:reduce\)\{\[data-a\]\{animation:none\}\}/);
+  assert.doesNotMatch(svg, /infinite/, 'the animation ends');
+  assert.doesNotMatch(svg, /<script|href=|@import|url\(/i, 'the file loads nothing');
+
+  const brand = built('index.html').querySelector('.nav-brand-mark');
+  assert.match(brand?.getAttribute('src') ?? '', /\/logo-mark\.svg$/, 'the header mark is still');
+});
+
 test('homepage presents Fleet and thurbox apart, links each official mod, and stays light on commands', () => {
   const home = built('index.html');
   const install = 'curl -fsSL https://raw.githubusercontent.com/Thurbeen/thurbox/main/scripts/install.sh | sh';

@@ -1,7 +1,10 @@
 # Thurbox
 
 <div align="center">
-  <img src="./website/assets/logo.svg" alt="thurbox" width="340">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="./website/assets/logo-mark.svg">
+    <img src="./website/assets/logo-mark-boot.svg" alt="thurbox" width="128" height="128">
+  </picture>
 </div>
 
 [![CI](https://github.com/Thurbeen/thurbox/workflows/CI/badge.svg)](https://github.com/Thurbeen/thurbox/actions)
