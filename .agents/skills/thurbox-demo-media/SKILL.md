@@ -1,6 +1,6 @@
 ---
 name: thurbox-demo-media
-description: Generating thurbox's demo media: the hero demo recorder (scripts/demo/record-hero.sh, asciinema), the asciinema-based doom easter-egg recorder, and the tutorial screenshot recorder whose stills and prose must change together. Use when re-recording or editing demo GIFs/MP4s, the website media, or the tutorial screenshots.
+description: Generating thurbox's demo media: the hero demo recorder (scripts/demo/record-hero.sh, asciinema), the asciinema-based doom easter-egg recorder, the website trailer (scripts/demo/record-trailer.sh with real agents, then render-trailer.sh), and the tutorial screenshot recorder whose stills and prose must change together. Use when re-recording or editing demo GIFs/MP4s/WebMs, the website media, or the tutorial screenshots.
 ---
 
 # Thurbox demo videos and screenshots
@@ -10,7 +10,7 @@ description: Generating thurbox's demo media: the hero demo recorder (scripts/de
 ## Demo Video
 
 **The hero demo is its own recorder.** `scripts/demo/record-hero.sh` writes
-`media/thurbox-demo.{gif,mp4}` (the README GIF, the website's first video) and
+`media/thurbox-demo.{gif,mp4}` (the website's first video, and its GIF) and
 `website/assets/thurbox-demo-poster.webp` in one run. thurbox runs under
 asciinema inside a private tmux server, `tmux send-keys` presses the real chords,
 and the context menu is opened by sending the SGR mouse report of a right press.
@@ -20,14 +20,14 @@ Noto Sans Symbols 2 in `FONT_DIR`: the Nerd Font is JetBrains Mono Nerd Font
 Mono, and Noto carries the worktree mark `⑂` (U+2442) no Nerd Font has. Name
 only the first in `FONT_FAMILY`: agg falls back to the rest of `FONT_DIR` on its
 own, and agg 1.x draws no text at all when the Noto family is named too.
-The README GIF is a second agg pass at a smaller font, not an ffmpeg re-encode,
+The GIF is a second agg pass at a smaller font, not an ffmpeg re-encode,
 which turned agg's change-only frames into ~66 MB of full frames.
 
-**Recordings are not committed.** `media/*.gif` and `media/*.mp4` are
-gitignored. After recording, run `scripts/demo/publish-media.sh [FILE...]`. It
+**Recordings are not committed.** `media/*.gif`, `media/*.mp4`, `media/*.webm`
+and `media/trailer/` are gitignored. After recording, run `scripts/demo/publish-media.sh [FILE...]`. It
 replaces the assets on the `media` GitHub release (a prerelease, so the update
-check ignores it) and dispatches `pages.yml`, which downloads the MP4s into
-`website/assets/`. The README links the hero GIF at
+check ignores it) and dispatches `pages.yml`, which downloads the MP4s and WebMs
+into `website/assets/`. The README links the trailer's loop at
 `https://github.com/Thurbeen/thurbox/releases/download/media/<file>`. A
 replaced asset has no history: keep a copy if you may want the old take back.
 `cd.yml` finds the last release with `git describe --match 'v*'` so the
@@ -37,11 +37,11 @@ A fresh checkout has no recordings. For a local website preview
 (`npm run dev:website`), fetch the videos the deploy uses:
 
 ```bash
-gh release download media --pattern '*.mp4' --dir website/assets --clobber
+gh release download media --pattern '*.mp4' --pattern '*.webm' --dir website/assets --clobber
 ```
 
-`.github/workflows/pages.yml` copies the mp4s into `website/assets/` at deploy time
-and `README.md` embeds the hero GIF, so regenerating them propagates everywhere. A
+`.github/workflows/pages.yml` copies the mp4s and webms into `website/assets/` at deploy time
+and `README.md` embeds the trailer's loop from the release, so regenerating them propagates everywhere. A
 clip whose dimensions change also changes the `width`/`height` on its `<video>`
 in `website/`, or the page reflows when it decodes.
 
@@ -56,6 +56,29 @@ retime the phase variables from. Check which frame becomes the poster after any
 change, since Doom flashes the whole view red when the player is hit.
 `DOOM_PLUGIN_SRC` points the install at a local checkout of the mod instead of
 the GitHub clone, and `FONT_DIR`/`FONT_FAMILY` choose agg's fonts.
+
+**The website's "See it run" clip is the trailer.** It takes two scripts:
+
+- `scripts/demo/record-trailer.sh` records one run with real Claude Code agents. It
+  writes `media/trailer/take.cast`, the second of each scene in `media/trailer/marks`,
+  and the game the agents built in `media/trailer/game`. It uses your Claude
+  subscription.
+- `scripts/demo/render-trailer.sh` replays the cast in xterm.js, one picture per frame,
+  and adds the camera, the titles and the clock. It writes
+  `media/thurbox-trailer.{mp4,webm}`, the README loop `media/thurbox-trailer-loop.gif`
+  and the poster and social preview
+  in `website/assets/`. It uses no agent, so re-run only
+  this one to change a scene in `scripts/demo/trailer/scenes.js`.
+
+The run is a bubblewrap sandbox with its own user, host name, `HOME`, Fleet store and
+thurbox configuration. It uses your Claude login and a Claude state file of its own, and
+it hides your settings, skills, agents, history and projects. The clip shows custom mods,
+which a plain install does not have: `MODS` in `scenes.js` names them on screen, and the
+website and the README name them beside the clip. Keep the three lists equal. The agents work on `scripts/demo/trailer/starfall`, a dull game
+made for the clip. Its `RULES.md` tells them to ask how many lives the player has. A
+take is a live run: watch it, and check every scene before you publish. When a re-take
+builds another game, look for its best seconds with `GAME_SKIP` and `GAME_SEED`. Keep
+the text beside the clip on the website true to the take. It says what is arranged.
 
 **The herdr guide's clip is a GUI recording.** `scripts/demo/record-herdr.sh`
 writes `media/herdr-fleet-vega.{mp4,gif}`, the clip at the top of

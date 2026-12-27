@@ -1,0 +1,5 @@
+{
+  "name": "starfall",
+  "type": "module",
+  "scripts": { "test": "node --test" }
+}

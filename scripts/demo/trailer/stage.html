@@ -1,0 +1,23 @@
+<!doctype html><html><head><meta charset="utf-8">
+<script src="node_modules/@xterm/xterm/lib/xterm.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:1920px;height:1080px;overflow:hidden;background:#0c0506;font-family:"JetBrains Mono",monospace;color:#f3ece4}
+#f,#stage,#hud{position:absolute;inset:0;overflow:hidden}
+#f{background:radial-gradient(1300px 800px at 50% 38%,#2b0d10 0,#120709 60%,#0b0405 100%)}
+#stage{perspective:1900px}
+.world{position:absolute;left:0;top:0;transform-origin:0 0;transform-style:preserve-3d}
+.scr{position:absolute;overflow:hidden;background:#1a080a;box-shadow:0 40px 120px #000c}
+.scr .row{position:absolute;left:0;white-space:pre;height:52.8px;line-height:52.8px;font-size:40px;width:max-content}
+.scr .row span{display:inline-block;height:52.8px;vertical-align:top;overflow:hidden}
+.title{position:absolute;left:0;right:0;bottom:88px;text-align:center;font-weight:800;font-size:112px;line-height:120px;letter-spacing:-4px;color:#fff;text-shadow:0 6px 40px #000,0 0 6px #000}
+.title span{display:inline-block;margin:0 .22em}.title em{font-style:normal;color:#ff5c54}
+.mods{position:absolute;left:0;right:0;bottom:16px;text-align:center;font-size:36px;line-height:52px}
+.mods span{display:inline-block;background:#0b0405e6;border-radius:10px;padding:0 20px;white-space:nowrap}.mods b{color:#ffb627}
+.fade{position:absolute;left:0;right:0;bottom:0;height:430px;background:linear-gradient(transparent,#0b0405f0 58%)}
+.clock{position:absolute;right:44px;top:38px;font-size:36px;font-weight:700;background:#0b0405e6;border:2px solid #5a2a26;border-radius:12px;padding:10px 22px}
+.clock b{color:#ffb627;display:inline-block;min-width:3ch;text-align:right}
+.full{position:absolute;left:0;top:0;width:1920px;height:1080px}
+.key{display:inline-block;border:4px solid #ff5c54;border-bottom-width:12px;border-radius:18px;padding:14px 34px;font-size:92px;font-weight:800;background:#2a0d10;color:#fff}
+</style></head><body><div id="f"><div id="stage"></div><div id="hud"></div></div>
+<script src="engine.js"></script><script src="scenes.js"></script></body></html>

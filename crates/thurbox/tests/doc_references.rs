@@ -29,7 +29,11 @@ const DECISION: &str = r"\b(ADR-\d+[a-z]?)\b";
 
 const PERF_DECISION: &str = r"\b(ADR-P\d+)\b";
 
-const SKIP_PREFIXES: &[&str] = &["crates/thurbox/tests/fixtures/", ".claude/"];
+const SKIP_PREFIXES: &[&str] = &[
+    "crates/thurbox/tests/fixtures/",
+    "scripts/demo/trailer/starfall/",
+    ".claude/",
+];
 
 const GIT_LOCATION_ENV: [&str; 8] = [
     "GIT_DIR",

@@ -7,7 +7,7 @@ cd "$(git rev-parse --show-toplevel)"
 
 if (($# == 0)); then
   shopt -s nullglob
-  set -- media/*.gif media/*.mp4
+  set -- media/*.gif media/*.mp4 media/*.webm
 fi
 if (($# == 0)); then
   echo "no recordings in media/ - run scripts/demo/record*.sh first" >&2
