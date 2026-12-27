@@ -7,8 +7,6 @@ WORK="$(realpath -m "${WORK:-$ROOT/media/trailer}")"
 PARTS="${PARTS:-5}"
 GAME_SKIP="${GAME_SKIP:-35}"
 GAME_SEED="${GAME_SEED:-37}"
-PLAYWRIGHT_VERSION=1.66.1
-XTERM_VERSION=6.0.0
 NAME=thurbox-trailer
 POSTER_AT=63.7
 MP4_BITRATE=850k
@@ -18,12 +16,12 @@ LOOP_SECONDS=12
 
 [ -f "$WORK/take.cast" ] || { echo "no take in $WORK: run scripts/demo/record-trailer.sh first" >&2; exit 1; }
 
+[ -d "$ROOT/node_modules/@xterm/xterm" ] || { echo "run npm ci in $ROOT first" >&2; exit 1; }
+
 cp "$SRC"/*.{mjs,js,html} "$ROOT/website/assets/logo-mark.svg" "$WORK/"
 cd "$WORK"
-[ -d node_modules ] || npm install --silent --no-save --prefix . \
-  "playwright-core@$PLAYWRIGHT_VERSION" "@xterm/xterm@$XTERM_VERSION"
-
-rm -rf frames
+rm -rf node_modules frames
+ln -s "$ROOT/node_modules" node_modules
 node play-game.mjs "$SRC/starfall" frames/before 5.2 0 nobody 1
 node play-game.mjs game frames/after 9.2 "$GAME_SKIP" bot "$GAME_SEED"
 
