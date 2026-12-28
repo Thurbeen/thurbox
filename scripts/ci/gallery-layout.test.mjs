@@ -118,6 +118,30 @@ function rows(cards) {
   return [...byTop.values()];
 }
 
+test('the header writes thurbox as one word, to the eye, the clipboard and a screen reader', { skip }, async () => {
+  for (const width of [1280, 390]) {
+    for (const path of ['index.html', 'docs/architecture.html']) {
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
+      await page.route((url) => url.origin !== origin, (route) => route.abort());
+      await page.goto(`${origin}/${path}`, { waitUntil: 'load' });
+      const brand = page.locator('.nav-brand');
+      const { gap, copied } = await brand.evaluate((link) => {
+        const texts = document.createTreeWalker(link, NodeFilter.SHOW_TEXT);
+        const [thur, box] = [texts.nextNode(), texts.nextNode()].map((node) => {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          return range.getBoundingClientRect();
+        });
+        return { gap: box.left - thur.right, copied: link.innerText };
+      });
+      assert.ok(Math.abs(gap) < 1, `${path} at ${width}px: ${gap}px between "thur" and "box"`);
+      assert.equal(copied.toLowerCase(), 'thurbox', `${path} at ${width}px: copied text`);
+      assert.match(await brand.ariaSnapshot(), /link "thurbox"/i, `${path} at ${width}px: accessible name`);
+      await page.close();
+    }
+  }
+});
+
 for (const path of PAGES) {
   for (const [width, columns] of Object.entries(COLUMNS).map(([w, c]) => [Number(w), c])) {
     test(`${path} at ${width}px: every card in a row has one size, media one frame, the footer one line`, { skip }, async () => {
