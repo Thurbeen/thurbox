@@ -1330,8 +1330,8 @@ screen, in this order:
 2. Signals that cannot be read are Unknown.
 3. Before the first report, the runtime reads the screen through `capture`.
    A Codex, Kimi Code, Copilot or Claude Code trust dialog is `Untrusted`
-   with the gap `Unsupported`. Its message asks a person to answer the dialog
-   once in the session, and names `fleet attach TASK`.
+   with the gap `Unsupported`. Its message asks a person to open the Task's
+   terminal, for example in thurbox, and to answer the dialog once.
 4. Codex's empty composer with a footer that holds ` · ` under it, and Codex
    in the foreground, is `Trusted`. The footer is the status line of a live
    session (`<model> · <directory>`), or its key hints when the user turned the

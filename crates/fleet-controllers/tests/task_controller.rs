@@ -1543,7 +1543,8 @@ fn the_brief_waits_for_the_agent_to_trust_its_workspace() {
     assert_eq!(cond(&st, "NeedsAttention").reason, "WorkspaceUntrusted");
     let asks = cond(&st, "NeedsAttention").message.clone();
     assert!(
-        asks.starts_with("trust it once") && asks.contains("`fleet attach t`"),
+        asks.starts_with("trust it once")
+            && asks.contains("terminal of Task t, for example in thurbox"),
         "{asks}"
     );
     assert_eq!(st.not_before, Some(NOW + RETRY_DELAY_MS));

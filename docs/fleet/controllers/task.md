@@ -1292,7 +1292,7 @@ only the port's answer and knows no harness.
 
 - `Trusted` lets the brief proceed to the readiness check.
 - `Untrusted` holds the brief and asks a person, with the adapter's `why`
-  and `fleet attach TASK`.
+  and the advice to open the Task's terminal.
 - Unknown holds the brief. It asks nobody, because it proves nothing.
 
 The exec adapter reads the agent's signals, then its screen. The

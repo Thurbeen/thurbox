@@ -969,7 +969,7 @@ impl Pass<'_, '_> {
             Some(Observation::Known(WorkspaceTrust::Untrusted { gap, why })) => {
                 let why = match gap {
                     TrustGap::Unsupported => format!(
-                        "{why}: answer it once in the session with `fleet attach {}`, and the brief follows",
+                        "{why}: open the terminal of Task {}, for example in thurbox, and answer it once; the brief follows",
                         self.input.task.metadata.name
                     ),
                     TrustGap::Mismatch => why,

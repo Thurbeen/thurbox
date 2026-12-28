@@ -2372,7 +2372,8 @@ fn claude_waits_for_trust_on(name: &str, screen: &str) {
         .unwrap_or_default()
         .to_string();
     assert!(
-        message.contains("asks whether to trust") && message.contains("`fleet attach t1`"),
+        message.contains("asks whether to trust")
+            && message.contains("open the terminal of Task t1"),
         "it says what it waits for and what to do: {message}"
     );
     assert!(!work.join("typed.log").exists(), "Fleet never answers it");
