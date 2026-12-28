@@ -1,3 +1,4 @@
+const PANE_LEFT = 29;
 const CW = 24,
   CH = 52.8;
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
@@ -62,6 +63,8 @@ async function seek(t) {
     snapshot();
   }
 }
+const ACCOUNT_NOTICE =
+  /Claude Team|You've got mail|Your organization may|settings are centrally|more notice/;
 function snapshot() {
   const buffer = term.buffer.active;
   cells = [];
@@ -85,6 +88,8 @@ function snapshot() {
           (c.isUnderline() ? 'text-decoration:underline;' : ''),
       });
     }
+    if (ACCOUNT_NOTICE.test(row.map((c) => c.ch).join('')))
+      for (const c of row.slice(PANE_LEFT, -1)) Object.assign(c, { ch: ' ', bg: null });
     cells.push(row);
   }
 }

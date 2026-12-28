@@ -3,9 +3,8 @@ const WORKERS = [
   ['score', 'Claude Code'],
   ['neon', 'Claude Code'],
 ];
-const MODS = ['Mission Control', 'Code Review', 'Status Cards'];
 const modsNotice = (shown) =>
-  `<div class="mods" style="opacity:${shown}"><span><b>Custom mods</b>, not in a plain install: ${MODS.join(', ')}</span></div>`;
+  `<div class="mods" style="opacity:${shown}"><span><b>Custom mod</b>, not in a plain install: Mission Control</span></div>`;
 let M = {},
   mark = '';
 const img = (dir, i) =>
@@ -21,14 +20,9 @@ const flash = (t, at, colour) =>
   t < at || t > at + 0.35
     ? ''
     : `<div class="full" style="background:${colour};opacity:${0.5 * (1 - (t - at) / 0.35)}"></div>`;
-const TILES = [
-  [0, 2],
-  [56, 2],
-  [0, 17],
-  [56, 17],
-].map(([x, y]) => ({ x, y, w: 56, h: 15 }));
+const PANE = { x: 70, w: 84 };
 const glow = (p, colour, a) =>
-  `<div style="position:absolute;left:${p.x * CW}px;top:${p.y * CH}px;width:${p.w * CW}px;height:${p.h * CH}px;border:6px solid ${colour};box-shadow:0 0 ${80 + 120 * a}px ${28 * a}px ${colour};opacity:${a}"></div>`;
+  `<div style="position:absolute;left:${p.x * CW}px;top:${p.y * CH}px;width:${p.w * CW}px;height:${p.h * CH}px;border:5px solid ${colour};box-shadow:0 0 30px 2px ${colour};opacity:${a}"></div>`;
 
 const scenes = [
   {
@@ -47,23 +41,20 @@ const scenes = [
   },
   {
     name: 'ask',
-    len: 8,
+    len: 7,
     src: () => [
       [0, M.type - 0.6],
-      [7, M.sent],
-      [8, M.sent + 1],
+      [6, M.sent],
+      [7, M.sent + 0.8],
     ],
     draw(t) {
-      const row = findRow(/❯\s(M|█)/) + 1 || 28,
-        second = /each\.|Make starfall exciting.*worker\s/.test(
-          cells.map((_, y) => text(y)).join(''),
-        );
+      const row = findRow(/❯\s(M|█)/) + 1 || 28;
       const cam = path(t, [
-        { at: 0, x: 48, y: row, w: 44, ry: -9, rx: 7 },
-        { at: 3.6, x: 88, y: row, w: 44, ry: 6, rx: 4 },
-        { at: 4.3, x: 50, y: row + 1, w: 44, ry: -7, rx: 5 },
-        { at: 6.7, x: 76, y: row + 1, w: 44, ry: 5, rx: 4 },
-        { at: 7.4, x: 56, y: 17, w: 118, ease: out },
+        { at: 0, x: 50, y: row, w: 44, ry: -9, rx: 7 },
+        { at: 3.8, x: 92, y: row, w: 44, ry: 6, rx: 4 },
+        { at: 4.6, x: 54, y: row + 1, w: 48, ry: -5, rx: 5 },
+        { at: 6, x: 60, y: row + 1, w: 54, ry: 3, rx: 3 },
+        { at: 6.8, x: 56, y: 17, w: 118, ease: out },
       ]);
       $('#stage').innerHTML = camera(cam, whole());
       $('#hud').innerHTML = title('Ask *once.', t - 0.5);
@@ -73,17 +64,17 @@ const scenes = [
     name: 'dispatch',
     len: 7,
     src: () => [
-      [0, M.sent + 1],
-      [2.4, M.dispatched],
+      [0, M.sent + 0.8],
+      [2, M.workers - 2],
+      [3.6, M.workers + 1],
       [7, M.dispatched + 1.8],
     ],
     draw(t) {
-      const row = findRow(/Dispatched: enemies|Dispatched/);
       const cam = path(t, [
         { at: 0, x: 56, y: 17, w: 118 },
-        { at: 2, x: 56, y: 17, w: 112, rx: 3 },
-        { at: 2.6, x: 58, y: row < 0 ? 17 : row + 1.5, w: 60 },
-        { at: 7, x: 58, y: row < 0 ? 17 : row + 1.5, w: 58 },
+        { at: 1.2, x: 56, y: 17, w: 114, rx: 3 },
+        { at: 2, x: 21, y: 6, w: 46, ry: 6, rx: 3 },
+        { at: 7, x: 21, y: 6, w: 42, ry: 3 },
       ]);
       const cards = WORKERS.map(([n, agent], i) => {
         const p = back(seg(t, 3.8 + i * 0.16, 4.5 + i * 0.16));
@@ -91,193 +82,214 @@ const scenes = [
       }).join('');
       $('#stage').innerHTML =
         `<div class="full" style="opacity:${lerp(1, 0.1, seg(t, 3.7, 4.1))}">${camera(cam, whole())}</div>${cards}`;
-      $('#hud').innerHTML = title('*Fleet starts the agents.', t - 4.1);
-    },
-  },
-  {
-    name: 'wall',
-    len: 6,
-    src: () => [
-      [0, M.wall + 0.3],
-      [6, M.dive - 1.2],
-    ],
-    draw(t) {
-      const cam = path(t, [
-        { at: 0, x: 58, y: 20, w: 150, rx: 20, ry: -17, rz: 3, sy: 480 },
-        { at: 5, x: 56, y: 18, w: 126, rx: 9, ry: 7, rz: -1.5, sy: 480, ease: (p) => p },
-        { at: 6, x: 56, y: 18, w: 116, sy: 470 },
-      ]);
-      const tiles = TILES.map((p, i) => {
-        const k = back(seg(t, 0.05 + i * 0.13, 0.8 + i * 0.13));
-        return screen(
-          p.x,
-          p.y,
-          p.w,
-          p.h,
-          `opacity:${clamp(k * 1.6)};transform:translate3d(${(1 - k) * (i % 2 ? 900 : -900)}px,${(1 - k) * (i > 1 ? 500 : -500)}px,${(1 - k) * 700}px) rotateY(${(1 - k) * (i % 2 ? -70 : 70)}deg)`,
-        );
-      }).join('');
-      $('#stage').innerHTML = camera(
-        cam,
-        screen(0, 1, 112, 1, `opacity:${seg(t, 0.8, 1.2)}`) + tiles,
-      );
-      $('#hud').innerHTML = title('Watch them *all.', t - 0.9, 4.6);
+      $('#hud').innerHTML = title('*Fleet starts the agents.', t - 2.2);
     },
   },
   {
     name: 'decide',
-    len: 9,
+    len: 8,
     src: () => [
-      [0, M.dive - 1.2],
-      [1.6, M.dive],
-      [2.6, M.question + 0.2],
-      [6.2, M.answered + 0.1],
-      [7.6, M.answered + 6],
-      [8, M.wall2 + 0.6],
-      [9, M.wall2 + 3.1],
+      [0, M.question - 5],
+      [1.2, M.question + 0.3],
+      [5.6, M.answered + 0.1],
+      [6.6, M.answered + 1.5],
+      [8, M.agent + 2],
     ],
-    draw(t, s) {
-      const dived =
-          s >= M.dive && s < M.wall2 && findRow(/Ask · |❯ /) >= 0 && findRow(/Mission control/) < 0,
-        back2 = s >= M.wall2 + 0.5,
-        i = TILES.findIndex((q) =>
-          text(q.y)
-            .slice(q.x, q.x + q.w)
-            .includes('◆'),
-        ),
-        p = TILES[i < 0 ? 3 : i],
-        ask = findRow(/Ask · /);
-      const row = ask < 0 ? 23 : ask + 4,
-        a = 0.5 + 0.5 * Math.sin(t * 9);
-      const cam = back2
-        ? path(t, [
-            { at: 8, x: 56, y: 18, w: 70 },
-            { at: 8.8, x: 56, y: 18, w: 118, ry: 4, rx: 4, ease: out },
-          ])
-        : dived
-          ? path(t, [
-              { at: 2.6, x: 70, y: row + 5, w: 92 },
-              { at: 3.4, x: 70, y: row + 4, w: 86 },
-              { at: 6.2, x: 70, y: row + 4, w: 82 },
-              { at: 6.9, x: 70, y: 26, w: 88 },
-            ])
-          : path(t, [
-              { at: 0, x: 56, y: 18, w: 116, sy: 470 },
-              { at: 1.1, x: 56, y: 18, w: 114, sy: 470 },
-              { at: 2.5, x: p.x + 28, y: p.y + 7, w: 60 },
-            ]);
-      $('#stage').innerHTML = camera(
-        cam,
-        whole() + (!dived && s < M.answered ? glow(p, '#ff3b30', a) : ''),
-      );
+    draw(t) {
+      const ask = findRow(/Ask · /),
+        y = ask < 0 ? 20 : ask + 6;
+      const cam = path(t, [
+        { at: 0, x: 56, y: 17, w: 118 },
+        { at: 1.1, x: 56, y: 17, w: 114 },
+        { at: 1.8, x: 66, y, w: 76, ease: out },
+        { at: 5.6, x: 66, y, w: 70 },
+        { at: 6.4, x: 56, y: 17, w: 116, ease: out },
+        { at: 8, x: 56, y: 17, w: 110 },
+      ]);
+      $('#stage').innerHTML = camera(cam, whole());
       $('#hud').innerHTML =
-        flash(t, 6.2, '#6eff6e') + title('They ask. *You *decide.', t - 1.5, 5.6);
+        flash(t, 5.6, '#6eff6e') + title('They ask. *You *decide.', t - 1.2, 5.6);
     },
   },
   {
     name: 'quit',
-    len: 11,
+    len: 7,
     src: () => [
-      [0, M.wall2 + 3.1],
-      [1.1, M.quit - 0.05],
-      [1.5, M.list],
-      [3, M.back - 1.2],
-      [4, M.back],
-      [4.9, M.wall3 + 0.3],
-      [9, M.merging],
-      [11, M.merging + 10],
+      [0, M.agent + 2],
+      [0.7, M.quit - 0.05],
+      [1.1, M.list],
+      [2.7, M.back - 1.2],
+      [3.6, M.back],
+      [4.5, M.returned - 1.5],
+      [7, M.opened],
     ],
     draw(t, s) {
       const shell = s >= M.quit + 0.3 && s < M.back + 1.2,
-        hit = back(seg(t, 0.35, 0.6)) * (1 - seg(t, 1.1, 1.3));
-      const squeeze = shell ? out(seg(t, 1.1, 1.6)) : 1 - io(seg(t, 0.85, 1.1));
+        hit = back(seg(t, 0.15, 0.4)) * (1 - seg(t, 0.8, 1));
+      const squeeze = shell ? out(seg(t, 0.75, 1.2)) : 1 - io(seg(t, 0.55, 0.75));
       const cam = shell
         ? path(t, [
             { at: 0, x: 44, y: 8, w: 92 },
-            { at: 2.5, x: 44, y: 8, w: 92 },
-            { at: 3.2, x: 26, y: 5.6, w: 56, ease: out },
+            { at: 2.2, x: 44, y: 8, w: 92 },
+            { at: 2.9, x: 26, y: 5.6, w: 56, ease: out },
           ])
         : path(t, [
-            { at: 0, x: 56, y: 18, w: 118, ry: 4, rx: 4 },
-            { at: 0.8, x: 56, y: 18, w: 116 },
-            { at: 4.8, x: 56, y: 18, w: 90 },
-            { at: 5.4, x: 56, y: 18, w: 116, ease: out },
-            { at: 9, x: 56, y: 18, w: 122, rx: 12, ry: -10, rz: 1.5 },
-            { at: 9.5, x: 66, y: 17, w: 96, ease: out },
-            { at: 11, x: 66, y: 17, w: 92 },
+            { at: 0, x: 56, y: 17, w: 114 },
+            { at: 4.4, x: 56, y: 17, w: 90 },
+            { at: 5, x: 56, y: 17, w: 118, rx: 8, ry: -8, rz: 1, ease: out },
+            { at: 7, x: 60, y: 17, w: 104 },
           ]);
       $('#stage').innerHTML =
-        `<div class="full" style="transform:scaleY(${Math.max(0.004, t > 1.6 ? 1 : squeeze)})">${camera(cam, whole())}</div>`;
+        `<div class="full" style="transform:scaleY(${Math.max(0.004, t > 1.3 ? 1 : squeeze)})">${camera(cam, whole())}</div>`;
       $('#hud').innerHTML =
         (hit > 0
           ? `<div style="position:absolute;left:0;right:0;top:330px;text-align:center;opacity:${clamp(hit * 2)};transform:scale(${lerp(2.2, 1, hit)})"><span class="key">Ctrl</span> <span class="key">Q</span></div>`
-          : '') + title('Quit. They *keep *working.', t - 1.3, 5.4);
+          : '') + title('Quit. They *keep *working.', t - 1, 5.6);
     },
   },
   {
-    name: 'review',
-    len: 11,
+    name: 'sleep',
+    len: 8,
     src: () => [
-      [0, M.diff],
-      [3.6, M.note],
-      [6.6, M.send - 0.2],
-      [7, M.send + 0.8],
-      [8.3, M.send + 2.6],
-      [8.4, M.fixed - 9],
-      [9.9, M.fixed - 1.4],
-      [10, M.reviewed + 1],
-      [11, M.reviewed + 2],
+      [0, M.opened + 3],
+      [2.6, M.paused - 2.6],
+      [3.2, M.paused + 0.1],
+      [8, M.paused + 5],
     ],
-    draw(t, s) {
-      const note = findRow(/\[Note\]|Bigger expl/),
-        sent = s >= M.send + 0.4,
-        y = note < 0 ? 18 : note;
-      const cam = sent
-        ? path(t, [
-            { at: 6.7, x: 66, y: 10, w: 60 },
-            { at: 7.3, x: 62, y: 6, w: 70, ease: out },
-            { at: 8.3, x: 62, y: 6, w: 66 },
-            { at: 8.7, x: 69, y: 19, w: 86, ease: out },
-            { at: 11, x: 69, y: 19, w: 82 },
-          ])
-        : path(t, [
-            { at: 0, x: 66, y: 17, w: 92, ry: -24, rx: 9, rz: 2 },
-            { at: 3, x: 68, y: 17, w: 84, ry: -13, rx: 6, rz: 1, ease: (p) => p },
-            { at: 3.7, x: 56, y: 27, w: 66 },
-            { at: 6.6, x: 56, y: 27, w: 62 },
-          ]);
+    draw(t) {
+      const cam = path(t, [
+        { at: 0, x: PANE.x, y: 20, w: 92, ry: -6, rx: 4 },
+        { at: 2.6, x: PANE.x, y: 20, w: 82 },
+        { at: 3.3, x: PANE.x, y: 16, w: 56, ease: out },
+        { at: 5.2, x: PANE.x, y: 16, w: 52 },
+        { at: 6, x: 28, y: 8, w: 62 },
+        { at: 8, x: 27, y: 8, w: 58 },
+      ]);
       $('#stage').innerHTML = camera(cam, whole());
       $('#hud').innerHTML =
-        flash(t, 6.75, '#ffb627') + title('Review it. Send a *note.', t - 0.6, 6);
+        title('Pull requests *open.', t - 0.3, 2.6) + title('Nothing to do? They *sleep.', t - 3.3);
     },
   },
   {
-    name: 'themes',
-    len: 5,
-    src: () =>
-      LOOKS.flatMap(({ from }, i) => [
-        [i, from()],
-        [i + 0.98, from() + 0.9],
-      ]),
+    name: 'merge',
+    len: 6,
+    src: () => [
+      [0, M.merge - 0.3],
+      [3.2, M.merged],
+      [6, M.merged + 1.6],
+    ],
     draw(t) {
-      const p = seg(t % 1, 0, 1),
-        i = Math.floor(t),
-        z = lerp(1.08, 1, out(p * 3));
-      $('#stage').innerHTML =
-        `<div class="full" style="transform:scale(${z})">${camera({ ...NEUTRAL, ry: (i % 2 ? 1 : -1) * 5, rx: 3, ...LOOKS[Math.min(i, 4)].view }, whole())}</div>`;
-      $('#hud').innerHTML = title('Make it *yours.', t - 0.2);
+      const cam = path(t, [
+        { at: 0, x: 60, y: 6, w: 76, ry: -5, rx: 4 },
+        { at: 3.2, x: 58, y: 5.5, w: 62 },
+        { at: 6, x: 60, y: 5.5, w: 66 },
+      ]);
+      $('#stage').innerHTML = camera(cam, whole());
+      $('#hud').innerHTML = flash(t, 3.25, '#6eff6e') + title('Merge *one.', t - 0.4);
+    },
+  },
+  {
+    name: 'wake',
+    len: 12,
+    src: () => [
+      [0, M.waiting + 0.6],
+      [1.4, M.waiting + 2],
+      [2.6, M.waking - 0.6],
+      [3.6, M.told - 0.1],
+      [4.2, M.told + 0.4],
+      [10.8, M.told + 1.2],
+      [12, M.told + 5],
+    ],
+    draw(t) {
+      const row = findRow(/mergeable: no|Bigger explosions/),
+        y = row < 0 ? 12 : row;
+      const cam = path(t, [
+        { at: 0, x: PANE.x, y: 15, w: 70 },
+        { at: 2.4, x: PANE.x, y: 15, w: 60 },
+        { at: 3.4, x: 60, y: 17, w: 112, ease: out },
+        { at: 4.4, x: PANE.x, y: 17, w: 100 },
+        { at: 5.2, x: 66, y: y - 1, w: 74, ease: out },
+        { at: 11, x: 66, y: y - 1, w: 68 },
+        { at: 12, x: PANE.x, y: 17, w: 92 },
+      ]);
+      const line =
+        row < 0 || t < 5
+          ? ''
+          : glow(
+              { x: 29, y: row, w: 82, h: 1 },
+              '#ffb627',
+              seg(t, 5, 5.4) * (1 - seg(t, 11, 11.4)),
+            );
+      $('#stage').innerHTML = camera(cam, whole() + line);
+      $('#hud').innerHTML =
+        flash(t, 3, '#ffb627') +
+        title('Fleet *wakes the right one.', t - 2.9, 3.6) +
+        title('*Nobody typed this.', t - 6.7, 5.1);
+    },
+  },
+  {
+    name: 'fix',
+    len: 6,
+    src: () => [
+      [0, M.told + 5],
+      [4, M.pushed],
+      [6, M.fixed + 1],
+    ],
+    draw(t) {
+      const cam = path(t, [
+        { at: 0, x: PANE.x, y: 17, w: 92 },
+        { at: 4, x: PANE.x, y: 18, w: 100, ry: -7, rx: 5 },
+        { at: 4.8, x: PANE.x, y: 19, w: 84, ease: out },
+        { at: 6, x: PANE.x, y: 19, w: 80 },
+      ]);
+      $('#stage').innerHTML = camera(cam, whole());
+      $('#hud').innerHTML = title('It fixes the *conflict.', t - 0.3);
+    },
+  },
+  {
+    name: 'mod',
+    len: 13,
+    src: () => [
+      [0, M['ask-mod'] - 0.2],
+      [4, M['sent-mod']],
+      [6, M.installed],
+      [6.6, M.wall],
+      [8.6, M.wall + 2],
+      [13, Math.max(M['merged-last'], M.wall) + 12],
+    ],
+    draw(t, s) {
+      const row = findRow(/❯\s(A|█)/) + 1 || 28;
+      const cam =
+        s >= M.wall + 0.1
+          ? path(t, [
+              { at: 0, x: 56, y: 17, w: 150, rx: 18, ry: -14, rz: 2, sy: 480 },
+              { at: 6.6, x: 56, y: 17, w: 150, rx: 18, ry: -14, rz: 2, sy: 480 },
+              { at: 8, x: 56, y: 17, w: 120, rx: 4, ry: 4, sy: 480, ease: out },
+              { at: 13, x: 56, y: 17, w: 114, sy: 480 },
+            ])
+          : path(t, [
+              { at: 0, x: 52, y: row, w: 48, ry: -7, rx: 6 },
+              { at: 3.4, x: 88, y: row, w: 48, ry: 5, rx: 4 },
+              { at: 4.2, x: PANE.x, y: 18, w: 96, ease: out },
+              { at: 6, x: PANE.x, y: 18, w: 88 },
+            ]);
+      $('#stage').innerHTML = camera(cam, whole());
+      $('#hud').innerHTML =
+        flash(t, 6.6, '#ff5c54') +
+        title('Want a new view? *Ask.', t - 0.4, 5.6) +
+        title('Every agent *at *once.', t - 7.4, 5);
     },
   },
   {
     name: 'after',
-    len: 9,
+    len: 7,
     draw(t) {
       const open = io(seg(t, 0.5, 1.1)) * 960,
         half = (side) =>
           `<div class="full" style="clip-path:inset(0 ${side < 0 ? '50% 0 0' : '0 0 50%'});transform:translateX(${side * open}px) rotate(${(side * open) / 200}deg)">${img('before', 0)}</div>`;
       $('#stage').innerHTML =
         `<div class="full" style="transform:scale(${lerp(1.15, 1, out(seg(t, 0.5, 1.6)))})">${img('after', t * 60)}</div>${open < 960 ? half(-1) + half(1) : ''}`;
-      $('#hud').innerHTML = title('One *request later.', t - 1.4, 4.2);
+      $('#hud').innerHTML = title('Not boring *any *more.', t - 1.4, 4);
     },
   },
   {
@@ -292,14 +304,6 @@ const scenes = [
       $('#hud').innerHTML = '';
     },
   },
-];
-const FULL = { x: 56, y: 17, w: 113, sy: 540 };
-const LOOKS = [
-  { from: () => M['theme-dracula'] + 0.3, view: { x: 28, y: 9.5, w: 58, sy: 470 } },
-  { from: () => M['theme-tokyo-night'] - 2.4, view: FULL },
-  { from: () => M['theme-tokyo-night'] + 0.3, view: FULL },
-  { from: () => M['theme-synthwave'] + 0.3, view: FULL },
-  { from: () => M['theme-doom'] + 0.3, view: FULL },
 ];
 let at0 = 0;
 for (const s of scenes) {
@@ -341,7 +345,7 @@ window.at = async (time) => {
   s.draw(t, real);
   if (s.src)
     $('#hud').innerHTML +=
-      modsNotice(s.name === 'ask' ? seg(t, 0.1, 0.5) : 1) +
+      (s.name === 'mod' ? modsNotice(seg(t, 0.1, 0.5)) : '') +
       clock(real - M.type, rate < 0.75 ? rate.toFixed(1) : Math.max(1, Math.round(rate)));
   await Promise.all([...document.images].map((i) => i.decode()));
 };

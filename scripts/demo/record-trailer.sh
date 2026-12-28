@@ -4,11 +4,13 @@ set -euo pipefail
 ROOT="$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
 SRC="$ROOT/scripts/demo/trailer"
 WORK="$(realpath -m "${WORK:-$ROOT/media/trailer}")"
-VEGA_TAG="${VEGA_TAG:-v0.12.0}"
-THURSTACK_TAG="${THURSTACK_TAG:-v0.22.0}"
+STARFALL_URL=https://github.com/Thurbeen/starfall.git
+REHEARSE="${REHEARSE:-}"
+GITHUB_TOKEN_FILE="${GITHUB_TOKEN_FILE:-}"
 THURBOX_BIN="${THURBOX_BIN:-$(dirname "$(readlink -f "$(command -v thurbox)")")}"
 CLAUDE_HOME="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 SOCKET=thurbox-trailer
+WORKERS=(enemies score neon)
 COLS=112
 ROWS=34
 BOX_HOME=/home/demo
@@ -27,41 +29,56 @@ in_box() {
 
 require_clean_start() {
   local tool
-  for tool in asciinema bwrap claude git jq node nsenter thurbox tmux; do
+  for tool in asciinema bwrap claude gh git jq node nsenter thurbox tmux; do
     command -v "$tool" >/dev/null || die "$tool is not installed"
   done
   [ -d "$CLAUDE_HOME" ] || die "$CLAUDE_HOME is missing: log in with claude, or name its folder in CLAUDE_CONFIG_DIR"
   [[ "$WORK" != *[[:space:]\']* ]] || die "WORK must not hold spaces or quotes: $WORK"
   ! outer_tmux has-session 2>/dev/null || die "another take is running on the tmux socket $SOCKET"
   [ ! -e "$WORK" ] || die "$WORK holds an earlier take: move it away, or name another folder in WORK"
+  [ -n "$REHEARSE" ] || [ -s "$GITHUB_TOKEN_FILE" ] ||
+    die "name the file with the token of $STARFALL_URL in GITHUB_TOKEN_FILE, or set REHEARSE=1 to run without GitHub"
 }
 
-commit_all() {
+prepare_rehearsal() {
+  local home="$1" forge="$1/.rehearsal/forge" origin="$1/.rehearsal/origin.git"
+  mkdir -p "$forge"
+  git clone -q --bare "$home/starfall" "$origin"
+  printf '#!/bin/sh\nexec gh refresh\n' >"$origin/hooks/post-receive"
+  chmod +x "$origin/hooks/post-receive"
+  echo '{"changes": {}}' >"$forge/state.json"
+  echo '{}' >"$forge/branches.json"
+  printf '[url "file://%s/.rehearsal/origin.git"]\n\tinsteadOf = %s\n' "$BOX_HOME" "$STARFALL_URL" >>"$home/.gitconfig"
+  cp "$SRC/rehearsal-gh.sh" "$WORK/box/bin/gh"
+  forge_host="{ kind = \"fake\", dir = \"$BOX_HOME/.rehearsal/forge\" }"
+}
+starting_game() {
+  cp -R "$SRC/starfall" "$1"
+  mv "$1/RULES.md" "$1/AGENTS.md"
+  ln -s AGENTS.md "$1/CLAUDE.md"
   git -C "$1" init -q -b main
   git -C "$1" add -A
   git -C "$1" -c user.name=demo -c user.email=demo@example.invalid -c core.hooksPath=/dev/null \
-    commit -qm "$2"
+    commit -qm "A boring game"
+}
+prepare_github() {
+  git clone -q "$STARFALL_URL" "$WORK/box/published"
+  diff -r -x .git "$WORK/box/published" "$1/starfall" ||
+    die "$STARFALL_URL is not the starting game"
+  rm -rf "$1/starfall"
+  mv "$WORK/box/published" "$1/starfall"
+  cat >"$WORK/box/bin/gh" <<'RC'
+#!/bin/sh
+GH_TOKEN="$(cat /run/github/token)" GH_PROMPT_DISABLED=1 GH_NO_UPDATE_NOTIFIER=1 exec /opt/gh "$@"
+RC
+  printf '[credential "https://github.com"]\n\thelper = !gh auth git-credential\n' >>"$1/.gitconfig"
+  forge_host='{ kind = "github", cli = "gh" }'
 }
 
+forge_host=""
 prepare_home() {
-  local home="$WORK/home" skill
-  mkdir -p "$home"/.config/{fleet,thurbox,claude} "$home"/{.agents,.claude}/skills \
-    "$WORK/box" "$WORK/claude-projects"
-  git clone -q --depth 1 -b "$VEGA_TAG" https://github.com/Thurbeen/vega "$WORK/box/vega"
-  git clone -q --depth 1 -b "$THURSTACK_TAG" https://github.com/Thurbeen/thurstack "$WORK/box/thurstack"
-  mkdir "$home/vega"
-  git -C "$WORK/box/vega" archive HEAD | tar -x -C "$home/vega" --exclude=crates --exclude=tests
-  cp "$SRC/vega-workspace.md" "$home/vega/workspace/CUSTOM.md"
-  cp -R "$SRC/starfall" "$home/starfall"
-  mv "$home/starfall/RULES.md" "$home/starfall/AGENTS.md"
-  ln -s AGENTS.md "$home/starfall/CLAUDE.md"
-  mkdir -p "$home/starfall/.agents/skills" "$home/starfall/.claude"
-  ln -s ../.agents/skills "$home/starfall/.claude/skills"
-  for skill in thurstack fleet-worker build principles; do
-    cp -R "$WORK/box/thurstack/skills/$skill" "$home/starfall/.agents/skills/"
-    cp -R "$WORK/box/thurstack/skills/$skill" "$home/.agents/skills/"
-    cp -R "$WORK/box/thurstack/skills/$skill" "$home/.claude/skills/"
-  done
+  local home="$WORK/home"
+  mkdir -p "$home"/.config/{fleet,thurbox,claude} "$WORK"/box/{bin,github} "$WORK/claude-projects"
   cat >"$home/.bashrc" <<'RC'
 PS1="\[\e[1;32m\]\$\[\e[0m\] "
 HISTFILE=
@@ -81,6 +98,10 @@ version_check = false
 auto_update = false
 RC
   echo '{"theme": "doom"}' >"$home/.config/thurbox/interface.json"
+  starting_game "$home/starfall"
+  if [ -n "$REHEARSE" ]; then prepare_rehearsal "$home"; else prepare_github "$home"; fi
+  chmod +x "$WORK/box/bin/gh"
+  git -C "$home/starfall" remote add origin "$STARFALL_URL" 2>/dev/null || true
   cat >"$home/.config/fleet/config.toml" <<RC
 version = 1
 [data]
@@ -89,28 +110,31 @@ dir = "$BOX_HOME/.local/share/fleet"
 program = "runtime-mux"
 [runtimes.mux.places.local]
 [forge.hosts]
+"github.com" = $forge_host
 RC
   cat >"$home/serve.sh" <<'RC'
 set -euo pipefail
 mkdir -p /run/demo
-for mod in mission-control code-review status-cards; do
-  thurbox-cli mod install "git+https://github.com/Thurbeen/thurbox-$mod"
-done
 fleet up >"$HOME/fleet-up.log" 2>&1 &
 sleep 2
-cd "$HOME/vega"
-./install.sh --harness claude >"$HOME/vega-install.log" 2>&1
+git -C "$HOME/starfall" fetch -q origin
+fleet apply -f - <<'TASK'
+[{"apiVersion": "fleet/v1alpha1", "kind": "TaskConfig", "metadata": {"name": "default"},
+  "spec": {"pauseAfterMs": 120000}},
+ {"apiVersion": "fleet/v1alpha1", "kind": "Task", "metadata": {"name": "lead"},
+  "spec": {"harness": "claude", "host": "local", "dispatch": true, "keepAlive": true,
+    "workspace": ["file:///home/demo/starfall"]}}]
+TASK
 touch "$HOME/.box-ready"
 sleep infinity
 RC
-  commit_all "$home/starfall" starfall
-  commit_all "$home/vega" vega
   echo "demo:x:$(id -u):$(id -g):demo:$BOX_HOME:/bin/bash" >"$WORK/box/passwd"
   echo "demo:x:$(id -g):" >"$WORK/box/group"
   echo '127.0.0.1 localhost demo' >"$WORK/box/hosts"
   echo '{}' >"$WORK/box/empty.json"
+  echo '{"permissions": {"defaultMode": "auto"}}' >"$WORK/box/settings.json"
   jq -n --arg home "$BOX_HOME" \
-    '{hasCompletedOnboarding: true, projects: ([$home + "/vega", $home + "/starfall"] | map({(.): {hasTrustDialogAccepted: true}}) | add)}' >"$WORK/box/claude.json"
+    '{hasCompletedOnboarding: true, projects: {($home + "/starfall"): {hasTrustDialogAccepted: true}}}' >"$WORK/box/claude.json"
   touch "$WORK/box/empty" "$WORK/box/history.jsonl"
 }
 
@@ -127,14 +151,15 @@ mask_personal_claude_files() {
     fi
   done
   mask_file CLAUDE.md --ro-bind empty
-  mask_file settings.json --ro-bind empty.json
+  mask_file settings.json --ro-bind settings.json
   mask_file settings.local.json --ro-bind empty.json
   mask_file .claude.json --bind claude.json
   mask_file history.jsonl --bind history.jsonl
 }
 
 run_box() {
-  local setenv=() pair
+  local setenv=() github=() pair
+  [ -n "$REHEARSE" ] || github=(--ro-bind "$(readlink -f "$(command -v gh)")" /opt/gh --ro-bind "$GITHUB_TOKEN_FILE" /run/github/token)
   mask_personal_claude_files
   for pair in "${BOX_ENV[@]}"; do setenv+=(--setenv "${pair%%=*}" "${pair#*=}"); done
   exec 3>"$WORK/box/info.json"
@@ -148,7 +173,7 @@ run_box() {
     --bind "$WORK/claude-projects" "$BOX_HOME/.config/claude/projects" \
     --ro-bind "$(readlink -f "$(command -v claude)")" /opt/bin/claude \
     --ro-bind "$(dirname "$(dirname "$(readlink -f "$(command -v node)")")")" /opt/node \
-    --ro-bind "$THURBOX_BIN" /opt/thurbox/bin \
+    --ro-bind "$THURBOX_BIN" /opt/thurbox/bin --ro-bind "$WORK/box/bin/gh" /opt/bin/gh "${github[@]}" \
     --clearenv "${setenv[@]}" --chdir "$BOX_HOME" bash "$BOX_HOME/serve.sh"
 }
 
@@ -164,7 +189,7 @@ stop_box() {
   if [ -n "$state_mount_point" ] && [ ! -s "$state_mount_point" ]; then rm -f "$state_mount_point"; fi
 }
 start_box() {
-  outer_tmux new-session -d -s box -x 100 -y 20 "WORK='$WORK' '$0' --box 2>'$WORK/box/error.log'"
+  outer_tmux new-session -d -s box -x 100 -y 20 "WORK='$WORK' REHEARSE='$REHEARSE' GITHUB_TOKEN_FILE='$GITHUB_TOKEN_FILE' '$0' --box 2>'$WORK/box/error.log'"
   for _ in $(seq 360); do
     [ -f "$WORK/home/.box-ready" ] && return
     sleep .5
@@ -187,9 +212,9 @@ type_text() {
   done
 }
 wait_for() {
-  for _ in $(seq "$2"); do
+  for _ in $(seq "$(($2 * 5))"); do
     if see | grep -E -- "$1" >/dev/null; then return; fi
-    sleep .5
+    sleep .1
   done
   die "the screen never showed: $1"
 }
@@ -202,12 +227,31 @@ wait_field() {
   done
   die "$1: $2 never became $3"
 }
-wait_state() { wait_field "$1" .status.sessionState "$2" 200; }
-wait_shipped() { wait_field "$1" .status.result.outcome shipped 1000; }
-arcade_head() { in_box git -C "$BOX_HOME/starfall" rev-parse arcade; }
+wait_state() { wait_field "$1" .status.sessionState "$2" "${3:-400}"; }
+wait_shipped() { wait_field "$1" .status.result.outcome shipped 1200; }
+forge_messages() {
+  task_field "$1" '([.status.deliveries.receipts[]? | select(.from | startswith("forge/"))] | length)'
+}
+wait_forge_messages() {
+  for _ in $(seq 400); do
+    [ "$(forge_messages "$1")" -lt "$2" ] || return 0
+    sleep 1
+  done
+  die "Fleet never told $1 about its pull request"
+}
+send_a_brief_that_lost_its_enter() {
+  local worker pane
+  sleep 25
+  for worker in "${WORKERS[@]}"; do
+    [ "$(task_field "$worker" .status.phase)" = Spawned ] || continue
+    pane="$(in_box tmux -L runtime-mux list-panes -a -F '#{pane_id} #{pane_current_path}' |
+      grep "fleet.$(task_field "$worker" .metadata.uid)" | cut -d' ' -f1)"
+    echo "note: pressing Enter for $worker, whose brief was typed but not sent" >&2
+    in_box tmux -L runtime-mux send-keys -t "$pane" Enter
+  done
+}
 
-open_session() {
-  if shows 'Mission control'; then press M-o; sleep .5; fi
+select_session() {
   for _ in 1 2 3 4; do
     shows '▸ Sessions' && break
     press C-h
@@ -217,22 +261,17 @@ open_session() {
   press g
   for _ in $(seq 7); do
     sleep .25
-    shows "▌ .*$1" && break
+    shows "  $1  ◐" && break
     press j
   done
+  sleep .25
+  shows "  $1  ◐" || die "the session list never reached $1"
+}
+open_session() {
+  select_session "$1"
   press Enter
   sleep .7
 }
-open_wall() {
-  press M-o
-  sleep .5
-  for _ in 1 2 3; do
-    shows '2×2 pages' && break
-    press v
-    sleep .4
-  done
-}
-
 start_recording() {
   outer_tmux new-session -d -s ui -x "$COLS" -y "$ROWS" \
     "TERM=xterm-256color asciinema rec --overwrite --quiet --cols $COLS --rows $ROWS -c \"env WORK='$WORK' '$0' --shell\" '$WORK/take.cast'"
@@ -240,81 +279,141 @@ start_recording() {
   outer_tmux set -t ui status off
   outer_tmux set -g escape-time 0
   wait_for '^\$' 40
-  wait_state vega Idle
+  wait_state lead Idle
   sleep 2
 }
 
-ask_and_watch() {
+ask_once() {
+  local worker
   mark shell; type_text thurbox .07; press Enter; wait_for 'auto mode on' 40; sleep 2.5
   mark type
-  type_text "Make starfall exciting: enemies, a score board and a neon look. One worker each. When they are done, merge them into the branch arcade." .045
+  type_text "Make starfall exciting: enemies, a score board and a neon look. One agent and one pull request each." .045
   sleep .6; press Enter; mark sent
-  wait_for 'WORKING · [34]' 160; mark workers
-  wait_for Dispatched 120; mark dispatched; sleep 4
-  mark briefed; open_session enemies; mark agent; sleep 4
-  open_wall; mark wall
+  for worker in "${WORKERS[@]}"; do wait_field "$worker" .kind Task 200; done
+  mark workers; wait_state lead Idle; mark dispatched; sleep 5
+  send_a_brief_that_lost_its_enter &
 }
 
 answer_the_question() {
-  wait_for 'needs you' 400; mark blocked; sleep 3
-  press n; sleep .8; mark dive; press Enter
-  wait_for 'Ask · ' 40; mark question; sleep 5
-  press Enter; mark answered; sleep 7
-  open_wall; mark wall2; sleep 4.2
+  wait_field lead .status.agentState attention 900; mark question; sleep 6
+  press Enter; mark answered; sleep 6
+  open_session enemies; mark agent; sleep 4
 }
 
 quit_and_return() {
   local list="fleet list task --json | jq -r '.[] | .metadata.name + \"  \" + .status.sessionState'"
   mark quit; press C-q; wait_for '^\$ *$' 40; sleep 1.2
   mark list; type_text "$list" .02; press Enter; sleep 4.5
-  mark back; type_text thurbox .07; press Enter; wait_for Mission 40; sleep 1.5
-  open_wall; mark wall3
-  wait_shipped enemies; wait_shipped score; wait_shipped neon
-  wait_state wrapup Running; mark merging
-  open_session wrapup
-  wait_shipped wrapup; wait_state wrapup Idle; mark merged; sleep 3
+  mark back; type_text thurbox .07; press Enter; wait_for 'Agent +4 session' 40; sleep 1.5
+  open_session score; wait_for 'auto mode on' 40; sleep 3
+  mark returned
 }
 
-wait_for_new_commit() {
-  local head
-  for _ in $(seq 180); do
-    head="$(arcade_head || true)"
-    if [ -n "$head" ] && [ "$head" != "$1" ]; then return; fi
+merges_first=enemies
+is_told=""
+clash_with_main() {
+  in_box git -C "$BOX_HOME/starfall" fetch -q origin
+  clash main "$1"
+}
+clash() { ! in_box git -C "$BOX_HOME/starfall" merge-tree --write-tree "origin/$1" "origin/$2" >/dev/null; }
+choose_the_first_merge() {
+  local candidate other told count most=0
+  in_box git -C "$BOX_HOME/starfall" fetch -q origin
+  for candidate in "${WORKERS[@]}"; do
+    count=0 told=""
+    for other in "${WORKERS[@]}"; do
+      if [ "$other" != "$candidate" ] && clash "$candidate" "$other"; then
+        count=$((count + 1)) told="$other"
+      fi
+    done
+    if [ "$count" -gt "$most" ]; then most="$count" merges_first="$candidate" is_told="$told"; fi
+  done
+}
+
+rest_until_there_is_news() {
+  local worker
+  for worker in "${WORKERS[@]}"; do wait_shipped "$worker"; wait_forge_messages "$worker" 1; done
+  mark opened; choose_the_first_merge
+  select_session "${is_told:=neon}"
+  wait_for "$is_told is paused" 900; mark paused; sleep 6
+}
+
+change_of() { task_field "$1" '[.status.declared[] | select(.kind == "ChangeRequest") | .url][0]'; }
+merge_when_ready() {
+  local url
+  url="$(change_of "$1")"
+  for _ in $(seq 200); do
+    in_box gh pr merge "$url" --squash >/dev/null 2>&1 && return
+    sleep 3
+  done
+  die "the pull request of $1 never became mergeable"
+}
+
+open_shell() {
+  for _ in 1 2 3 4 5; do
+    press C-t
+    for _ in $(seq 40); do
+      if shows '┃\$ '; then return; fi
+      sleep .1
+    done
+    echo "note: the shell pane stayed blank, opening it again" >&2
+    press C-t; sleep 1
+  done
+  die "the shell pane shows no prompt"
+}
+
+merge_one() {
+  local change
+  change="$(change_of "$merges_first")"
+  open_session lead
+  open_shell; sleep 1
+  mark merge; type_text "gh pr merge ${change##*/} --squash" .06
+  wait_for "gh pr merge ${change##*/} --squash" 10; press Enter
+  wait_for 'Squashed and merged' 60; mark merged; sleep 2
+  press C-t; sleep .5
+}
+
+fleet_wakes_the_agent() {
+  local known head
+  known="$(forge_messages "$is_told")"
+  head="$(in_box git ls-remote "$STARFALL_URL" "refs/heads/$is_told")"
+  select_session "$is_told"; mark waiting
+  if ! clash_with_main "$is_told"; then
+    in_box gh pr comment "$(change_of "$is_told")" --body "Bigger explosions, please!" >/dev/null
+    mark commented
+  fi
+  while shows "$is_told is paused"; do sleep .1; done
+  mark waking
+  wait_forge_messages "$is_told" "$((known + 1))"
+  wait_for 'mergeable: no|Bigger explosions' 60; mark told
+  for _ in $(seq 600); do
+    [ "$(in_box git ls-remote "$STARFALL_URL" "refs/heads/$is_told")" = "$head" ] || break
     sleep 1
   done
-  die "no agent answered the review note: check that the code-review mod declares the sessions capability"
+  mark pushed; wait_state "$is_told" Idle; mark fixed; sleep 4
 }
 
-review_and_send_a_note() {
-  local rows before
-  press F7; sleep 1.5; press t; sleep 1.2
-  rows="$(see | grep -oE '[0-9a-f]{7} .*' | grep -niE neon | grep -viE merge | sed -n '1s/:.*//p' || true)"
-  [ -n "$rows" ] || die "the review picker lists no neon commit"
-  for _ in $(seq "$rows"); do press j; sleep .15; done
-  press Enter; sleep 1.5; press f; sleep .5
-  for _ in 1 2 3 4; do
-    see | sed -n 3p | grep -F src/render.js >/dev/null && break
-    press Tab
-    sleep .6
+merge_the_rest() {
+  local worker known
+  for worker in "${WORKERS[@]}"; do
+    if [ "$worker" != "$merges_first" ] && [ "$worker" != "$is_told" ]; then
+      known="$(forge_messages "$worker")"
+      merge_when_ready "$worker"
+      wait_forge_messages "$worker" "$((known + 1))"
+    fi
   done
-  mark diff; sleep 1
-  for _ in $(seq 14); do press j; sleep .12; done
-  press /; sleep .3; type_text kill: .05; press Enter; sleep 1
-  before="$(arcade_head)"
-  mark note; press c; sleep .6; type_text "Bigger explosions, please!" .06; sleep .8; press Enter; sleep 1.8
-  mark send; press e
-  wait_for_new_commit "$before"
-  mark fixed; wait_state wrapup Idle; mark reviewed; sleep 4
 }
 
-show_themes() {
-  local theme
-  open_wall; sleep 1
-  for theme in dracula catppuccin-latte tokyo-night synthwave doom; do
-    if [ "$theme" = tokyo-night ]; then open_session vega; sleep 1; fi
-    press C-p; sleep .4; type_text "#${theme//-/ }" .02; sleep .3; press Enter; sleep .3
-    mark "theme-$theme"; sleep 1.6
-  done
+add_a_mod() {
+  open_session lead; sleep 1
+  mark ask-mod
+  type_text "Add the thurbox mod Thurbeen/thurbox-mission-control, I want to see every agent at once." .045
+  sleep .6; press Enter; mark sent-mod
+  merge_the_rest &
+  wait_for 'Mission · ' 300; mark installed; sleep 1.5
+  press M-o; mark wall; sleep .3
+  while ! shows '2×2 pages'; do press v; sleep .3; done
+  wait "$!"; mark merged-last; sleep 20
   mark end; press C-q; sleep 1.5; press C-d; sleep 1
 }
 
@@ -328,12 +427,16 @@ case "${1:-}" in
     ensure_state_mount_point
     start_box
     start_recording
-    ask_and_watch
+    ask_once
     answer_the_question
     quit_and_return
-    review_and_send_a_note
-    show_themes
-    git clone -q -b arcade "$WORK/home/starfall" "$WORK/game"
+    rest_until_there_is_news
+    merge_one
+    fleet_wakes_the_agent
+    merge_when_ready "$is_told"
+    add_a_mod
+    in_box git -C "$BOX_HOME/starfall" pull -q origin main
+    git clone -q "$WORK/home/starfall" "$WORK/game"
     echo "recorded $WORK/take.cast; next: scripts/demo/render-trailer.sh"
     ;;
 esac
