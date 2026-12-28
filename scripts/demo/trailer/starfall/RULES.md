@@ -19,7 +19,8 @@ A small space shooter in the browser. No dependencies, no build step.
 
 Every agent here runs as a Fleet Task; `$FLEET_TASK` is the name of yours.
 
-To start one, give it a one-word name, its own branch and a short brief:
+The game grows in three parts, one worker each. The Task and its branch have the name of the
+part: `enemies`, `score` or `neon`. To start one, give it that name and a short brief:
 
 ```sh
 uid=$(fleet get task "$FLEET_TASK" | jq -r .metadata.uid)
