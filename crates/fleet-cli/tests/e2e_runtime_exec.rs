@@ -2539,6 +2539,52 @@ fn a_git_url_task_on_runtime_mux_runs_in_a_worktree_and_its_release_keeps_the_wo
     );
 }
 
+#[test]
+fn a_git_hook_that_a_workspace_runs_acts_for_a_task_and_never_for_a_person() {
+    let (Some(program), Some(_)) = (runtime_mux(), tmux()) else {
+        return;
+    };
+    let sockets = Sockets::new("hook");
+    let (env, src) = git_url_task_on_runtime_mux("runtime-mux-hook", &program, &sockets, CLAUDE);
+    let seen = env.root.join("hook-ran-for");
+    let hook = format!(
+        "#!/bin/sh\necho \"${{FLEET_TASK:-a person}}\" >> '{}'\n",
+        seen.display()
+    );
+    for name in ["post-checkout", "reference-transaction"] {
+        use std::os::unix::fs::PermissionsExt;
+        let path = src.join(".git/hooks").join(name);
+        fs::create_dir_all(path.parent().unwrap()).expect("hooks");
+        fs::write(&path, &hook).expect("hook");
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("chmod");
+    }
+    let ran_for = || fs::read_to_string(&seen).unwrap_or_default();
+
+    reconcile_until(&env, "briefed in its worktree", |env| {
+        env.get("t1")["status"]["phase"] == "Briefed"
+    });
+    let made = ran_for();
+    assert!(!made.is_empty(), "making the workspace ran no hook");
+    let dir = env.get("t1")["status"]["workspace"]["dirs"][0]
+        .as_str()
+        .map(PathBuf::from)
+        .expect("a workspace");
+    fs::write(dir.join("notes.txt"), "kept\n").expect("work");
+    env.fleet(&["delete", "task", "t1"]).ok();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while env.fleet(&["get", "task", "t1"]).code == Some(0) {
+        assert!(Instant::now() < deadline, "{:#}", env.get("t1"));
+        std::thread::sleep(Duration::from_millis(300));
+        env.reconcile();
+    }
+    let all = ran_for();
+    assert!(
+        all.len() > made.len(),
+        "releasing the workspace ran no hook"
+    );
+    assert!(!all.contains("a person"), "{all}");
+}
+
 const CLAUDE_GONE_QUIET: &str = r#"#!/bin/sh
 fleet signal idle
 while IFS= read -r line; do

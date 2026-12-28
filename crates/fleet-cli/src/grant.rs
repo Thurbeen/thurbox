@@ -56,7 +56,14 @@ pub fn cmd_grant(store: &dyn Store, command: GrantCommand) -> Result<(), Failure
         }
         GrantCommand::Allow { grant, secret } => {
             only_a_person("fleet grant allow")?;
-            allow_grant(store, &SystemClock, &grant, &current_user(), secret)?;
+            let done = allow_grant(store, &SystemClock, &grant, &current_user(), secret)?;
+            let spec: GrantSpec = typed(grant::KIND, &done.spec)?;
+            println!(
+                "{}: {}. {}",
+                spec.service,
+                spec.scope,
+                spec.rights().unwrap_or_default()
+            );
             println!(
                 "Grant/{grant} allowed; this Fleet has no broker yet, so it hands out no secret"
             );

@@ -46,6 +46,7 @@ asks.
 
 - It names one repository, `owner/name`. A worker that needs two
   repositories asks twice.
+- Do not add `.git`. `Acme/Shop` and `acme/shop` are the same repository.
 - It covers the repository's contents and pull requests, read and write,
   merging included. A Grant cannot make this narrower.
 - It needs no Secret. The broker will ask you to sign in through the
@@ -66,9 +67,10 @@ worker, run it again.
 
 A Task cannot answer a Grant: not its own, not a child's, not another
 Task's. Inside a Task, Fleet refuses `allow`, `refuse`, `end`, and the
-delete of a Grant. It refuses them in an EnvProvider's command too, because
-a Task can apply one. This is a guard rail and not a wall: a program that
-runs as your user can clear `FLEET_TASK`.
+delete of a Grant. It refuses them in what a Task can make the manager run
+too: an EnvProvider's command, and the git hooks and setup steps of a
+workspace on this machine. This is a guard rail and not a wall: a program
+that runs as your user can clear `FLEET_TASK`.
 
 ## Spec
 

@@ -103,7 +103,10 @@ fn a_worker_asks_a_person_allows_and_the_grant_ends_with_the_task() {
     let summary = items[0]["summary"].as_str().unwrap();
     assert!(summary.contains("github: acme/shop") && summary.contains("merging included"));
 
-    env.fleet(&["grant", "allow", GRANT]).ok();
+    env.fleet(&["grant", "allow", GRANT])
+        .ok()
+        .stdout_has("acme/shop")
+        .stdout_has("merging included");
     assert_eq!(attention(&env), Vec::<Value>::new());
     assert_eq!(told(&env, "exporter"), ["allowed"]);
     assert_eq!(phase(&env), "Allowed");
@@ -165,6 +168,11 @@ fn asking_needs_a_live_task_with_the_uid_of_the_session() {
 
     let again = inside(&env, "exporter", &uid, &ASK);
     again.ok().stdout_has(GRANT);
+    let mut other_case = ASK;
+    other_case[5] = "Acme/Shop";
+    inside(&env, "exporter", &uid, &other_case)
+        .ok()
+        .stdout_has("Grant/exporter-github asked");
     let mut wider = ASK;
     wider[5] = "acme/web";
     inside(&env, "exporter", &uid, &wider)
@@ -180,6 +188,7 @@ fn asking_needs_a_live_task_with_the_uid_of_the_session() {
         "acme",
         "acme/*",
         "a/b/c",
+        "acme/shop.git",
     ] {
         let mut wide = ASK;
         wide[5] = scope;

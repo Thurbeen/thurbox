@@ -13,6 +13,10 @@ pub use exec::{ExecProgram, ExecRuntime};
 pub use fake::{FakeHost, FakeRuntime, FakeSession, FakeWorkspace, Fault};
 pub use signals::FileSignals;
 
+pub(crate) fn acts_for_a_task() -> (String, String) {
+    (fleet_api::signal::TASK_ENV.into(), "fleet".into())
+}
+
 pub(crate) fn resolve_env_source(
     source: &fleet_api::config::EnvSource,
 ) -> fleet_api::Observation<std::collections::BTreeMap<String, String>> {
@@ -68,8 +72,7 @@ pub(crate) fn resolve_env_source(
                 fleet_exec::Spec::new(program, std::time::Duration::from_millis(*timeout_ms))
                     .args(args);
             spec.cwd = Some(cwd.into());
-            let acts_for_a_task = (fleet_api::signal::TASK_ENV.into(), "env-provider".into());
-            spec.env.push(acts_for_a_task);
+            spec.env.push(acts_for_a_task());
             match fleet_exec::run(&spec) {
                 fleet_exec::Outcome::Exited {
                     code: Some(0),

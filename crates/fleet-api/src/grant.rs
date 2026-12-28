@@ -160,6 +160,19 @@ impl GrantSpec {
         )
     }
 
+    pub fn asks_the_same_as(&self, other: &GrantSpec) -> bool {
+        let same_scope = if self.service == GITHUB {
+            self.scope.eq_ignore_ascii_case(&other.scope)
+        } else {
+            self.scope == other.scope
+        };
+        same_scope
+            && self.task.uid == other.task.uid
+            && self.service == other.service
+            && self.reason == other.reason
+            && self.until == other.until
+    }
+
     pub fn asked(&self) -> GrantSpec {
         GrantSpec {
             decision: None,
@@ -221,7 +234,7 @@ fn is_one_repository(scope: &str) -> bool {
     };
     scope
         .split_once('/')
-        .is_some_and(|(owner, name)| named(owner) && named(name))
+        .is_some_and(|(owner, name)| named(owner) && named(name) && !name.ends_with(".git"))
 }
 
 pub fn phase_now(spec: &GrantSpec, status: &GrantStatus) -> Phase {

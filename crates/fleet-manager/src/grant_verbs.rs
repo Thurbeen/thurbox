@@ -304,9 +304,7 @@ fn is_the_same_open_ask(
     let spec: GrantSpec = typed(grant::KIND, &found.spec)?;
     let refused = spec.decision.as_ref().map(|d| d.answer) == Some(Answer::Refused);
     let over = refused || spec.ended_by(task, now).is_some() || grant::status_of(found)?.is_final();
-    let mut same = spec.asked();
-    same.task.generation = asked.task.generation;
-    Ok(!over && same == *asked && !found.is_deleting())
+    Ok(!over && spec.asks_the_same_as(asked) && !found.is_deleting())
 }
 
 fn taken_back(name: &str) -> StoreError {
