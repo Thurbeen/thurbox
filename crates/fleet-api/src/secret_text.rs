@@ -256,6 +256,18 @@ mod tests {
     }
 
     #[test]
+    fn the_tokens_of_a_github_sign_in_are_found() {
+        let renewal = format!("{}{}", token("ghr_"), "Zq8".repeat(13));
+        for (text, shape) in [
+            (token("ghu_"), "github-app-token"),
+            (token("ghr_"), "github-refresh-token"),
+            (renewal, "github-refresh-token"),
+        ] {
+            assert_eq!(shape_of(&format!("Use {text}.")), Some(shape));
+        }
+    }
+
+    #[test]
     fn both_forms_of_a_github_app_token_are_found() {
         let jwt = format!("eyJ{0}.eyJ{0}.{0}", "hbGciOiJSUzI1NiIsInR5cCI6");
         assert_eq!(shape_of(&token("ghs_")), Some("github-app-token"));
