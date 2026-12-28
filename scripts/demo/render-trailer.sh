@@ -5,12 +5,12 @@ ROOT="$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
 SRC="$ROOT/scripts/demo/trailer"
 WORK="$(realpath -m "${WORK:-$ROOT/media/trailer}")"
 PARTS="${PARTS:-5}"
-GAME_SKIP="${GAME_SKIP:-35}"
-GAME_SEED="${GAME_SEED:-37}"
+GAME_SKIP="${GAME_SKIP:-91}"
+GAME_SEED="${GAME_SEED:-11}"
 NAME=thurbox-trailer
-POSTER_AT=81.5
+POSTER_AT=81
 MP4_BITRATE=850k
-SOCIAL="scale=1200:-1,crop=1200:630:0:6,drawtext=font='JetBrains Mono ExtraBold':text=thurbox:fontsize=120:fontcolor=0xff5c54:x=70:y=190"
+SOCIAL="scale=1200:-1,crop=1200:630:0:6,drawtext=font='JetBrains Mono ExtraBold':text=thurbox:fontsize=120:fontcolor=0xff5c54:x=70:y=310"
 LOOP_FROM=47
 LOOP_SECONDS=12
 
