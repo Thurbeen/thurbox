@@ -7,7 +7,7 @@ use fleet_api::plan::{
     Action, Effect, EffectOutcome, Intent, Observations, Plan, Probe, Receipt, SpawnSpec,
     effect_key,
 };
-use fleet_api::runtime::{Activity, WorkspaceTrust};
+use fleet_api::runtime::{Activity, TrustGap, WorkspaceTrust};
 use fleet_api::store::FieldManager;
 use fleet_api::task::{
     self, BriefRecord, Phase, RestartRequest, SessionRef, SessionState, TaskSpec, TaskStatus,
@@ -967,6 +967,13 @@ impl Pass<'_, '_> {
                 true
             }
             Some(Observation::Known(WorkspaceTrust::Untrusted { gap, why })) => {
+                let why = match gap {
+                    TrustGap::Unsupported => format!(
+                        "{why}: open the terminal of Task {}, for example in thurbox, and answer it once; the brief follows",
+                        self.input.task.metadata.name
+                    ),
+                    TrustGap::Mismatch => why,
+                };
                 self.cond(
                     WORKSPACE_TRUSTED,
                     ConditionStatus::False,

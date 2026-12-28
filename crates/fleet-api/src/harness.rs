@@ -742,26 +742,30 @@ pub fn codex_override(root: &str) -> Result<String, String> {
 }
 
 pub fn claude_trust_dialog(output: &str, cursor_row: usize) -> bool {
-    let lines: Vec<&str> = output.lines().map(str::trim).collect();
-    let Some(header) = lines.iter().rposition(|l| *l == "Accessing workspace:") else {
+    let lines: Vec<String> = output.lines().map(|l| l.trim().to_lowercase()).collect();
+    let leaves_the_start = |l: &String| {
+        l.starts_with("enter to confirm")
+            && (l.contains("esc to cancel") || l.contains("esc to exit"))
+    };
+    let Some(footer) = lines.iter().rposition(leaves_the_start) else {
         return false;
     };
-    let Some(footer) = lines[header..]
+    let top = lines[..footer]
         .iter()
-        .position(|l| l.starts_with("Enter to confirm"))
-        .map(|n| header + n)
-    else {
-        return false;
-    };
-    let choice = |want: &str| {
-        lines[header..footer]
+        .rposition(|l| l.starts_with('─'))
+        .unwrap_or(0);
+    let dialog = &lines[top..footer];
+    let choice = |answer: &str| {
+        dialog
             .iter()
-            .any(|l| l.trim_start_matches('❯').trim() == want)
+            .any(|l| l.trim_start_matches('❯').trim_start().starts_with(answer))
     };
-    cursor_row > header
+    cursor_row > top
         && cursor_row < footer
-        && choice("No, exit")
-        && choice("Yes, I trust this folder")
+        && choice("no, ")
+        && choice("yes, ")
+        && !choice("yes, i trust these settings")
+        && dialog.iter().any(|l| l.contains("trust"))
 }
 
 // Codex draws this composer before it asks for trust, and Enter typed then can answer the dialog.
@@ -1177,8 +1181,7 @@ mod tests {
 
     #[test]
     fn only_a_cursor_current_claude_trust_dialog_is_one() {
-        let screen =
-            "Accessing workspace:\n/w\n❯ Yes, I trust this folder\n  No, exit\nEnter to confirm";
+        let screen = "Accessing workspace:\n/w\n❯ Yes, I trust this folder\n  No, exit\nEnter to confirm · Esc to cancel";
         assert!(claude_trust_dialog(screen, 2));
         assert!(!claude_trust_dialog(screen, 0));
         assert!(!claude_trust_dialog(screen, 4));
