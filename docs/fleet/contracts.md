@@ -398,7 +398,9 @@ Guarantees, each with its test:
   its session is deleted, once the session is proven at rest or gone, or
   once `RELEASE_GRACE_MS` (5 minutes) has passed since its
   `deletionTimestamp` while the session is busy or its rest is Unknown. A
-  stale `working` report therefore cannot hold a delete for ever. The
+  stale `working` report therefore cannot hold a delete for ever. While it
+  waits, the `Released` message names the bound and `fleet delete task NAME
+  --now`, which sets `status.releaseRequestedAt` and ends the wait. The
   workspace clean still preserves uncommitted work.
 - **Inbox.** `fleet send TASK TEXT` appends `{key, from, text, queuedAt}` to
   `status.inbox` as `cli/<user>`, under `task/<name>/<uid>/send/<n>`, `n`
@@ -935,7 +937,8 @@ refused.
   Unknown as a whole.
 - Each status field has one owner, checked on every write, except
   `Task.status.inbox`, `status.answered`, `status.threads`, `status.wakeRequestedAt`,
-  `status.pauseRequestedAt` and `status.restartRequested`, which have none
+  `status.pauseRequestedAt`, `status.restartRequested` and
+  `status.releaseRequestedAt`, which have none
   and which no status write may change. A controller writes only under the current manager lease:
   an expired or superseded token is refused, and the token only grows.
   A new lease takes its token from `seq`, so the token grows even when
@@ -977,6 +980,11 @@ refused.
   compare-and-swap under the lock: `request_pause` (`cli`, through the
   manager's `pause` verb, no lease) sets it to the time of the request and
   refuses a deleting Task. It changes no other field.
+- `status.releaseRequestedAt` is reached through one typed mutation under
+  the lock: `delete_task_now` (`cli`, no lease). In one write it sets the
+  field and marks the Task for deletion, or keeps the first
+  `deletionTimestamp`, so it never ends the session of another Task with
+  the same name. After the write, it replaces `wake` as `request_wake` does.
 - `status.restartRequested` is reached through one typed mutation,
   compare-and-swap under the lock: `request_restart` (`cli`, through the
   manager's `restart` verb, no lease) sets it to the request. It refuses a

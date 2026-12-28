@@ -447,6 +447,8 @@ pub struct TaskStatus {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub restart_requested: Option<RestartRequest>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release_requested_at: Option<Millis>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outbox: Option<crate::event::OutboxCursor>,
     #[serde(
         default,
@@ -508,6 +510,7 @@ pub const UNOWNED_FIELDS: &[&str] = &[
     "wakeRequestedAt",
     "pauseRequestedAt",
     "restartRequested",
+    "releaseRequestedAt",
 ];
 
 #[cfg(test)]

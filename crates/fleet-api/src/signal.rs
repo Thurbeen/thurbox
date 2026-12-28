@@ -97,15 +97,15 @@ impl Signal {
             .conversation
             .iter()
             .find_map(|n| payload.and_then(|p| p[n].as_str()).map(str::to_string));
-        // Claude Code's `Stop` lists the background work its turn left running.
-        let in_flight = |list: &str| {
+        let listed = |name: &str| {
             payload
-                .and_then(|p| p[list].as_array())
-                .is_some_and(|l| !l.is_empty())
+                .and_then(|p| p[name].as_array())
+                .into_iter()
+                .flatten()
         };
-        let state = if state == State::Idle
-            && (in_flight("background_tasks") || in_flight("session_crons"))
-        {
+        let works_on = listed("background_tasks").any(|task| !only_watches_an_artifact(task))
+            || listed("session_crons").next().is_some();
+        let state = if state == State::Idle && works_on {
             State::Working
         } else if state == State::Blocked
             && payload.and_then(|p| p["notification_type"].as_str()) == Some("idle_prompt")
@@ -136,6 +136,17 @@ impl Signal {
         }
         self
     }
+}
+
+// Claude Code arms one such task per Artifact it publishes, and only this description tells it from a Monitor.
+const CLAUDE_ARTIFACT_WATCH: &str = "live updates for artifact ";
+
+fn only_watches_an_artifact(background_task: &serde_json::Value) -> bool {
+    background_task["type"] == "monitor"
+        && background_task["command"].is_null()
+        && background_task["description"]
+            .as_str()
+            .is_some_and(|d| d.starts_with(CLAUDE_ARTIFACT_WATCH))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -4652,3 +4652,47 @@ fn a_month_that_cannot_be_pruned_is_reported_and_the_write_stands() {
     assert_eq!(archived.not_pruned.len(), 1, "{:?}", archived.not_pruned);
     assert!(archived.not_pruned[0].contains("2026-01"));
 }
+
+#[test]
+fn a_delete_now_marks_the_task_and_asks_for_its_release_in_one_write() {
+    let dir = Dir::new("delete-now");
+    let store = FileStore::open(&dir.0).unwrap();
+    let lease = store.acquire_lease("m", 10_000).unwrap();
+    let live = store.create(task("t"), FieldManager::Apply).unwrap();
+    let read = || store.get("Task", "t").known().cloned().flatten().unwrap();
+    let err = store
+        .delete_task_now("t", FieldManager::TaskController)
+        .unwrap_err();
+    assert!(matches!(err, StoreError::Forbidden(_)), "{err}");
+    assert!(!read().is_deleting());
+
+    let outcome = store.delete_task_now("t", FieldManager::Cli).unwrap();
+    assert_eq!(outcome, DeleteOutcome::Marked);
+    let marked = read();
+    assert_eq!(
+        marked.metadata.resource_version,
+        live.metadata.resource_version + 1,
+        "one write"
+    );
+    let first_asked = marked.metadata.deletion_timestamp;
+    assert!(first_asked.is_some());
+    assert_eq!(inbox_status(&marked).release_requested_at, first_asked);
+
+    store.delete_task_now("t", FieldManager::Cli).unwrap();
+    let again = read();
+    assert_eq!(again.metadata.deletion_timestamp, first_asked);
+
+    let mut status = again.status.clone();
+    status["releaseRequestedAt"] = json!(8);
+    let err = store
+        .update_status(
+            "Task",
+            "t",
+            status,
+            again.metadata.resource_version,
+            FieldManager::TaskController,
+            Some(&lease),
+        )
+        .unwrap_err();
+    assert!(matches!(err, StoreError::Forbidden(_)), "{err}");
+}

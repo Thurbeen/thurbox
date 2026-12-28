@@ -189,10 +189,10 @@ concludes nothing.
 | Concluded | Empty inbox; session recheck due; lookup answered | Concluded | Record `sessionCheckedAt`; the next recheck is due 5 minutes later. |
 | Concluded | Readable lookup lacks the recorded session | Concluded | `WorkerGone` and `NeedsAttention`; never a respawn. |
 | Stalled | Any inbox entry | Stalled | Nothing is delivered; Stalled has no session to deliver to. |
-| Any phase | Task marked deleting | Releasing | Resolve spawn ambiguity if needed; release once at rest, proven absent, or past `RELEASE_GRACE_MS`. A deleting Task delivers nothing. |
-| Releasing | Busy session or Unknown rest, within `RELEASE_GRACE_MS` of `deletionTimestamp` | Releasing | Keep finalizer; wait for safe evidence. |
-| Releasing | Busy session or Unknown rest, `RELEASE_GRACE_MS` or more after `deletionTimestamp` | Releasing | Plan `Release`, as for a session at rest. |
-| Releasing | Unreadable session lookup | Releasing | Keep finalizer; wait for a readable lookup. |
+| Any phase | Task marked deleting | Releasing | Resolve spawn ambiguity if needed; release once at rest, proven absent, past `RELEASE_GRACE_MS`, or asked by `releaseRequestedAt`. A deleting Task delivers nothing. |
+| Releasing | Busy session or Unknown rest, within `RELEASE_GRACE_MS` of `deletionTimestamp`, and no `releaseRequestedAt` | Releasing | Keep finalizer; wait for safe evidence. |
+| Releasing | Busy session or Unknown rest, `RELEASE_GRACE_MS` or more after `deletionTimestamp`, or `releaseRequestedAt` set | Releasing | Plan `Release`, as for a session at rest. |
+| Releasing | No recorded session after a spawn attempt, and an unreadable session lookup | Releasing | Keep finalizer; wait for a readable lookup. |
 | Releasing | Failed, missing or Unknown release receipt | Releasing | Wait and retry. After 3 attempts raise NeedsAttention with the last failure, and double the wait with each further attempt, up to `RETRY_BACKOFF_MAX_MS`. |
 | Releasing | Known Released receipt, or nothing was spawned and nothing remains to release | Record removed | Remove finalizer; removal is not another phase. |
 
@@ -211,7 +211,8 @@ The wait has a bound, `RELEASE_GRACE_MS` (5 minutes), from the Task's
 `metadata.deletionTimestamp`:
 
 1. Within the bound, a busy session keeps `Released=False/SessionBusy`. An
-   Unknown rest keeps `Released=Unknown/AtRestUnknown`.
+   Unknown rest keeps `Released=Unknown/AtRestUnknown`. The message of both
+   names the bound and the command that ends the wait.
 2. Past the bound, TaskController plans `Release` for a busy session or an
    Unknown rest, as for a session at rest.
 3. The release and its workspace clean run as always. `workspace-git`
@@ -219,8 +220,15 @@ The wait has a bound, `RELEASE_GRACE_MS` (5 minutes), from the Task's
    `refs/fleet/preserved/<key>/<name>` before it removes the worktree. See
    [Workspace](../resources/workspace.md).
 
-The bound does not apply to a session lookup that Fleet cannot read. Unknown
-is not absence. A release then waits for a readable lookup. A failed release
+`fleet delete task NAME --now` ends the wait. It marks the Task for deletion,
+or finds it marked, and sets `status.releaseRequestedAt`. TaskController then
+plans `Release` as if the bound had passed. The agent's turn and its
+background commands end at once. The workspace clean still keeps the work
+that exists only in the worktree.
+
+Neither the bound nor `--now` applies when a spawn was attempted, no session
+is recorded, and Fleet cannot read the session lookup. Unknown is not absence.
+A release then waits for a readable lookup. A failed release
 is retried as the [retries table](#retries-and-recovery) says.
 
 ### Retries and recovery
@@ -374,6 +382,26 @@ Briefed/Concluded ──Idle for pauseAfterMs──> Pause ──> Paused=True/I
         │                                                   v
   the inbox, if any (no note) <── Paused=False/Resumed <── Resume
 ```
+
+#### Claude Artifact watches
+
+Claude Code watches each Claude Artifact that a session publishes. The watch
+is a background task that waits for comments and can outlast the work by
+days. Fleet does not count it as work, so the session pauses after
+`pauseAfterMs`.
+
+A pause ends the watch. **A comment on a Claude Artifact cannot wake a paused
+session.** Do not rely on the watch after a resume either: Claude Code can
+resume a session without it. To reach a paused session, use
+`fleet send TASK TEXT`, or [a thread](../artifact.md#threads) on an Artifact
+that the Task declared. To keep a session up for comments, use
+`fleet keep-alive TASK`.
+
+A background shell, a Monitor with a command or a scheduled prompt still
+counts as work, and the session does not pause while one runs. Fleet cannot
+tell a build from a shell that only sleeps in a loop.
+
+#### When a session pauses
 
 The controller plans a pause when all of these hold:
 
@@ -584,7 +612,7 @@ nothing when the variable is unset:
 | --- | --- | --- | --- |
 | `prompt` | `UserPromptSubmit` | the turn's `input-messages` at `notify` | the agent was given a text: its digest is recorded |
 | `working` | `PreToolUse` | none | a turn runs |
-| `idle` | `Stop`, `SessionStart` | `notify` (turn complete) | the turn ended; the agent waits. A `Stop` whose `background_tasks` or `session_crons` is not empty is stored as `working`: a stop would end that work |
+| `idle` | `Stop`, `SessionStart` | `notify` (turn complete) | the turn ended; the agent waits. A `Stop` whose `background_tasks` or `session_crons` is not empty is stored as `working`: a stop would end that work. A watch on a Claude Artifact is not work, see [Claude Artifact watches](#claude-artifact-watches) |
 | `blocked` | `StopFailure` with an error type of the `[login.failure]` plug | none | the agent waits for a person: not idle. A turn that failed on the login also records the error type |
 
 Claude Code's `StopFailure` with any other error type, such as

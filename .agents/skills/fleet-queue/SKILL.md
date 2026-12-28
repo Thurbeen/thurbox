@@ -18,7 +18,8 @@ ends the exemption; `fleet restart TASK` stops its agent mid-turn and starts it 
 its conversation, and `--fresh` starts a new conversation that is briefed
 again. Send only what the requester authorized, and never type into a busy
 worker's session. Deletion uses `fleet delete task NAME`; the finalizer holds the record
-until its session is released.
+until its session is released. A busy session holds it for at most 5 minutes,
+and `--now` ends that session at once.
 
 A Task is one session. Its worker reports through `fleet result TASK` with
 the brief's generation and declared output schema. A result is a claim, not

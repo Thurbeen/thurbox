@@ -493,7 +493,8 @@ with `fleet get task`. Deleting it again leaves it listed, since Fleet has
 nothing more to do for it. Three minutes covers a release Fleet still expects to
 finish on its own: three attempts at the runtime's default 15 s call bound,
 ssh hosts included, with the 30 s wait between attempts. A session still busy
-when it is deleted waits to be at rest first, and can pass the mark that way.
+when it is deleted waits to be at rest first, at most 5 minutes, and can pass
+the mark that way; `fleet delete task NAME --now` ends that wait.
 A delete that Fleet refuses keeps the row, and the message band says why.
 
 `version_check` enables the update check — it

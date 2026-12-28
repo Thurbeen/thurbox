@@ -156,6 +156,7 @@ Three rules apply to every controller:
 | `wakeRequestedAt` | Nobody. `fleet attach` and `fleet shell` set it through a typed store mutation: with `--wake` for a paused Task, and for a lost session. |
 | `pauseRequestedAt` | Nobody. `fleet pause` sets it through a typed store mutation. |
 | `restartRequested` | Nobody. `fleet restart` sets it through a typed store mutation. |
+| `releaseRequestedAt` | Nobody. `fleet delete task NAME --now` sets it through a typed store mutation. |
 | Every other field | TaskController. |
 
 The source of this table is
@@ -210,7 +211,7 @@ running:
     that each policy adds to "the worker is done and idle".
 15. You run `fleet delete task fix-login`. The phase is `Releasing`.
 16. TaskController plans `Release` once the agent is at rest, or at most 5
-    minutes after the delete. The runtime's `stop` call ends the session.
+    minutes after the delete, or at once with `--now`. The runtime's `stop` call ends the session.
 17. TaskController plans `CleanWorkspace`. The runtime's `stop` call with
     `release` removes the workspace, and the receipt says `Deleted`. Then
     the finalizer goes, and the store deletes the Task.

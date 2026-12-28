@@ -82,9 +82,13 @@ it. Each harness profile names the fields in its `[payload]` table
   string is no conversation.
 - Nonempty `background_tasks` or `session_crons` lists turn `idle` into
   `working`: the turn left work running.
+- A Claude Artifact's watch in `background_tasks` is not work. Its `type` is
+  `monitor`, it has no `command`, and its `description` starts with
+  `live updates for artifact `. A list that holds only such watches leaves
+  `idle` as it is.
 - `notification_type = "idle_prompt"` turns `blocked` into `idle`: the agent
   only waits for its next prompt.
-- These two state rules apply to every harness. Fleet ignores every other
+- These state rules apply to every harness. Fleet ignores every other
   field.
 - A payload that is not JSON gives no prompt and no conversation. The state
   still counts.

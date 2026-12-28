@@ -110,6 +110,7 @@ repositories.
 | `wakeRequestedAt` | nobody; `fleet attach --wake` and `fleet shell --wake` | When a wake last asked for the session. TaskController resumes a paused session for a request made at or after its pause. See [Pausing an idle session](../controllers/task.md#pausing-an-idle-session). |
 | `pauseRequestedAt` | nobody; `fleet pause` | When `fleet pause` last asked for a pause. TaskController pauses the session for a request made after the last `Paused` transition and after the last wake. See [Pausing on request](../controllers/task.md#pausing-on-request). |
 | `restartRequested` | nobody; `fleet restart` | `{at, fresh}`: when `fleet restart` last asked for a restart, and whether the agent starts on a new conversation. TaskController restarts the session once for a request newer than `restartRequestAnswered`. See [Restarting on request](../controllers/task.md#restarting-on-request). |
+| `releaseRequestedAt` | nobody; `fleet delete task NAME --now` | When a delete was last told not to wait. TaskController releases the deleting Task's session without waiting for it to be at rest. See [Releasing a session](../controllers/task.md#releasing-a-session). |
 
 ## Lifecycle
 
@@ -486,6 +487,7 @@ fleet declare design-305 --json '{"kind": "Note", "text": "docs need a pass"}'  
 fleet result design-305 --generation 1 --outcome shipped \
   --output prUrl='"https://example.test/pr/1"'
 fleet delete task design-305         # release the session, archive the Task, then remove
+fleet delete task design-305 --now   # the same, but end a busy session at once
 fleet archive list                   # the deleted Tasks Fleet kept
 fleet archive get design-305         # one of them, with its own Board events, as JSON
 fleet reconcile                      # run the controller under the lease

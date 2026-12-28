@@ -549,6 +549,31 @@ fn a_busy_or_unknown_session_is_released_once_the_grace_runs_out() {
 }
 
 #[test]
+fn a_busy_or_unknown_session_is_released_within_the_grace_when_asked() {
+    let mut obj = deleting(TaskStatus {
+        phase: Phase::Concluded,
+        session: Some(session()),
+        release_requested_at: Some(NOW - 1),
+        ..Default::default()
+    });
+    obj.metadata.deletion_timestamp = Some(NOW - 2);
+    for at_rest in [Observation::Known(false), Observation::unknown("?")] {
+        let (plan, st) = run(
+            &obj,
+            Observations {
+                find: Some(Observation::Known(Some(session()))),
+                at_rest: Some(at_rest),
+                ..Default::default()
+            },
+        );
+        assert!(
+            matches!(plan.effects[0].action, Action::Release { .. }),
+            "{st:#?}"
+        );
+    }
+}
+
+#[test]
 fn a_released_task_drops_its_finalizer_and_failed_releases_are_bounded() {
     let mut st = TaskStatus {
         phase: Phase::Releasing,

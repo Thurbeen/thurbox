@@ -306,7 +306,7 @@ run `hc`.
   `pauseAfterMs`. Either way, the Task leaves herdr's sidebar until it
   starts again: [Fleet Lens](#see-every-task-fleet-lens) still lists it.
 - Fleet has no separate stop. `fleet delete task` waits until the agent is
-  at rest, at most 5 minutes. Then it ends the Task's terminals, the shell
+  at rest, at most 5 minutes; `--now` does not wait. Then it ends the Task's terminals, the shell
   among them, removes the worktree, and removes the Task.
 - A terminal that you end in herdr's app, or with `hc kill`, reads as a lost
   session. Fleet starts the Task again in a new terminal. To stop a Task,

@@ -2104,21 +2104,22 @@ impl Pass<'_, '_> {
             }
         }
         let gone = matches!(self.input.observations.find, Some(Observation::Known(None)));
-        let grace_over = self.release_grace_over();
+        let stops_waiting = self.st.release_requested_at.is_some() || self.release_grace_over();
         if !gone {
             match self.input.observations.at_rest.clone() {
                 Some(Observation::Known(true)) => {}
-                Some(Observation::Known(false) | Observation::Unknown { .. }) if grace_over => {}
+                Some(Observation::Known(false) | Observation::Unknown { .. }) if stops_waiting => {}
                 Some(Observation::Known(false)) => {
                     self.cond(
                         RELEASED,
                         ConditionStatus::False,
                         "SessionBusy",
-                        "waiting for the session to be at rest",
+                        self.awaits_rest(),
                     );
                     return;
                 }
                 Some(Observation::Unknown { why }) => {
+                    let why = format!("{why}; {}", self.awaits_rest());
                     self.cond(RELEASED, ConditionStatus::Unknown, "AtRestUnknown", why);
                     return;
                 }
@@ -2212,6 +2213,15 @@ impl Pass<'_, '_> {
         {
             c.last_transition_time = now;
         }
+    }
+
+    fn awaits_rest(&self) -> String {
+        format!(
+            "waiting for the session to be at rest, at most {} minutes from the delete; \
+             `fleet delete task {} --now` ends it at once",
+            RELEASE_GRACE_MS / 60_000,
+            self.input.task.metadata.name
+        )
     }
 
     fn release_grace_over(&self) -> bool {

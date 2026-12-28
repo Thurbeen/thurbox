@@ -257,6 +257,10 @@ pub fn delete(store: &dyn Store, kind: &str, name: &str) -> Result<DeleteOutcome
     store.delete(kind, name, FieldManager::Apply)
 }
 
+pub fn delete_task_now(store: &dyn Store, name: &str) -> Result<DeleteOutcome, StoreError> {
+    store.delete_task_now(name, FieldManager::Cli)
+}
+
 pub fn derived_name(reference: &ChangeRef) -> String {
     let digest = Sha256::digest(reference.canonical().as_bytes());
     let hex: String = digest.iter().take(6).map(|b| format!("{b:02x}")).collect();

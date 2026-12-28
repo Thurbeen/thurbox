@@ -252,6 +252,9 @@ pub trait Store {
     ) -> Result<Object, StoreError> {
         Err(StoreError::Unsupported("request_pause".into()))
     }
+    fn delete_task_now(&self, _name: &str, _by: FieldManager) -> Result<DeleteOutcome, StoreError> {
+        Err(StoreError::Unsupported("delete_task_now".into()))
+    }
     fn request_restart(
         &self,
         _name: &str,

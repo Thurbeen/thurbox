@@ -25,8 +25,8 @@ use fleet_gateway::{GatewayAccounts, Platform, account_digest, listener_account}
 use fleet_manager::{
     AmendRequest, Amended, DeclareOutcome, GatewaySide, Manager, Resolution, RunOptions, Sent,
     amend, apply, apply_change_request, apply_conversation, beat, declare, declare_change_request,
-    delete, keep_alive, label, list_events, pause, publish_event, receive, record_result,
-    resolve_inbox, restart, send, wake,
+    delete, delete_task_now, keep_alive, label, list_events, pause, publish_event, receive,
+    record_result, resolve_inbox, restart, send, wake,
 };
 use fleet_runtime::{ExecProgram, ExecRuntime, FakeHost, FakeRuntime, FileSignals};
 use fleet_store::manager::{ManagerLock, ManagerRecord, ManagerState};
@@ -242,7 +242,15 @@ enum Command {
         labels: Vec<(String, String)>,
     },
     #[command(about = "Delete a resource; a Task is released by its controller first")]
-    Delete { kind: String, name: String },
+    Delete {
+        kind: String,
+        name: String,
+        #[arg(
+            long,
+            help = "End a Task's session at once, in the middle of a turn or a background command, instead of waiting for it to be at rest"
+        )]
+        now: bool,
+    },
     #[command(
         about = "The command that opens a Task's terminal stream: as JSON with --json, else one argument per line"
     )]
@@ -968,7 +976,7 @@ fn subject(command: &Command) -> Vec<KeyValue> {
         Command::Get { kind, name }
         | Command::Status { kind, name, .. }
         | Command::Label { kind, name, .. }
-        | Command::Delete { kind, name } => (Some(canonical_kind(kind)), Some(name.clone())),
+        | Command::Delete { kind, name, .. } => (Some(canonical_kind(kind)), Some(name.clone())),
         Command::List { kind, .. } => (Some(canonical_kind(kind)), None),
         Command::Result { task: name, .. }
         | Command::Declare { task: name, .. }
@@ -1569,10 +1577,20 @@ fn run(cli: Cli) -> Result<(), Failure> {
             println!("{kind}/{name} labelled");
             Ok(())
         }
-        Command::Delete { kind, name } => {
+        Command::Delete { kind, name, now } => {
             let kind = served_kind(store, &kind)?;
-            let outcome = delete(store, &kind, &name)?;
+            if now && kind != fleet_api::task::KIND {
+                return Err(fail(format!("--now ends a Task's session, not a {kind}")));
+            }
+            let outcome = if now {
+                delete_task_now(store, &name)?
+            } else {
+                delete(store, &kind, &name)?
+            };
             let word = match outcome {
+                fleet_api::DeleteOutcome::Marked if now => {
+                    "marked for deletion (its controller releases it without waiting for its session)"
+                }
                 fleet_api::DeleteOutcome::Marked => {
                     "marked for deletion (its controller releases it)"
                 }
