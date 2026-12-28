@@ -79,6 +79,9 @@ worker replies with a declaration.
 needs `--about`. `fleet send` prints the thread id, and `--json` prints
 the inbox entry with its `thread` field.
 
+Fleet reads no comment from a renderer. A comment on a Claude Artifact
+[cannot wake a paused session](controllers/task.md#claude-artifact-watches).
+
 ### The thread record
 
 The store writes the message in `status.threads` and the inbox entry in

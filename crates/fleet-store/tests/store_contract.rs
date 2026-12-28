@@ -4652,3 +4652,42 @@ fn a_month_that_cannot_be_pruned_is_reported_and_the_write_stands() {
     assert_eq!(archived.not_pruned.len(), 1, "{:?}", archived.not_pruned);
     assert!(archived.not_pruned[0].contains("2026-01"));
 }
+
+#[test]
+fn only_the_cli_asks_a_deleting_task_for_its_release() {
+    let dir = Dir::new("release-request");
+    let store = FileStore::open(&dir.0).unwrap();
+    let lease = store.acquire_lease("m", 10_000).unwrap();
+    let t = store.create(task("t"), FieldManager::Apply).unwrap();
+    let live = t.metadata.resource_version;
+    let err = store
+        .request_release("t", 7, live, FieldManager::Cli)
+        .unwrap_err();
+    assert!(matches!(err, StoreError::Forbidden(_)), "{err}");
+
+    store.delete("Task", "t", FieldManager::Apply).unwrap();
+    let marked = store.get("Task", "t").known().cloned().flatten().unwrap();
+    let rv = marked.metadata.resource_version;
+    let err = store
+        .request_release("t", 7, rv, FieldManager::TaskController)
+        .unwrap_err();
+    assert!(matches!(err, StoreError::Forbidden(_)), "{err}");
+    let t = store
+        .request_release("t", 7, rv, FieldManager::Cli)
+        .unwrap();
+    assert_eq!(inbox_status(&t).release_requested_at, Some(7));
+
+    let mut status = t.status.clone();
+    status["releaseRequestedAt"] = json!(8);
+    let err = store
+        .update_status(
+            "Task",
+            "t",
+            status,
+            t.metadata.resource_version,
+            FieldManager::TaskController,
+            Some(&lease),
+        )
+        .unwrap_err();
+    assert!(matches!(err, StoreError::Forbidden(_)), "{err}");
+}

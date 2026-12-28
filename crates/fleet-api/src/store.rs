@@ -252,6 +252,15 @@ pub trait Store {
     ) -> Result<Object, StoreError> {
         Err(StoreError::Unsupported("request_pause".into()))
     }
+    fn request_release(
+        &self,
+        _name: &str,
+        _at: crate::meta::Millis,
+        _expected: u64,
+        _by: FieldManager,
+    ) -> Result<Object, StoreError> {
+        Err(StoreError::Unsupported("request_release".into()))
+    }
     fn request_restart(
         &self,
         _name: &str,

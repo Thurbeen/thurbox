@@ -211,13 +211,20 @@ The wait has a bound, `RELEASE_GRACE_MS` (5 minutes), from the Task's
 `metadata.deletionTimestamp`:
 
 1. Within the bound, a busy session keeps `Released=False/SessionBusy`. An
-   Unknown rest keeps `Released=Unknown/AtRestUnknown`.
+   Unknown rest keeps `Released=Unknown/AtRestUnknown`. The message of both
+   names the bound and the command that ends the wait.
 2. Past the bound, TaskController plans `Release` for a busy session or an
    Unknown rest, as for a session at rest.
 3. The release and its workspace clean run as always. `workspace-git`
    commits the work that exists only in the worktree to
    `refs/fleet/preserved/<key>/<name>` before it removes the worktree. See
    [Workspace](../resources/workspace.md).
+
+`fleet delete task NAME --now` ends the wait. It marks the Task for deletion,
+or finds it marked, and sets `status.releaseRequestedAt`. TaskController then
+plans `Release` as if the bound had passed. The agent's turn and its
+background commands end at once. The workspace clean still keeps the work
+that exists only in the worktree.
 
 The bound does not apply to a session lookup that Fleet cannot read. Unknown
 is not absence. A release then waits for a readable lookup. A failed release
@@ -374,6 +381,25 @@ Briefed/Concluded ──Idle for pauseAfterMs──> Pause ──> Paused=True/I
         │                                                   v
   the inbox, if any (no note) <── Paused=False/Resumed <── Resume
 ```
+
+#### Claude Artifact watches
+
+Claude Code watches each Claude Artifact that a session publishes. The watch
+is a background task that never ends. It waits for comments, so Fleet does
+not count it as work, and the session pauses after `pauseAfterMs`.
+
+A pause ends the watch. **A comment on a Claude Artifact cannot wake a paused
+session.** The session does not get the comment when it resumes, and Claude
+Code does not start the watch again. To reach a paused session, use
+`fleet send TASK TEXT`, or [a thread](../artifact.md#threads) on an Artifact
+that the Task declared. To keep a session up for comments, use
+`fleet keep-alive TASK`.
+
+A background shell, a Monitor with a command or a scheduled prompt still
+counts as work, and the session does not pause while one runs. Fleet cannot
+tell a build from a shell that only sleeps in a loop.
+
+#### When a session pauses
 
 The controller plans a pause when all of these hold:
 
@@ -584,7 +610,7 @@ nothing when the variable is unset:
 | --- | --- | --- | --- |
 | `prompt` | `UserPromptSubmit` | the turn's `input-messages` at `notify` | the agent was given a text: its digest is recorded |
 | `working` | `PreToolUse` | none | a turn runs |
-| `idle` | `Stop`, `SessionStart` | `notify` (turn complete) | the turn ended; the agent waits. A `Stop` whose `background_tasks` or `session_crons` is not empty is stored as `working`: a stop would end that work |
+| `idle` | `Stop`, `SessionStart` | `notify` (turn complete) | the turn ended; the agent waits. A `Stop` whose `background_tasks` or `session_crons` is not empty is stored as `working`: a stop would end that work. A watch on a Claude Artifact is not work, see [Claude Artifact watches](#claude-artifact-watches) |
 | `blocked` | `StopFailure` with an error type of the `[login.failure]` plug | none | the agent waits for a person: not idle. A turn that failed on the login also records the error type |
 
 Claude Code's `StopFailure` with any other error type, such as

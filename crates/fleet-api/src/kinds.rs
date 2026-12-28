@@ -117,6 +117,10 @@ pub fn may_request_pause(by: &FieldManager) -> bool {
     *by == FieldManager::Cli
 }
 
+pub fn may_request_release(by: &FieldManager) -> bool {
+    *by == FieldManager::Cli
+}
+
 pub fn may_request_restart(by: &FieldManager) -> bool {
     *by == FieldManager::Cli
 }

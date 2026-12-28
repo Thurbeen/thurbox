@@ -125,6 +125,86 @@ fn a_turn_that_ends_with_background_work_is_not_idle_and_never_pauses() {
     assert_eq!(session_state(&env), "Idle");
 }
 
+fn artifact_watch() -> Value {
+    json!({
+        "id": "s1",
+        "type": "monitor",
+        "status": "running",
+        "description": "live updates for artifact https://claude.ai/artifact/A1 (auto-armed on publish)"
+    })
+}
+
+fn stop_with(tasks: Value) -> String {
+    json!({"session_id": "c1", "hook_event_name": "Stop", "background_tasks": tasks, "session_crons": []})
+        .to_string()
+}
+
+#[test]
+fn a_concluded_session_that_only_watches_an_artifact_pauses_and_wakes_for_its_inbox() {
+    let env = setup("signal-artifact-watch");
+    env.reconcile().ok();
+    let file = signal_file(&env);
+    env.fleet(&[
+        "result",
+        "t1",
+        "--generation",
+        "1",
+        "--outcome",
+        "shipped",
+        "--summary",
+        "done",
+        "--output",
+        "prUrl=\"https://example.test/pr/1\"",
+        "--output",
+        "tests=1",
+    ])
+    .ok();
+    signal(
+        &env,
+        &file,
+        &["idle", &stop_with(json!([artifact_watch()]))],
+    );
+    env.reconcile().ok();
+    assert_eq!(env.status("t1")["phase"], "Concluded");
+    assert_eq!(session_state(&env), "Idle", "a watch is not work");
+    expire_idle(&env);
+    env.reconcile().ok();
+    assert_eq!(env.calls("pause"), 1);
+    assert_condition(&env.status("t1"), "Paused", "True", "Idle");
+
+    env.fleet(&["send", "t1", "one more thing"]).ok();
+    env.reconcile().ok();
+    assert_condition(&env.status("t1"), "Paused", "False", "Resumed");
+}
+
+#[test]
+fn work_beside_an_artifact_watch_still_counts_as_work() {
+    let env = setup("signal-artifact-watch-and-work");
+    env.reconcile().ok();
+    let file = signal_file(&env);
+    let build = json!({"id": "b1", "type": "shell", "status": "running", "command": "cargo build"});
+    let monitor = json!({
+        "id": "m1",
+        "type": "monitor",
+        "status": "running",
+        "description": "live updates for artifact upload",
+        "command": "tail -f upload.log"
+    });
+    let unknown_monitor =
+        json!({"id": "m2", "type": "monitor", "status": "running", "description": "deploy events"});
+    for work in [build, monitor, unknown_monitor] {
+        signal(
+            &env,
+            &file,
+            &["idle", &stop_with(json!([artifact_watch(), work]))],
+        );
+        env.reconcile().ok();
+        assert_eq!(session_state(&env), "Running", "{work}");
+        assert!(env.get("t1")["status"]["idleSince"].is_null());
+    }
+    assert_eq!(env.calls("pause"), 0);
+}
+
 #[test]
 fn an_interactive_sessions_hooks_drive_its_session_state() {
     let env = Env::new("signal-interactive");

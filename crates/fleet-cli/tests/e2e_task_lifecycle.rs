@@ -141,6 +141,49 @@ fn a_task_runs_from_apply_to_release_with_one_spawn_and_one_brief() {
 }
 
 #[test]
+fn a_delete_that_waits_says_until_when_and_can_be_told_to_go_on() {
+    let env = setup("release-now", true);
+    env.reconcile().ok();
+    env.fleet(&["delete", "task", "t1"]).ok();
+    env.reconcile().ok();
+    let waiting = env.status("t1");
+    assert_condition(&waiting, "Released", "False", "SessionBusy");
+    let message = waiting["conditions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["type"] == "Released")
+        .unwrap()["message"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    for part in ["5 minutes", "fleet delete task t1 --now"] {
+        assert!(message.contains(part), "{part:?} is not in {message:?}");
+    }
+    assert_eq!(env.calls("release"), 0);
+
+    env.fleet(&["delete", "task", "t1", "--now"])
+        .ok()
+        .stdout_has("without waiting");
+    env.reconcile().ok();
+    assert_eq!(env.calls("release"), 1);
+    env.fleet(&["get", "task", "t1"])
+        .code(3)
+        .stderr_has("not found");
+}
+
+#[test]
+fn only_a_task_is_deleted_now() {
+    let env = Env::new("release-now-kind");
+    env.apply(json!([support::object("TaskConfig", "c1", json!({}))]))
+        .ok();
+    env.fleet(&["delete", "taskconfig", "c1", "--now"])
+        .code(1)
+        .stderr_has("--now");
+    env.fleet(&["get", "taskconfig", "c1"]).ok();
+}
+
+#[test]
 fn a_task_waits_for_dispatch_and_its_spec_is_fixed_except_dispatch() {
     let env = setup("dispatch", false);
     env.reconcile().ok();

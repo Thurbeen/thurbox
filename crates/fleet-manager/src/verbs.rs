@@ -925,6 +925,38 @@ pub fn pause(store: &dyn Store, clock: &dyn Clock, name: &str) -> Result<Object,
     )))
 }
 
+pub fn delete_task_now(
+    store: &dyn Store,
+    clock: &dyn Clock,
+    name: &str,
+) -> Result<DeleteOutcome, StoreError> {
+    for _ in 0..CAS_TRIES {
+        if delete(store, task::KIND, name)? == DeleteOutcome::Removed {
+            return Ok(DeleteOutcome::Removed);
+        }
+        let marked = match store.get(task::KIND, name) {
+            Observation::Known(Some(o)) => o,
+            Observation::Known(None) => return Ok(DeleteOutcome::Removed),
+            Observation::Unknown { why } => return Err(StoreError::Unknown(why)),
+        };
+        match store.request_release(
+            name,
+            clock.now(),
+            marked.metadata.resource_version,
+            FieldManager::Cli,
+        ) {
+            Ok(_) => return Ok(DeleteOutcome::Marked),
+            Err(StoreError::Conflict { .. }) => continue,
+            Err(StoreError::NotFound(_)) => return Ok(DeleteOutcome::Removed),
+            Err(e) => return Err(e),
+        }
+    }
+    Err(StoreError::Busy(format!(
+        "{}/{name}: kept conflicting with other writers",
+        task::KIND
+    )))
+}
+
 fn check_event_limit(limit: usize) -> Result<(), StoreError> {
     if (1..=MAX_EVENT_LIST).contains(&limit) {
         Ok(())
