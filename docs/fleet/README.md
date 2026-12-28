@@ -85,6 +85,8 @@ until it has its row here.
 | [Board](resources/board.md) | A log of events that every Task can read, in one order per board. `fleet init` makes `shared`, and `fleet`, where TaskController publishes `fleet.task.*` and WorkflowController publishes `fleet.workflow.*`. | You, with `fleet apply`; `fleet init` and `fleet up`, for `shared` and `fleet`. | Nobody: the store's append moves `head` and `oldest` when it appends events. |
 | [CronTask](resources/cron-task.md) | A Task created from a template at each time of a cron schedule, like a Kubernetes CronJob. | You, with `fleet apply`. | CronTaskController. |
 | [Workflow](resources/workflow.md) | A graph of Tasks: each node is a Task that starts when the nodes it needs are settled. | You, with `fleet apply`. The spec does not change after the create. | WorkflowController. |
+| [Grant](resources/grant.md) | Access that a worker asks for and a person answers. It is bound to one Task and holds no secret. | The worker, with `fleet grant ask`; a person, with `fleet grant allow`, `refuse` or `end`. `fleet apply` refuses it. | GrantController. |
+| [Secret](resources/secret.md) | Where a secret is kept: an item in a keyring or a password manager, never its value. | You, with `fleet apply`. | Nobody: it has no controller. |
 | [Plugin kinds](resources/plugin-kinds.md) | Kinds that a registered plugin defines and reconciles. [Write a plugin](plugins.md) shows how. | You, with `fleet apply`; the plugin, through its plan. | The plugin, as `plugin/<name>`, through the manager. |
 
 A Session is not a kind. It is the running agent that a Task owns, from
@@ -94,7 +96,7 @@ spawn to release. The Task's `status.session` names it, and
 directories the session works in, which the place's runtime makes from the
 Task's `spec.workspace`. See [Workspace](resources/workspace.md).
 
-TaskConfig and EnvProvider are passive. A Task names a TaskConfig in
+TaskConfig, EnvProvider and Secret are passive. A Task names a TaskConfig in
 `spec.configRef`. Before the first effect, the manager resolves the
 TaskConfig and its EnvProviders. It freezes the result in the Task's
 `status.execution`, so a later change to them does not change a Task that
@@ -118,6 +120,7 @@ effect.
 | [LoginController](controllers/login.md) | A Login; its harness's `[login]` plug run on the place through the runtime port; the turn failures its Tasks report. | Checks the login every 5 minutes, opens one incident when it fails, posts one alert, proves a recovery with a real request, warns before the login ends. | Login status; posts through the Gateway port. |
 | [CronTaskController](controllers/cron-task.md) | A CronTask; the Tasks that carry its uid label. | Creates a Task at each scheduled time, unless the CronTask is suspended, the time is past its deadline, or its policy forbids it. Deletes the Concluded Tasks beyond its history limit. | CronTask status; a new Task. |
 | [WorkflowController](controllers/workflow.md) | A Workflow; the Tasks that carry its uid label. | Creates a node's Task when the nodes it needs are settled, up to `parallelism`. Skips a node whose need did not succeed. Settles each node from its Task's result. Deletes the Tasks when the Workflow is deleted. | Workflow status; a new Task; `fleet.workflow.*` events on the Board `fleet`. |
+| [GrantController](resources/grant.md#status) | A Grant; its Task; the time. | Ends the Grant when its Task or its date ends, or when a person takes it back. | Grant status. |
 | [GatewayController](controllers/gateway.md#gatewaycontroller) | A Task tied to a Conversation; its child Tasks. | Relays the thread into the Task's inbox. Posts the worker's declarations, logs and reactions to the thread. | Task `status.gateway`; inbox entries. |
 | [Plugin controller](controllers/plugin.md) | The objects of a plugin kind. | Asks the plugin program what to probe and what to plan. A pure gate admits the plan. | The plugin kind's status, as `plugin/<name>`. |
 

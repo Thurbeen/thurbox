@@ -52,7 +52,8 @@ change applies to Tasks that resolve their launch after it.
 A file or a command answers one JSON object of strings, in the
 [environment JSON format](../configuration.md#environment-json-file-and-command-output),
 at most 64 KiB. A command must exit 0. Its stderr never appears in an error.
-A command source needs a manager lease above 20000 ms.
+A command runs with `FLEET_TASK` set, so it cannot answer a
+[Grant](grant.md). A command source needs a manager lease above 20000 ms.
 
 A command source:
 

@@ -1,6 +1,7 @@
 mod attention;
 mod bootstrap;
 mod config;
+mod grant;
 mod migrate;
 mod service;
 mod supervisor;
@@ -347,6 +348,13 @@ enum Command {
         #[command(subcommand)]
         command: ArchiveCommand,
     },
+    #[command(
+        about = "Access that a worker asks for and a person answers: ask, allow, refuse, end or list. A Grant holds no secret"
+    )]
+    Grant {
+        #[command(subcommand)]
+        command: GrantCommand,
+    },
     #[command(about = "Events on a Board: publish one, or list, wait for or watch what it holds")]
     Event {
         #[command(subcommand)]
@@ -671,6 +679,61 @@ enum ArchiveCommand {
 }
 
 #[derive(Debug, Subcommand)]
+enum GrantCommand {
+    #[command(
+        about = "Inside a Task, ask a person for access for this Task, and print the Grant's name. The answer comes to the Task's inbox"
+    )]
+    Ask {
+        #[arg(help = "What the access is to, such as github")]
+        #[arg(long)]
+        service: String,
+        #[arg(
+            help = "How far it goes. For github, one repository, such as acme/shop; for another service, one line of text"
+        )]
+        #[arg(long)]
+        scope: String,
+        #[arg(help = "What it is for")]
+        #[arg(long)]
+        reason: String,
+        #[arg(
+            help = "When it ends, such as 2030-01-31T18:00:00Z; without it, it ends with the Task"
+        )]
+        #[arg(long, value_name = "DATE")]
+        until: Option<String>,
+        #[arg(help = "Print the Grant as JSON")]
+        #[arg(long)]
+        json: bool,
+    },
+    #[command(about = "Allow a Grant and tell its worker; refused inside a Task")]
+    Allow {
+        grant: String,
+        #[arg(help = "The Secret resource to use for it; the worker is not told its name")]
+        #[arg(long, value_name = "NAME")]
+        secret: Option<String>,
+    },
+    #[command(about = "Refuse a Grant and tell its worker; refused inside a Task")]
+    Refuse {
+        grant: String,
+        #[arg(help = "What to tell the worker")]
+        #[arg(long)]
+        reason: Option<String>,
+        #[command(flatten)]
+        secrets: SecretFlag,
+    },
+    #[command(about = "Take back an allowed Grant and tell its worker; refused inside a Task")]
+    End { grant: String },
+    #[command(about = "List the Grants that are asked or allowed")]
+    List {
+        #[arg(help = "List the refused and ended Grants too")]
+        #[arg(long)]
+        all: bool,
+        #[arg(help = "Print the Grants as a JSON array")]
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
 enum EventCommand {
     #[command(
         about = "Append one event to a Board as cli/USER, and print it with its seq",
@@ -874,7 +937,7 @@ impl From<StoreError> for Failure {
             StoreError::SecretText { .. } => (
                 exit::ERROR,
                 Some(
-                    "leave the secret out and ask a person for access. A person who sees that it is no secret can run the command again with --allow-secret-shape",
+                    "leave the secret out and ask a person for access with `fleet grant ask`. A person who sees that it is no secret can run the command again with --allow-secret-shape",
                 ),
             ),
             StoreError::Full(_) => (
@@ -893,9 +956,7 @@ impl From<StoreError> for Failure {
 
 impl SecretFlag {
     fn policy(&self) -> Result<SecretText, Failure> {
-        let inside_a_task =
-            std::env::var_os(fleet_api::signal::TASK_ENV).is_some_and(|task| !task.is_empty());
-        match (self.allow_secret_shape, inside_a_task) {
+        match (self.allow_secret_shape, inside_a_task()) {
             (false, _) => Ok(SecretText::Refuse),
             (true, false) => Ok(SecretText::AllowedByAPerson),
             (true, true) => Err(Failure {
@@ -905,6 +966,10 @@ impl SecretFlag {
             }),
         }
     }
+}
+
+fn inside_a_task() -> bool {
+    std::env::var_os(fleet_api::signal::TASK_ENV).is_some_and(|task| !task.is_empty())
 }
 
 fn parse_label(text: &str) -> Result<(String, String), String> {
@@ -1037,6 +1102,10 @@ fn subject(command: &Command) -> Vec<KeyValue> {
             | EventCommand::Wait { filter, .. }
             | EventCommand::Watch { filter, .. } => board(&filter.board),
         },
+        Command::Grant { command } => (
+            Some(fleet_api::grant::KIND.to_string()),
+            grant::name_of(command).cloned(),
+        ),
         Command::Init
         | Command::Migrate { .. }
         | Command::Up { .. }
@@ -1638,6 +1707,7 @@ fn run(cli: Cli) -> Result<(), Failure> {
         }
         Command::Delete { kind, name, now } => {
             let kind = served_kind(store, &kind)?;
+            grant::only_a_person_writes(&kind, "fleet delete")?;
             if now && kind != fleet_api::task::KIND {
                 return Err(fail(format!("--now ends a Task's session, not a {kind}")));
             }
@@ -1696,6 +1766,7 @@ fn run(cli: Cli) -> Result<(), Failure> {
                 forge_defaults: relay_defaults(&config),
                 plugins: Some((&plugins, &registrations)),
                 gateway: gateway_side(&config, gateway.as_ref()),
+                broker: None,
             };
             let report = manager.run(RunOptions {
                 max_passes,
@@ -1728,6 +1799,7 @@ fn run(cli: Cli) -> Result<(), Failure> {
             }
         }
         Command::Gateway { command } => cmd_gateway(store, &config, command),
+        Command::Grant { command } => grant::cmd_grant(store, command),
         Command::Event { command } => cmd_event(store, command, queued),
         Command::Attach { task, json, wake } => {
             let signals = open_signals(&data_dir)?;
@@ -2345,6 +2417,7 @@ fn serve_up(
         forge_defaults: relay_defaults(config),
         plugins: Some(plugins),
         gateway: gateway_side(config, gateway.as_ref()),
+        broker: None,
     };
     println!(
         "reconciling all Tasks; config {}; Ctrl-C stops Fleet and retains sessions",
@@ -3882,6 +3955,8 @@ fn canonical_kind(kind: &str) -> String {
         "crontask" => fleet_api::cron_task::KIND.to_string(),
         "workflow" => fleet_api::workflow::KIND.to_string(),
         "board" => fleet_api::board::KIND.to_string(),
+        "grant" => fleet_api::grant::KIND.to_string(),
+        "secret" => fleet_api::secret::KIND.to_string(),
         _ => kind.to_string(),
     }
 }
@@ -3954,6 +4029,7 @@ fn cmd_apply(
     let mut objs = Vec::new();
     for (i, item) in items.into_iter().enumerate() {
         let obj: Object = fleet_api::validate::parse(&format!("item {i}"), &item).map_err(fail)?;
+        grant::only_a_person_writes(&obj.kind, "fleet apply")?;
         objs.push(obj);
     }
     let named_by_its_adapter = [
@@ -4592,6 +4668,10 @@ fn status_summary(obj: &Object) -> Value {
             own.insert(k.to_string(), field(k));
         }
         own.insert("nodes".to_string(), workflow_nodes(obj));
+    } else if obj.kind == fleet_api::grant::KIND {
+        for k in ["phase", "observedGeneration", "endedBy", "endedAt"] {
+            own.insert(k.to_string(), field(k));
+        }
     } else if !fleet_api::kinds::is_served(&obj.kind) {
         own.insert("status".into(), obj.status.clone());
     } else {

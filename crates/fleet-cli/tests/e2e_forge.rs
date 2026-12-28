@@ -762,6 +762,7 @@ fn a_stale_delete_plan_cannot_remove_a_recreated_object() {
         forge: Some(forge_port.as_ref()),
         signals: None,
         agent_telemetry: None,
+        broker: None,
         change_request_defaults: ChangeRequestDefaults::default(),
         forge_defaults: Default::default(),
         gateway: None,

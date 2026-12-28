@@ -75,7 +75,8 @@ fn read(store: &dyn Store) -> Result<Attention, StoreError> {
     };
     let tasks = list(fleet_api::task::KIND)?;
     let change_requests = list(fleet_api::change_request::KIND)?;
-    Ok(attention(&tasks, &change_requests))
+    let grants = list(fleet_api::grant::KIND)?;
+    Ok(attention(&tasks, &change_requests, &grants))
 }
 
 fn event(change: &Change) -> Value {

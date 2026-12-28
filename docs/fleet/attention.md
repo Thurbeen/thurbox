@@ -5,7 +5,7 @@ an *attention item*. The word has the meaning that `NeedsAttention` and
 `agentState: attention` already have. The Task's `status.inbox` holds
 messages to the agent, and it keeps its name.
 
-Fleet computes the list from the Tasks and ChangeRequests. Nothing stores
+Fleet computes the list from the Tasks, ChangeRequests and Grants. Nothing stores
 it. Each fact has one owner already, and a stored copy can drift
 ([ADR-43](../thurbox/architecture.md#adr-43-attention-is-computed-never-stored)).
 
@@ -16,7 +16,8 @@ it. Each fact has one owner already, and a stored copy can drift
 3. An item clears when its facts change. Nothing marks an item read.
    Nothing snoozes an item.
 4. An item appears only when no agent and no controller will act. A child
-   Task's Question and result go to its parent, so they are not items.
+   Task's Question and result go to its parent, so they are not items. A
+   request for access always goes to a person, also when the Task has a parent.
 5. An Unknown observation raises no item and clears no item.
 6. Every item has a stable id. A view notifies once per id.
 7. Everyone who reads the Fleet sees every item.
@@ -32,6 +33,8 @@ it. Each fact has one owner already, and a stored copy can drift
 | Review | A counted PR is ready (not a draft), not approved, and the worker is not busy. | The PR URL |
 | Checks | Checks failed on a counted PR's current head (draft or ready), the failure reached the worker, and the worker is idle. | The PR URL and the failing checks' URLs |
 | Merge | A counted PR is approved, its checks are `passed`, it is mergeable, and the worker is not busy. | The PR URL |
+| Access | A [Grant](resources/grant.md) of the Task has no answer, and the Task has not ended. | `fleet grant allow GRANT` or `fleet grant refuse GRANT` |
+| Unlock | An allowed Grant's `Ready` condition is `False`: the place that holds the secret is locked, needs a sign-in, or the broker does not run. | `fleet status grant GRANT` |
 
 Each item has an id:
 
@@ -42,6 +45,7 @@ Each item has an id:
 | Outcome | `task/TASK/Outcome/GENERATION` |
 | Repair | `task/TASK/Repair/Task/REASON` or `task/TASK/Repair/Forge/REASON` |
 | Review, Checks, Merge | `task/TASK/Review/CHANGE`, `task/TASK/Checks/CHANGE`, `task/TASK/Merge/CHANGE` |
+| Access, Unlock | `task/TASK/Access/GRANT`, `task/TASK/Unlock/GRANT` |
 
 A Task has a parent when its `gateway.fleet.dev/parent` label names a Task
 that exists, with the uid in `gateway.fleet.dev/parent-uid`. A child whose
@@ -122,6 +126,8 @@ prefixes. A held prefix names items whose facts are Unknown:
   100 notes, so the hidden thread can wait on the worker.
 - A `NeedsAttention` condition with the status `Unknown` holds the Repair
   items of its source.
+- A Grant's `Ready` condition with the status `Unknown` holds Unlock. A Grant
+  status that does not parse holds Access and Unlock.
 - A Task status that does not parse holds every item of the Task.
 
 A held id ends with `/` when it holds every id below it. Any other held id

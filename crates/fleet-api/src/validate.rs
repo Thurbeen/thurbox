@@ -7,9 +7,11 @@ use crate::config::{ENV_PROVIDER, EnvProviderSpec, EnvSource, TASK_CONFIG, TaskC
 use crate::conversation::{self, ConversationSpec};
 use crate::cron_task::{self, CronTaskSpec};
 use crate::gateway::ConversationRef;
+use crate::grant::{self, GrantSpec};
 use crate::kinds::is_served;
 use crate::listener::{self, ListenerSpec};
 use crate::meta::{API_VERSION, Object};
+use crate::secret::{self, SecretSpec};
 use crate::store::StoreError;
 use crate::task::{self, TaskSpec};
 use crate::workflow::{self, WorkflowSpec};
@@ -137,6 +139,14 @@ pub fn validate_spec(kind: &str, spec: &Value) -> Result<(), StoreError> {
         }
         cron_task::KIND => return validate_cron_task_spec(spec),
         workflow::KIND => return validate_workflow_spec(spec),
+        grant::KIND => {
+            let s: GrantSpec = typed(kind, spec)?;
+            return s.validate().map_err(StoreError::Invalid);
+        }
+        secret::KIND => {
+            let s: SecretSpec = typed(kind, spec)?;
+            return s.validate().map_err(StoreError::Invalid);
+        }
         board::KIND => {
             let s: BoardSpec = typed(kind, spec)?;
             return s.validate().map_err(StoreError::Invalid);
@@ -347,6 +357,11 @@ pub fn validate_spec_update(kind: &str, old: &Value, new: &Value) -> Result<(), 
         }
         return Ok(());
     }
+    if kind == grant::KIND {
+        let a: GrantSpec = typed(kind, old)?;
+        let b: GrantSpec = typed(kind, new)?;
+        return a.may_become(&b).map_err(StoreError::Invalid);
+    }
     if kind == conversation::KIND || kind == listener::KIND || kind == crate::login::KIND {
         if old != new {
             return Err(StoreError::Invalid(format!(
@@ -449,6 +464,9 @@ pub fn validate_status(kind: &str, status: &Value) -> Result<(), StoreError> {
             .map(|_| ())
             .map_err(StoreError::Invalid),
         board::KIND => parse::<board::BoardStatus>("Board status", status)
+            .map(|_| ())
+            .map_err(StoreError::Invalid),
+        grant::KIND => parse::<grant::GrantStatus>("Grant status", status)
             .map(|_| ())
             .map_err(StoreError::Invalid),
         workflow::KIND => parse::<workflow::WorkflowStatus>("Workflow status", status)

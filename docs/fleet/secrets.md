@@ -10,6 +10,7 @@ that holds a known token shape.
 
 | Command | Text that is checked |
 | --- | --- |
+| `fleet grant` | What `ask` says, and the reason that `refuse` gives |
 | `fleet apply` | The name, the labels and the whole spec of every kind: briefs, `env`, templates, an EnvProvider's `data` |
 | `fleet send` | The message, its quote and the answered ids |
 | `fleet amend` | The text, the reason and the outputs |
@@ -21,8 +22,11 @@ the kind of token. It never repeats the value:
 
 ```text
 error: Task/push-export spec.brief holds a github-pat token; it was not written
-hint: leave the secret out and ask a person for access. …
+hint: leave the secret out and ask a person for access with `fleet grant ask`. …
 ```
+
+A worker that needs access asks for it with a
+[Grant](resources/grant.md), which holds no secret.
 
 Only new text is checked. A resource that already holds a token can still
 change: `fleet apply` skips a token that the stored resource holds too.

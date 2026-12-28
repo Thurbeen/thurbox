@@ -58,6 +58,7 @@ impl World {
             forge: None,
             signals: Some(&signals),
             agent_telemetry: None,
+            broker: None,
             change_request_defaults: Default::default(),
             forge_defaults: Default::default(),
             gateway: None,

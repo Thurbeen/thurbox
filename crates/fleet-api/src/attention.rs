@@ -7,7 +7,9 @@ use crate::change_request::{ChangeRequestStatus, Phase};
 use crate::condition::{Condition, ConditionStatus, condition};
 use crate::follow::{declared_changes, marked_by};
 use crate::forge::{ChangeState, Checks, ReviewDecision, ReviewState};
+use crate::grant::{self, GrantSpec, Phase as GrantPhase};
 use crate::meta::{Millis, Object};
+use crate::observation::Observation;
 use crate::result::Outcome;
 use crate::session::{AgentState, SessionState};
 use crate::talk::{DECLARED_QUESTION, PARENT_LABEL, PARENT_UID_LABEL};
@@ -25,6 +27,8 @@ pub enum ItemKind {
     Review,
     Checks,
     Merge,
+    Access,
+    Unlock,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -68,7 +72,7 @@ pub enum Change {
     Cleared(String),
 }
 
-pub fn attention(tasks: &[Object], change_requests: &[Object]) -> Attention {
+pub fn attention(tasks: &[Object], change_requests: &[Object], grants: &[Object]) -> Attention {
     let changes: BTreeMap<&str, &Object> = change_requests
         .iter()
         .map(|o| (o.metadata.name.as_str(), o))
@@ -88,6 +92,7 @@ pub fn attention(tasks: &[Object], change_requests: &[Object]) -> Attention {
                 st: &st,
                 changes: &changes,
                 live: &live,
+                grants,
                 out: &mut out,
             }
             .collect(),
@@ -152,6 +157,7 @@ struct Facts<'a> {
     st: &'a TaskStatus,
     changes: &'a BTreeMap<&'a str, &'a Object>,
     live: &'a [(&'a str, &'a str)],
+    grants: &'a [Object],
     out: &'a mut Attention,
 }
 
@@ -213,6 +219,63 @@ impl Facts<'_> {
             self.repairs("Forge", &forge.conditions.clone());
         }
         self.change_requests();
+        self.grants();
+    }
+
+    fn grants(&mut self) {
+        for object in self.grants.iter().filter(|g| !g.is_deleting()) {
+            if object.spec["task"]["uid"] != *self.task.metadata.uid {
+                continue;
+            }
+            let Ok(spec) = serde_json::from_value::<GrantSpec>(object.spec.clone()) else {
+                continue;
+            };
+            let grant = object.metadata.name.as_str();
+            match grant::status_of(object) {
+                Ok(st) => self.grant(grant, &spec, &st),
+                Err(_) => {
+                    self.hold(&format!("Access/{grant}"));
+                    self.hold(&format!("Unlock/{grant}"));
+                }
+            }
+        }
+    }
+
+    fn grant(&mut self, name: &str, spec: &GrantSpec, st: &grant::GrantStatus) {
+        let over = st.is_final() || spec.taken_back.is_some();
+        let task = Observation::Known(Some(self.task.clone()));
+        if over || spec.task_has_ended(&task) != Some(false) {
+            return;
+        }
+        if spec.decision.is_none() {
+            let act = self.commands(&[
+                &format!("fleet grant allow {name}"),
+                &format!("fleet grant refuse {name}"),
+            ]);
+            let mut summary = format!(
+                "The worker asks for access to {}: {}. {}",
+                spec.service, spec.scope, spec.reason
+            );
+            if let Some(rights) = spec.rights() {
+                summary = format!("{summary} {rights}");
+            }
+            let rest = format!("Access/{name}");
+            return self.raise(&rest, ItemKind::Access, summary, act, None);
+        }
+        let Some(ready) = condition(&st.conditions, grant::READY) else {
+            return;
+        };
+        let rest = format!("Unlock/{name}");
+        match ready.status {
+            ConditionStatus::False if st.phase == GrantPhase::Allowed => {
+                let act = self.commands(&[&format!("fleet status grant {name}")]);
+                let summary = format!("Access to {} waits. {}", spec.service, ready.message);
+                let since = Some(ready.last_transition_time);
+                self.raise(&rest, ItemKind::Unlock, summary, act, since);
+            }
+            ConditionStatus::Unknown => self.hold(&rest),
+            _ => {}
+        }
     }
 
     fn worker(&self) -> Worker {
@@ -591,6 +654,10 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    fn attention(tasks: &[Object], change_requests: &[Object]) -> Attention {
+        super::attention(tasks, change_requests, &[])
+    }
+
     const URL: &str = "https://forge.test/acme/widgets/pull/7";
 
     fn task(name: &str, status: Value) -> Object {
@@ -954,6 +1021,10 @@ mod tests {
 mod worker_parent_and_review_edges {
     use super::*;
     use serde_json::json;
+
+    fn attention(tasks: &[Object], change_requests: &[Object]) -> Attention {
+        super::attention(tasks, change_requests, &[])
+    }
 
     const URL: &str = "https://forge.test/acme/widgets/pull/7";
 
