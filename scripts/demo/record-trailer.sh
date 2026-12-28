@@ -311,10 +311,6 @@ quit_and_return() {
 
 merges_first=enemies
 is_told=""
-clash_with_main() {
-  in_box git -C "$BOX_HOME/starfall" fetch -q origin
-  clash main "$1"
-}
 clash() { ! in_box git -C "$BOX_HOME/starfall" merge-tree --write-tree "origin/$1" "origin/$2" >/dev/null; }
 choose_the_first_merge() {
   local candidate other told count most=0
@@ -334,7 +330,7 @@ rest_until_there_is_news() {
   local worker
   for worker in "${WORKERS[@]}"; do wait_shipped "$worker"; wait_forge_messages "$worker" 1; done
   mark opened; choose_the_first_merge
-  select_session "${is_told:=neon}"
+  select_session "${is_told:=$merges_first}"
   wait_for "$is_told is paused" 900; mark paused; sleep 6
 }
 
@@ -378,14 +374,15 @@ fleet_wakes_the_agent() {
   known="$(forge_messages "$is_told")"
   head="$(in_box git ls-remote "$STARFALL_URL" "refs/heads/$is_told")"
   select_session "$is_told"; mark waiting
-  if ! clash_with_main "$is_told"; then
-    in_box gh pr comment "$(change_of "$is_told")" --body "Bigger explosions, please!" >/dev/null
-    mark commented
-  fi
   while shows "$is_told is paused"; do sleep .1; done
   mark waking
   wait_forge_messages "$is_told" "$((known + 1))"
-  wait_for 'mergeable: no|Bigger explosions' 60; mark told
+  if [ "$is_told" = "$merges_first" ]; then
+    wait_for 'state changed to .?merged' 60; mark told
+    wait_state "$is_told" Idle; mark pushed; mark fixed; sleep 4
+    return
+  fi
+  wait_for 'mergeable: no' 60; mark told
   for _ in $(seq 600); do
     [ "$(in_box git ls-remote "$STARFALL_URL" "refs/heads/$is_told")" = "$head" ] || break
     sleep 1

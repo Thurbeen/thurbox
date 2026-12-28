@@ -201,7 +201,7 @@ const scenes = [
       [12, M.told + 5],
     ],
     draw(t) {
-      const row = findRow(/mergeable: no|Bigger explosions/),
+      const row = findRow(/mergeable: no/),
         y = row < 0 ? 12 : row;
       const cam = path(t, [
         { at: 0, x: PANE.x, y: 15, w: 70 },
