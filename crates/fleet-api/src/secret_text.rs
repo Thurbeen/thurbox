@@ -81,10 +81,7 @@ pub fn refuse_new(
     match first_new(new, stored) {
         None => Ok(()),
         Some((path, shape)) => Err(StoreError::SecretText {
-            at: [without_tokens(subject), path]
-                .join(" ")
-                .trim_end()
-                .to_string(),
+            at: without_tokens([subject, &path].join(" ").trim_end()),
             shape: shape.to_string(),
         }),
     }
@@ -131,14 +128,19 @@ fn walk(
                 return Some((path.to_string(), shape));
             }
             let dot = if path.is_empty() { "" } else { "." };
-            walk(v, &format!("{path}{dot}{}", without_tokens(key)), check)
+            walk(v, &format!("{path}{dot}{key}"), check)
         }),
         _ => None,
     }
 }
 
 fn without_tokens(text: &str) -> String {
-    find(text, "").iter().fold(text.to_string(), |kept, f| {
+    hide(text, find(text, ""))
+}
+
+fn hide(text: &str, mut found: Vec<Found<'_>>) -> String {
+    found.sort_by_key(|f| std::cmp::Reverse(f.secret.len()));
+    found.iter().fold(text.to_string(), |kept, f| {
         kept.replace(f.secret, "[token]")
     })
 }
@@ -314,6 +316,50 @@ mod tests {
         let said = refused.unwrap_err().to_string();
         assert!(said.contains("github-oauth"), "{said}");
         assert!(!said.contains(&old), "{said}");
+    }
+
+    #[test]
+    fn a_refusal_hides_a_stored_token_that_only_its_surroundings_give_away() {
+        let old = format!("s.{}", "k3Vd9QzL1xRt7YbN5cWm2HsJ");
+        for (subject, stored, new) in [
+            (
+                "Task/t",
+                json!({"vault": {old.clone(): "x"}}),
+                json!({"vault": {old.clone(): token("gho_")}}),
+            ),
+            (
+                "Task/t",
+                json!({old.clone(): {"VAULT_TOKEN": "x"}}),
+                json!({old.clone(): {"VAULT_TOKEN": token("gho_")}}),
+            ),
+            (
+                "Task/vault",
+                json!({old.clone(): "x"}),
+                json!({old.clone(): token("gho_")}),
+            ),
+        ] {
+            let refused = refuse_new(SecretText::Refuse, subject, &new, Some(&stored));
+            let said = refused.unwrap_err().to_string();
+            assert!(said.contains("github-oauth"), "{said}");
+            assert!(!said.contains(&old), "{said}");
+        }
+    }
+
+    #[test]
+    fn hiding_a_token_leaves_no_part_of_a_longer_one_that_holds_it() {
+        let long = token("ghp_");
+        let short = &long[..20];
+        let found = vec![
+            Found {
+                shape: "short",
+                secret: short,
+            },
+            Found {
+                shape: "long",
+                secret: &long,
+            },
+        ];
+        assert_eq!(hide(&long, found), "[token]");
     }
 
     #[test]
