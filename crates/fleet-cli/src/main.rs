@@ -1583,7 +1583,7 @@ fn run(cli: Cli) -> Result<(), Failure> {
                 return Err(fail(format!("--now ends a Task's session, not a {kind}")));
             }
             let outcome = if now {
-                delete_task_now(store, &SystemClock, &name)?
+                delete_task_now(store, &name)?
             } else {
                 delete(store, &kind, &name)?
             };

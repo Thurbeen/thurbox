@@ -1467,27 +1467,6 @@ mod relist {
         clock: &'a TestClock,
         step: u64,
         task_lists: Cell<u64>,
-        replaces_before_release: Cell<bool>,
-    }
-
-    impl Counting<'_> {
-        fn replace_deleted_task(&self, name: &str) {
-            let deleted = self.inner.get("Task", name).known().cloned().flatten();
-            let lease = self.inner.acquire_lease("m", 10_000).expect("lease");
-            let removed = self.inner.remove_finalizer(
-                "Task",
-                name,
-                fleet_api::task::RELEASE_FINALIZER,
-                deleted.expect("the Task").metadata.resource_version,
-                FieldManager::TaskController,
-                &lease,
-            );
-            assert_eq!(removed.expect("removed"), DeleteOutcome::Removed);
-            let again: Object = serde_json::from_value(task(name, false)).expect("task");
-            self.inner
-                .create(again, FieldManager::Apply)
-                .expect("create");
-        }
     }
 
     impl Store for Counting<'_> {
@@ -1542,18 +1521,6 @@ mod relist {
             by: FieldManager,
         ) -> Result<DeleteOutcome, StoreError> {
             self.inner.delete(kind, name, by)
-        }
-        fn request_release(
-            &self,
-            name: &str,
-            at: u64,
-            expected: u64,
-            by: FieldManager,
-        ) -> Result<Object, StoreError> {
-            if self.replaces_before_release.take() {
-                self.replace_deleted_task(name);
-            }
-            self.inner.request_release(name, at, expected, by)
         }
         fn append_inbox(
             &self,
@@ -1639,7 +1606,6 @@ mod relist {
             clock: clock.as_ref(),
             step,
             task_lists: Cell::new(0),
-            replaces_before_release: Cell::new(false),
         };
         let started = clock.now();
         let manager = Manager {
@@ -1667,28 +1633,6 @@ mod relist {
             u64::from(report.passes),
             clock.now() - started,
         )
-    }
-
-    #[test]
-    fn a_delete_now_leaves_a_task_created_again_under_the_name() {
-        let env = Env::new("release-now-replaced");
-        let clock = Arc::new(TestClock(AtomicU64::new(1_794_798_000_000)));
-        let store = FileStore::open_with_clock(&env.data, clock.clone()).expect("store");
-        let obj: Object = serde_json::from_value(task("t1", false)).expect("task");
-        let first = store.create(obj, FieldManager::Apply).expect("create");
-        let replacing = Counting {
-            inner: &store,
-            clock: clock.as_ref(),
-            step: 0,
-            task_lists: Cell::new(0),
-            replaces_before_release: Cell::new(true),
-        };
-        let outcome = fleet_manager::delete_task_now(&replacing, clock.as_ref(), "t1");
-        assert_eq!(outcome.expect("deleted"), DeleteOutcome::Removed);
-        let again = store.get("Task", "t1").known().cloned().flatten();
-        let again = again.expect("the new Task stays");
-        assert_ne!(again.metadata.uid, first.metadata.uid);
-        assert!(!again.is_deleting());
     }
 
     #[test]

@@ -257,6 +257,10 @@ pub fn delete(store: &dyn Store, kind: &str, name: &str) -> Result<DeleteOutcome
     store.delete(kind, name, FieldManager::Apply)
 }
 
+pub fn delete_task_now(store: &dyn Store, name: &str) -> Result<DeleteOutcome, StoreError> {
+    store.delete_task_now(name, FieldManager::Cli)
+}
+
 pub fn derived_name(reference: &ChangeRef) -> String {
     let digest = Sha256::digest(reference.canonical().as_bytes());
     let hex: String = digest.iter().take(6).map(|b| format!("{b:02x}")).collect();
@@ -921,38 +925,6 @@ pub fn pause(store: &dyn Store, clock: &dyn Clock, name: &str) -> Result<Object,
     }
     Err(StoreError::Busy(format!(
         "{}/{name}: kept conflicting with other writers",
-        task::KIND
-    )))
-}
-
-pub fn delete_task_now(
-    store: &dyn Store,
-    clock: &dyn Clock,
-    name: &str,
-) -> Result<DeleteOutcome, StoreError> {
-    if delete(store, task::KIND, name)? == DeleteOutcome::Removed {
-        return Ok(DeleteOutcome::Removed);
-    }
-    for _ in 0..CAS_TRIES {
-        let marked = match store.get(task::KIND, name) {
-            Observation::Known(Some(o)) if o.is_deleting() => o,
-            Observation::Known(_) => return Ok(DeleteOutcome::Removed),
-            Observation::Unknown { why } => return Err(StoreError::Unknown(why)),
-        };
-        match store.request_release(
-            name,
-            clock.now(),
-            marked.metadata.resource_version,
-            FieldManager::Cli,
-        ) {
-            Ok(_) => return Ok(DeleteOutcome::Marked),
-            Err(StoreError::Conflict { .. }) => continue,
-            Err(StoreError::NotFound(_)) => return Ok(DeleteOutcome::Removed),
-            Err(e) => return Err(e),
-        }
-    }
-    Err(StoreError::Busy(format!(
-        "{}/{name} is marked for deletion, but asking for its release at once kept conflicting with other writers; try again",
         task::KIND
     )))
 }

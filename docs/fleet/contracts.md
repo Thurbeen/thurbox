@@ -980,11 +980,11 @@ refused.
   compare-and-swap under the lock: `request_pause` (`cli`, through the
   manager's `pause` verb, no lease) sets it to the time of the request and
   refuses a deleting Task. It changes no other field.
-- `status.releaseRequestedAt` is reached through one typed mutation,
-  compare-and-swap under the lock: `request_release` (`cli`, through the
-  manager's `delete_task_now` verb, no lease) sets it to the time of the
-  request and refuses a Task that is not deleting. It changes no other
-  field. After the write, it replaces `wake` as `request_wake` does.
+- `status.releaseRequestedAt` is reached through one typed mutation under
+  the lock: `delete_task_now` (`cli`, no lease). In one write it sets the
+  field and marks the Task for deletion, or keeps the first
+  `deletionTimestamp`, so it never ends the session of another Task with
+  the same name. After the write, it replaces `wake` as `request_wake` does.
 - `status.restartRequested` is reached through one typed mutation,
   compare-and-swap under the lock: `request_restart` (`cli`, through the
   manager's `restart` verb, no lease) sets it to the request. It refuses a

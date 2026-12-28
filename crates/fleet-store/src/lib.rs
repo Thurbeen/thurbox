@@ -1210,13 +1210,7 @@ impl Store for FileStore {
         Ok(obj)
     }
 
-    fn request_release(
-        &self,
-        name: &str,
-        at: fleet_api::meta::Millis,
-        expected: u64,
-        by: FieldManager,
-    ) -> Result<Object, StoreError> {
+    fn delete_task_now(&self, name: &str, by: FieldManager) -> Result<DeleteOutcome, StoreError> {
         if !kinds::may_request_release(&by) {
             return Err(StoreError::Forbidden(format!(
                 "{} does not write status.releaseRequestedAt",
@@ -1225,20 +1219,15 @@ impl Store for FileStore {
         }
         let _guard = self.lock()?;
         let mut obj = self.read_existing(task::KIND, name)?;
-        expect_rv(&obj, expected)?;
-        if !obj.is_deleting() {
-            return Err(StoreError::Forbidden(format!(
-                "{} is not being deleted; its session stays",
-                obj.key()
-            )));
-        }
+        let now = self.now();
         let mut st = task_status(&obj)?;
-        st.release_requested_at = Some(at);
+        st.release_requested_at = Some(now);
         obj.status = encode_status(&st)?;
+        obj.metadata.deletion_timestamp.get_or_insert(now);
         obj.metadata.resource_version = self.next_rv()?;
         self.write(&obj)?;
         self.note_wake_for_the_manager(obj.metadata.resource_version);
-        Ok(obj)
+        self.remove_if_done(&obj)
     }
 
     fn request_restart(

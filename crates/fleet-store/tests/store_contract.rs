@@ -4654,37 +4654,42 @@ fn a_month_that_cannot_be_pruned_is_reported_and_the_write_stands() {
 }
 
 #[test]
-fn only_the_cli_asks_a_deleting_task_for_its_release() {
-    let dir = Dir::new("release-request");
+fn a_delete_now_marks_the_task_and_asks_for_its_release_in_one_write() {
+    let dir = Dir::new("delete-now");
     let store = FileStore::open(&dir.0).unwrap();
     let lease = store.acquire_lease("m", 10_000).unwrap();
-    let t = store.create(task("t"), FieldManager::Apply).unwrap();
-    let live = t.metadata.resource_version;
+    let live = store.create(task("t"), FieldManager::Apply).unwrap();
+    let read = || store.get("Task", "t").known().cloned().flatten().unwrap();
     let err = store
-        .request_release("t", 7, live, FieldManager::Cli)
+        .delete_task_now("t", FieldManager::TaskController)
         .unwrap_err();
     assert!(matches!(err, StoreError::Forbidden(_)), "{err}");
+    assert!(!read().is_deleting());
 
-    store.delete("Task", "t", FieldManager::Apply).unwrap();
-    let marked = store.get("Task", "t").known().cloned().flatten().unwrap();
-    let rv = marked.metadata.resource_version;
-    let err = store
-        .request_release("t", 7, rv, FieldManager::TaskController)
-        .unwrap_err();
-    assert!(matches!(err, StoreError::Forbidden(_)), "{err}");
-    let t = store
-        .request_release("t", 7, rv, FieldManager::Cli)
-        .unwrap();
-    assert_eq!(inbox_status(&t).release_requested_at, Some(7));
+    let outcome = store.delete_task_now("t", FieldManager::Cli).unwrap();
+    assert_eq!(outcome, DeleteOutcome::Marked);
+    let marked = read();
+    assert_eq!(
+        marked.metadata.resource_version,
+        live.metadata.resource_version + 1,
+        "one write"
+    );
+    let first_asked = marked.metadata.deletion_timestamp;
+    assert!(first_asked.is_some());
+    assert_eq!(inbox_status(&marked).release_requested_at, first_asked);
 
-    let mut status = t.status.clone();
+    store.delete_task_now("t", FieldManager::Cli).unwrap();
+    let again = read();
+    assert_eq!(again.metadata.deletion_timestamp, first_asked);
+
+    let mut status = again.status.clone();
     status["releaseRequestedAt"] = json!(8);
     let err = store
         .update_status(
             "Task",
             "t",
             status,
-            t.metadata.resource_version,
+            again.metadata.resource_version,
             FieldManager::TaskController,
             Some(&lease),
         )
