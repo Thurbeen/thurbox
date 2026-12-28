@@ -573,3 +573,78 @@ fn the_same_ask_many_times_at_once_makes_one_grant() {
     let listed = env.fleet(&["grant", "list", "--json"]).ok().json();
     assert_eq!(listed.as_array().unwrap().len(), 1, "{listed:#}");
 }
+
+#[test]
+fn a_free_name_makes_no_second_grant_for_a_request_that_is_still_open() {
+    let env = Env::new("grant-free-name");
+    let uid = asked(&env);
+    let mut other = ASK;
+    other[7] = "Read the build log.";
+    let second = "exporter-github-2";
+    inside(&env, "exporter", &uid, &other)
+        .ok()
+        .stdout_has(second);
+    env.fleet(&["delete", "grant", GRANT]).ok();
+    env.fleet(&["get", "grant", GRANT]).code(3);
+
+    inside(&env, "exporter", &uid, &other)
+        .ok()
+        .stdout_has(second);
+    let listed = env.fleet(&["grant", "list", "--json"]).ok().json();
+    assert_eq!(listed.as_array().unwrap().len(), 1, "{listed:#}");
+}
+
+#[test]
+fn a_request_past_its_end_date_asks_nothing_of_a_person_before_the_next_sweep() {
+    let env = Env::new("grant-expired");
+    let uid = briefed(&env, "exporter");
+    let store = FileStore::open(&env.data).expect("store");
+    let now = SystemClock.now();
+    let until = |reason: &str, until: u64| AccessRequest {
+        task: TaskRef {
+            name: "exporter".into(),
+            uid: uid.clone(),
+            generation: 0,
+        },
+        service: "github".into(),
+        scope: "acme/shop".into(),
+        reason: reason.into(),
+        until: Some(until),
+    };
+    ask_grant(&store, &At(now - 2000), until("Over.", now - 1000)).expect("asked");
+    assert_eq!(attention(&env), Vec::<Value>::new());
+    env.fleet(&["grant", "allow", GRANT])
+        .code(1)
+        .stderr_has("end date passed");
+    ask_grant(&store, &SystemClock, until("Open.", now + 3_600_000)).expect("asked");
+    assert_eq!(attention(&env).len(), 1);
+}
+
+#[test]
+fn an_answer_that_left_the_receipts_is_not_sent_again() {
+    let env = Env::new("grant-old-answer");
+    asked(&env);
+    env.fleet(&["grant", "allow", GRANT]).ok();
+    assert_eq!(told(&env, "exporter"), ["allowed"]);
+    let answered = grant(&env)["spec"]["decision"]["at"]
+        .as_u64()
+        .expect("a time");
+    let receipts_from = |first: u64| {
+        let path = env.object_path("Task", "exporter");
+        let text = std::fs::read(&path).expect("the Task");
+        let mut task: Value = serde_json::from_slice(&text).expect("json");
+        task["status"]["inbox"] = json!([]);
+        task["status"]["deliveries"]["receipts"] = (0..100)
+            .map(|n| json!({"key": format!("later-{n}"), "from": "cli/a", "at": first + n}))
+            .collect();
+        std::fs::write(&path, task.to_string()).expect("the Task");
+    };
+
+    receipts_from(answered + 1);
+    env.fleet(&["grant", "allow", GRANT]).ok();
+    assert_eq!(told(&env, "exporter"), Vec::<String>::new());
+
+    receipts_from(answered - 50);
+    env.fleet(&["grant", "allow", GRANT]).ok();
+    assert_eq!(told(&env, "exporter"), ["allowed"]);
+}

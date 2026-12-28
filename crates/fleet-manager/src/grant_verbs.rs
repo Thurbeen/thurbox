@@ -61,6 +61,12 @@ pub fn ask_grant(
             spec.task.name
         )));
     }
+    let open = known(store.list(grant::KIND))?
+        .into_iter()
+        .find(|g| is_the_same_open_ask(g, &spec, &task, now).unwrap_or(false));
+    if let Some(open) = open {
+        return Ok(open);
+    }
     let base = format!("{}-{}", short(&spec.task.name), spec.service);
     for n in 1..=MAX_GRANTS_OF_ONE_NAME {
         let name = if n == 1 {
@@ -257,6 +263,8 @@ fn tell(
 ) -> Result<(), StoreError> {
     let spec: GrantSpec = typed(grant::KIND, &answered.spec)?;
     let key = format!("grant-{}-{what}", answered.metadata.uid);
+    let taken_back = spec.taken_back.as_ref().map(|t| t.at);
+    let answered_at = taken_back.or(spec.decision.as_ref().map(|d| d.at));
     for _ in 0..CAS_TRIES {
         let Some(task) = known(store.get(task::KIND, &spec.task.name))? else {
             return Ok(());
@@ -269,7 +277,10 @@ fn tell(
         } else {
             typed(task::KIND, &task.status)?
         };
-        if st.deliveries.delivered(&key) || st.inbox.iter().any(|e| e.key == key) {
+        if st.deliveries.delivered(&key)
+            || st.inbox.iter().any(|e| e.key == key)
+            || answered_at.is_some_and(|at| st.deliveries.forgot_some_since(at))
+        {
             return Ok(());
         }
         let entry = InboxEntry {
@@ -323,7 +334,7 @@ fn short(task: &str) -> &str {
     task[..task.len().min(180)].trim_end_matches(['-', '.'])
 }
 
-fn known(seen: Observation<Option<Object>>) -> Result<Option<Object>, StoreError> {
+fn known<T>(seen: Observation<T>) -> Result<T, StoreError> {
     match seen {
         Observation::Known(found) => Ok(found),
         Observation::Unknown { why } => Err(StoreError::Unknown(why)),

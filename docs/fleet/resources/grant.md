@@ -63,7 +63,9 @@ asks.
 | `fleet grant list [--all] [--json]` | Anyone | Lists the asked and allowed Grants, or every Grant. |
 
 A repeated answer changes nothing. If a command stops before it tells the
-worker, run it again.
+worker, run it again. Fleet keeps the last 100 deliveries of a Task. When all
+of them are newer than the answer, Fleet does not send the answer again. The
+worker reads the answer when it repeats its request.
 
 A Task cannot answer a Grant: not its own, not a child's, not another
 Task's. Inside a Task, Fleet refuses `allow`, `refuse`, `end`, and the

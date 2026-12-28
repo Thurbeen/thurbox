@@ -72,7 +72,12 @@ pub enum Change {
     Cleared(String),
 }
 
-pub fn attention(tasks: &[Object], change_requests: &[Object], grants: &[Object]) -> Attention {
+pub fn attention(
+    tasks: &[Object],
+    change_requests: &[Object],
+    grants: &[Object],
+    now: Millis,
+) -> Attention {
     let changes: BTreeMap<&str, &Object> = change_requests
         .iter()
         .map(|o| (o.metadata.name.as_str(), o))
@@ -93,6 +98,7 @@ pub fn attention(tasks: &[Object], change_requests: &[Object], grants: &[Object]
                 changes: &changes,
                 live: &live,
                 grants,
+                now,
                 out: &mut out,
             }
             .collect(),
@@ -158,6 +164,7 @@ struct Facts<'a> {
     changes: &'a BTreeMap<&'a str, &'a Object>,
     live: &'a [(&'a str, &'a str)],
     grants: &'a [Object],
+    now: Millis,
     out: &'a mut Attention,
 }
 
@@ -242,9 +249,9 @@ impl Facts<'_> {
     }
 
     fn grant(&mut self, name: &str, spec: &GrantSpec, st: &grant::GrantStatus) {
-        let over = st.is_final() || spec.taken_back.is_some();
         let task = Observation::Known(Some(self.task.clone()));
-        if over || spec.task_has_ended(&task) != Some(false) {
+        let over = st.is_final() || spec.ended_by(&task, self.now).is_some();
+        if over || spec.task_has_ended(&task).is_none() {
             return;
         }
         if spec.decision.is_none() {
@@ -655,7 +662,7 @@ mod tests {
     use serde_json::json;
 
     fn attention(tasks: &[Object], change_requests: &[Object]) -> Attention {
-        super::attention(tasks, change_requests, &[])
+        super::attention(tasks, change_requests, &[], 0)
     }
 
     const URL: &str = "https://forge.test/acme/widgets/pull/7";
@@ -1023,7 +1030,7 @@ mod worker_parent_and_review_edges {
     use serde_json::json;
 
     fn attention(tasks: &[Object], change_requests: &[Object]) -> Attention {
-        super::attention(tasks, change_requests, &[])
+        super::attention(tasks, change_requests, &[], 0)
     }
 
     const URL: &str = "https://forge.test/acme/widgets/pull/7";

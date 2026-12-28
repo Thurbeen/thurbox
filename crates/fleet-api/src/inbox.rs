@@ -74,6 +74,10 @@ impl Deliveries {
         self.receipts.iter().any(|r| r.key == key)
     }
 
+    pub fn forgot_some_since(&self, at: Millis) -> bool {
+        self.receipts.len() >= MAX_DELIVERIES && self.receipts[0].at >= at
+    }
+
     pub fn record(&mut self, entry: &InboxEntry, receipt: DeliveryReceipt) {
         if let Some(about) = &entry.about {
             let seen = self.revisions.entry(about.uid.clone()).or_default();
