@@ -38,7 +38,9 @@ The shapes are the rules of
 successor of Gitleaks, for tokens that a fixed prefix tells apart, such as
 `ghp_`, or a fixed frame, such as a private key. A password or a key with no
 prefix looks like any other text, so Fleet does not find it. Some prefixed
-tokens are not in the list. `crates/fleet-api/src/secret_text/shapes.rs` holds
+tokens are not in the list. An old Vault token (`s.` and 24 characters) looks
+like code, so Fleet finds it only beside the word `vault`, such as in the
+variable `VAULT_TOKEN`. `crates/fleet-api/src/secret_text/shapes.rs` holds
 the list.
 
 `scripts/fleet/update-secret-shapes.sh VERSION` writes that file from a
@@ -48,9 +50,9 @@ one shape that Betterleaks does not have yet: GitHub's longer app token,
 
 ## A wrong alarm
 
-A wrong alarm is rare. The shapes raised none on 7379 texts of this
-repository: 1965 pull requests, 229 issues, 3139 commit messages, 1122
-files and 46151 git hashes in 924 blocks. Usual placeholders, such as
+A wrong alarm is rare. The shapes raised none on 6205 texts of this
+repository: 1970 pull requests, 229 issues, 2205 commit messages, 1125
+files and 33793 git hashes in 676 blocks. Usual placeholders, such as
 `ghp_xxxx…` and `AKIAIOSFODNN7EXAMPLE`, raise none either.
 
 When it happens, read the text. When it holds no secret, run the command
@@ -95,9 +97,10 @@ a wall: a program that runs as your user can clear `FLEET_TASK`.
 
 4. Remove it:
    - A Task's brief and messages do not change. Delete the Task with
-     `fleet delete task NAME`. The delete writes an archive file.
-   - Delete each archive file that step 3 prints. Run step 3 again after
-     you delete a Task.
+     `fleet delete task NAME`. The delete only marks the Task: `fleet up`
+     removes it later, and writes its archive file then.
+   - Wait until `fleet get task NAME` says that the Task is not found. Then
+     run step 3 again, and delete each archive file that it prints.
    - Apply a TaskConfig, an EnvProvider or a CronTask again without the
      value. A Task that already started from it keeps the value in its
      private launch snapshot, `launches/<uid>.json` in the data directory,

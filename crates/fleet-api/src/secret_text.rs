@@ -81,7 +81,10 @@ pub fn refuse_new(
     match first_new(new, stored) {
         None => Ok(()),
         Some((path, shape)) => Err(StoreError::SecretText {
-            at: [subject, &path].join(" ").trim_end().to_string(),
+            at: [without_tokens(subject), path]
+                .join(" ")
+                .trim_end()
+                .to_string(),
             shape: shape.to_string(),
         }),
     }
@@ -92,8 +95,8 @@ fn first_new(new: &Value, stored: Option<&Value>) -> Option<(String, &'static st
     if let Some(stored) = stored {
         strings(stored, &mut kept);
     }
-    walk(new, "", &|text| {
-        find(text)
+    walk(new, "", &|text, near| {
+        find(text, near)
             .into_iter()
             .find(|f| !kept.iter().any(|k| k.contains(f.secret)))
             .map(|f| f.shape)
@@ -115,27 +118,33 @@ fn strings<'a>(value: &'a Value, out: &mut Vec<&'a str>) {
 fn walk(
     value: &Value,
     path: &str,
-    check: &impl Fn(&str) -> Option<&'static str>,
+    check: &impl Fn(&str, &str) -> Option<&'static str>,
 ) -> Option<(String, &'static str)> {
     match value {
-        Value::String(text) => check(text).map(|shape| (path.to_string(), shape)),
+        Value::String(text) => check(text, path).map(|shape| (path.to_string(), shape)),
         Value::Array(items) => items
             .iter()
             .enumerate()
             .find_map(|(i, v)| walk(v, &format!("{path}[{i}]"), check)),
         Value::Object(fields) => fields.iter().find_map(|(key, v)| {
-            if let Some(shape) = check(key) {
+            if let Some(shape) = check(key, path) {
                 return Some((path.to_string(), shape));
             }
             let dot = if path.is_empty() { "" } else { "." };
-            walk(v, &format!("{path}{dot}{key}"), check)
+            walk(v, &format!("{path}{dot}{}", without_tokens(key)), check)
         }),
         _ => None,
     }
 }
 
-fn find(text: &str) -> Vec<Found<'_>> {
-    let lower = text.to_lowercase();
+fn without_tokens(text: &str) -> String {
+    find(text, "").iter().fold(text.to_string(), |kept, f| {
+        kept.replace(f.secret, "[token]")
+    })
+}
+
+fn find<'a>(text: &'a str, near: &str) -> Vec<Found<'a>> {
+    let lower = format!("{near} {text}").to_lowercase();
     SHAPES
         .shapes
         .iter()
@@ -253,6 +262,58 @@ mod tests {
             shape_of(&format!("使用{aws}です")),
             Some("aws-access-token")
         );
+    }
+
+    #[test]
+    fn a_token_is_found_without_the_name_of_its_service() {
+        let letters = "k3Vd9QzL1xRt7YbN5cWm2HsJ8fGp4AeU6oTiZq8Rw2Xy";
+        for (text, shape) in [
+            (
+                format!("ion_{}", &letters[..42]),
+                "ionic-personal-access-token",
+            ),
+            (
+                format!(
+                    "re_{}_{}",
+                    letters[8..16].replace('1', "2"),
+                    "k3Vd9QzLxRt7YbN5cWm2HsJ8"
+                ),
+                "resend-api-key.1",
+            ),
+            (
+                format!("sig_{}", &letters[..28]),
+                "upstash-qstash-signing-key.1",
+            ),
+            (
+                format!("SK{}", "3f9a1c7e5b2d8046".repeat(2)),
+                "twilio-api-key",
+            ),
+        ] {
+            assert_eq!(shape_of(&text), Some(shape), "{shape}");
+        }
+    }
+
+    #[test]
+    fn the_name_of_a_variable_tells_an_old_vault_token_from_code() {
+        let token = format!("s.{}", "k3Vd9QzL1xRt7YbN5cWm2HsJ");
+        assert_eq!(shape_of(&token), None);
+        let found = first_new(&json!({"env": {"VAULT_TOKEN": token}}), None);
+        assert_eq!(
+            found,
+            Some(("env.VAULT_TOKEN".to_string(), "vault-service-token"))
+        );
+    }
+
+    #[test]
+    fn a_refusal_repeats_no_token_that_is_stored_in_a_key_or_a_name() {
+        let old = token("ghp_");
+        let stored = json!({"env": {old.clone(): "x"}});
+        let new = json!({"env": {old.clone(): token("gho_")}});
+        let subject = format!("Task/{old}");
+        let refused = refuse_new(SecretText::Refuse, &subject, &new, Some(&stored));
+        let said = refused.unwrap_err().to_string();
+        assert!(said.contains("github-oauth"), "{said}");
+        assert!(!said.contains(&old), "{said}");
     }
 
     #[test]

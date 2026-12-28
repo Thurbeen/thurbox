@@ -59,6 +59,14 @@ def is_known_shape(rule):
     return bool(marked) or rule["id"] in NAMED_WITHOUT_A_MARKED_PREFIX
 
 
+def keywords(rule):
+    words = [word.lower() for word in rule.get("keywords", [])]
+    prefix = fixed_prefix(rule["regex"]).replace("\\", "").lower()
+    if len(prefix) >= 2 and not any(word in prefix for word in words):
+        words.append(prefix)
+    return words
+
+
 STRING = r'`[^`]*`|"(?:[^"\\]|\\.)*"'
 STRINGS = rf"\[\s*(?:(?:{STRING})\s*,?\s*)*\]"
 ENTROPY = r'entropy\(finding\["secret"\]\) <=? ([\d.]+)'
@@ -147,7 +155,7 @@ def main(version, config_path, license_path):
         print("\n[[shapes]]")
         print(f'id = "{rule["id"]}"')
         print(f"regex = {literal(as_go_reads_it(rule['regex'].replace(QUOTED_END, PROSE_END)))}")
-        print(f"keywords = {json.dumps([word.lower() for word in rule.get('keywords', [])])}")
+        print(f"keywords = {json.dumps(keywords(rule))}")
         print(f"entropy = {entropy}")
         print_patterns("placeholders", placeholders)
         print_patterns("required", required)
