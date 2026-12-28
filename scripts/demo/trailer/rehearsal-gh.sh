@@ -64,20 +64,11 @@ merge() {
   echo "✓ Squashed and merged pull request $PROJECT#$number ($branch)"
 }
 
-comment() {
-  local number
-  number="$(number_of "$1")"
-  jq --arg key "$PROJECT/$number" --arg body "$3" --argjson at "$(date +%s000)" \
-    '.changes[$key].notes += [{id: "note-\($at)", kind: "comment", author: "owner", at: $at, body: $body}]' \
-    "$STATE" | save_state
-}
-
 exec 9>"$FORGE/lock"
 flock 9
 case "${1:-} ${2:-}" in
   "pr create") create ;;
   "pr merge") shift 2; merge "$@" ;;
-  "pr comment") shift 2; comment "$@" ;;
   "pr view") jq --arg key "$PROJECT/$(number_of "${3:-}")" '.changes[$key]' "$STATE" ;;
   "pr list") jq -r 'to_entries[] | "\(.key)\t\(.value)"' "$FORGE/branches.json" ;;
   "auth status") echo "Logged in to github.com (rehearsal)" ;;

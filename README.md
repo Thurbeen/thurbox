@@ -13,7 +13,7 @@
 [![Discord](https://img.shields.io/discord/1542644702984142928?label=Discord&logo=discord&logoColor=white&color=5865F2)](https://discord.gg/fGumcHaxFY)
 [![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=Thurbeen_thurbox&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=Thurbeen_thurbox)
 
-[![A paused agent wakes up in thurbox: Fleet tells it that its pull request conflicts, and it fixes the conflict](https://github.com/Thurbeen/thurbox/releases/download/media/thurbox-trailer-loop.gif)](https://thurbox.thurbeen.eu/#see-it-run)
+[![A paused agent wakes up in thurbox: Fleet tells it that its pull request conflicts](https://github.com/Thurbeen/thurbox/releases/download/media/thurbox-trailer-loop.gif)](https://thurbox.thurbeen.eu/#see-it-run)
 
 Real Claude Code agents, sped up where the clock says so. The loop is part of
 the [90-second trailer](https://thurbox.thurbeen.eu/#see-it-run).

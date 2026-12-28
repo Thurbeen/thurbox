@@ -90,6 +90,12 @@ take is a live run: watch it, and check every scene before you publish. When a r
 builds another game, look for its best seconds with `GAME_SKIP` and `GAME_SEED`. Keep
 the text beside the clip on the website true to the take. It says what is arranged.
 
+The scripts have no way to resume a take. The published one stopped before the merge and
+was continued by hand: the same sandbox home, a second cast once the old Fleet lease had
+expired, then the two casts joined with a terminal reset (`\x1bc`) between them and the
+second one's marks shifted by the real time that had passed. If a take stops after the
+pull requests are open, do that, or put the starting game back and record again.
+
 **The herdr guide's clip is a GUI recording.** `scripts/demo/record-herdr.sh`
 writes `media/herdr-fleet-vega.{mp4,gif}`, the clip at the top of
 `docs/runtime/herdr-users.md`. It records herdr's desktop app on a private Xvfb

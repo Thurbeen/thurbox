@@ -78,7 +78,7 @@ RC
 forge_host=""
 prepare_home() {
   local home="$WORK/home"
-  mkdir -p "$home"/.config/{fleet,thurbox,claude} "$WORK"/box/{bin,github} "$WORK/claude-projects"
+  mkdir -p "$home"/.config/{fleet,thurbox,claude} "$WORK/box/bin" "$WORK/claude-projects"
   cat >"$home/.bashrc" <<'RC'
 PS1="\[\e[1;32m\]\$\[\e[0m\] "
 HISTFILE=
@@ -219,6 +219,13 @@ wait_for() {
   die "the screen never showed: $1"
 }
 shows() { see | grep -- "$1" >/dev/null; }
+wait_until_gone() {
+  for _ in $(seq "$(($2 * 5))"); do
+    shows "$1" || return 0
+    sleep .1
+  done
+  die "the screen still shows: $1"
+}
 task_field() { in_box fleet get task "$1" 2>/dev/null | jq -r "$2 // \"none\""; }
 wait_field() {
   for _ in $(seq "$4"); do
@@ -377,19 +384,17 @@ merge_one() {
 }
 
 fleet_wakes_the_agent() {
-  local known head
-  known="$(forge_messages "$is_told")"
+  local head
   head="$(in_box git ls-remote "$STARFALL_URL" "refs/heads/$is_told")"
   select_session "$is_told"; mark waiting
-  while shows "$is_told is paused"; do sleep .1; done
+  wait_until_gone "$is_told is paused" 600
   mark waking
-  wait_forge_messages "$is_told" "$((known + 1))"
   if [ "$is_told" = "$merges_first" ]; then
-    wait_for 'state changed to .?merged' 60; mark told
+    wait_for 'state changed to .?merged' 180; mark told
     wait_state "$is_told" Idle; mark pushed; mark fixed; sleep 4
     return
   fi
-  wait_for 'mergeable: no \(' 60; mark told
+  wait_for 'mergeable: no \(' 180; mark told
   for _ in $(seq 600); do
     [ "$(in_box git ls-remote "$STARFALL_URL" "refs/heads/$is_told")" = "$head" ] || break
     sleep 1
@@ -416,7 +421,11 @@ add_a_mod() {
   merge_the_rest &
   wait_for 'Mission · ' 300; mark installed; sleep 1.5
   press M-o; mark wall; sleep .3
-  while ! shows '2×2 pages'; do press v; sleep .3; done
+  for _ in $(seq 20); do
+    shows '2×2 pages' && break
+    press v; sleep .3
+  done
+  shows '2×2 pages' || die "Mission Control never showed its two by two layout"
   wait "$!"; mark merged-last; sleep 20
   mark end; press C-q; sleep 1.5; press C-d; sleep 1
 }
