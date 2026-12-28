@@ -189,9 +189,9 @@ concludes nothing.
 | Concluded | Empty inbox; session recheck due; lookup answered | Concluded | Record `sessionCheckedAt`; the next recheck is due 5 minutes later. |
 | Concluded | Readable lookup lacks the recorded session | Concluded | `WorkerGone` and `NeedsAttention`; never a respawn. |
 | Stalled | Any inbox entry | Stalled | Nothing is delivered; Stalled has no session to deliver to. |
-| Any phase | Task marked deleting | Releasing | Resolve spawn ambiguity if needed; release once at rest, proven absent, or past `RELEASE_GRACE_MS`. A deleting Task delivers nothing. |
-| Releasing | Busy session or Unknown rest, within `RELEASE_GRACE_MS` of `deletionTimestamp` | Releasing | Keep finalizer; wait for safe evidence. |
-| Releasing | Busy session or Unknown rest, `RELEASE_GRACE_MS` or more after `deletionTimestamp` | Releasing | Plan `Release`, as for a session at rest. |
+| Any phase | Task marked deleting | Releasing | Resolve spawn ambiguity if needed; release once at rest, proven absent, past `RELEASE_GRACE_MS`, or asked by `releaseRequestedAt`. A deleting Task delivers nothing. |
+| Releasing | Busy session or Unknown rest, within `RELEASE_GRACE_MS` of `deletionTimestamp`, and no `releaseRequestedAt` | Releasing | Keep finalizer; wait for safe evidence. |
+| Releasing | Busy session or Unknown rest, `RELEASE_GRACE_MS` or more after `deletionTimestamp`, or `releaseRequestedAt` set | Releasing | Plan `Release`, as for a session at rest. |
 | Releasing | Unreadable session lookup | Releasing | Keep finalizer; wait for a readable lookup. |
 | Releasing | Failed, missing or Unknown release receipt | Releasing | Wait and retry. After 3 attempts raise NeedsAttention with the last failure, and double the wait with each further attempt, up to `RETRY_BACKOFF_MAX_MS`. |
 | Releasing | Known Released receipt, or nothing was spawned and nothing remains to release | Record removed | Remove finalizer; removal is not another phase. |
@@ -385,12 +385,13 @@ Briefed/Concluded ──Idle for pauseAfterMs──> Pause ──> Paused=True/I
 #### Claude Artifact watches
 
 Claude Code watches each Claude Artifact that a session publishes. The watch
-is a background task that never ends. It waits for comments, so Fleet does
-not count it as work, and the session pauses after `pauseAfterMs`.
+is a background task that waits for comments and can outlast the work by
+days. Fleet does not count it as work, so the session pauses after
+`pauseAfterMs`.
 
 A pause ends the watch. **A comment on a Claude Artifact cannot wake a paused
-session.** The session does not get the comment when it resumes, and Claude
-Code does not start the watch again. To reach a paused session, use
+session.** Do not rely on the watch after a resume either: Claude Code can
+resume a session without it. To reach a paused session, use
 `fleet send TASK TEXT`, or [a thread](../artifact.md#threads) on an Artifact
 that the Task declared. To keep a session up for comments, use
 `fleet keep-alive TASK`.

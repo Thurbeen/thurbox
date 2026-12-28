@@ -930,13 +930,13 @@ pub fn delete_task_now(
     clock: &dyn Clock,
     name: &str,
 ) -> Result<DeleteOutcome, StoreError> {
+    if delete(store, task::KIND, name)? == DeleteOutcome::Removed {
+        return Ok(DeleteOutcome::Removed);
+    }
     for _ in 0..CAS_TRIES {
-        if delete(store, task::KIND, name)? == DeleteOutcome::Removed {
-            return Ok(DeleteOutcome::Removed);
-        }
         let marked = match store.get(task::KIND, name) {
-            Observation::Known(Some(o)) => o,
-            Observation::Known(None) => return Ok(DeleteOutcome::Removed),
+            Observation::Known(Some(o)) if o.is_deleting() => o,
+            Observation::Known(_) => return Ok(DeleteOutcome::Removed),
             Observation::Unknown { why } => return Err(StoreError::Unknown(why)),
         };
         match store.request_release(
@@ -952,7 +952,7 @@ pub fn delete_task_now(
         }
     }
     Err(StoreError::Busy(format!(
-        "{}/{name}: kept conflicting with other writers",
+        "{}/{name} is marked for deletion, but asking for its release at once kept conflicting with other writers; try again",
         task::KIND
     )))
 }

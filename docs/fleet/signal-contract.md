@@ -88,7 +88,7 @@ it. Each harness profile names the fields in its `[payload]` table
   `idle` as it is.
 - `notification_type = "idle_prompt"` turns `blocked` into `idle`: the agent
   only waits for its next prompt.
-- These two state rules apply to every harness. Fleet ignores every other
+- These state rules apply to every harness. Fleet ignores every other
   field.
 - A payload that is not JSON gives no prompt and no conversation. The state
   still counts.
