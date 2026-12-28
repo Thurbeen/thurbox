@@ -41,11 +41,16 @@ fn each_harness_starts_with_its_profiles_argv_and_revives_on_its_conversation() 
     let codex = session(&env, "c1");
     assert_eq!(codex.argv[0], "codex");
     assert_eq!(
-        codex.argv[1..3],
-        ["-c", r#"notify=["fleet","signal","idle"]"#]
+        codex.argv[1..5],
+        [
+            "-c",
+            r#"notify=["fleet","signal","idle"]"#,
+            "-c",
+            "check_for_update_on_startup=false"
+        ]
     );
-    assert_eq!(codex.argv[3], "-c");
-    assert!(codex.argv[4].starts_with("projects="), "{:?}", codex.argv);
+    assert_eq!(codex.argv[5], "-c");
+    assert!(codex.argv[6].starts_with("projects="), "{:?}", codex.argv);
 
     for (task, id) in [("t1", &claude.id), ("c1", &codex.id)] {
         assert_eq!(

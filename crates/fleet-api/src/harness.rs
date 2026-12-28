@@ -764,15 +764,16 @@ pub fn claude_trust_dialog(output: &str, cursor_row: usize) -> bool {
         && choice("Yes, I trust this folder")
 }
 
+// Codex draws this composer before it asks for trust, and Enter typed then can answer the dialog.
+// Only a live session has a footer with ` · `: its status line, or a hint when that line is off.
 pub fn codex_initial_composer(output: &str, cursor_row: usize, cursor_col: usize) -> bool {
+    let mut from_cursor = output.lines().skip(cursor_row);
     cursor_col == 2
-        && output.lines().nth(cursor_row).map(str::trim_end) == Some("› Ask Codex to do anything")
-        && output
-            .lines()
-            .any(|l| l.trim_start().starts_with(">_ OpenAI Codex ("))
-        && output
-            .lines()
-            .any(|l| l.trim() == "To get started, describe a task or try one of these commands:")
+        && from_cursor
+            .next()
+            .and_then(|l| l.strip_prefix(['›', '»']))
+            .is_some_and(|l| l.trim() == "Ask Codex to do anything")
+        && from_cursor.any(|l| l.contains(" · "))
 }
 
 pub fn codex_process(foreground: &str) -> bool {
@@ -894,6 +895,25 @@ mod tests {
     }
 
     #[test]
+    fn codex_composer_is_ready_only_with_the_status_line_of_its_live_session() {
+        let screen = |prompt: &str, footer: &str| {
+            format!("  >_ OpenAI Codex (v0.180.0)\n\n{prompt} Ask Codex to do anything\n\n{footer}")
+        };
+        let live = "  gpt-6-astra ultra · ~/work\n  ? for shortcuts";
+        for prompt in ["›", "»"] {
+            assert!(codex_initial_composer(&screen(prompt, live), 2, 2));
+        }
+        assert!(!codex_initial_composer(
+            &screen("›", "  ? for shortcuts"),
+            2,
+            2
+        ));
+        assert!(!codex_initial_composer(&screen("›", live), 2, 9));
+        let dialog = "› 1. Trust and continue\n  2. Quit\n\n  enter continue · esc quit";
+        assert!(!codex_initial_composer(dialog, 0, 2));
+    }
+
+    #[test]
     fn claude_composer_is_its_placeholder_between_rules_with_the_cursor_after_its_prompt() {
         let rule = "─".repeat(80);
         let screen = format!(
@@ -951,6 +971,8 @@ mod tests {
                 "codex",
                 "-c",
                 r#"notify=["fleet","signal","idle"]"#,
+                "-c",
+                "check_for_update_on_startup=false",
                 "-c",
                 r#"projects={"/w/app"={trust_level="trusted"}}"#
             ]
