@@ -363,8 +363,10 @@ attach. An agent that runs already keeps its values: run
 ## 5. Trust the runtime's folder
 
 Each Task gets a new directory under the runtime's folder. Claude Code asks
-once per new directory whether to trust it. Fleet never answers that
-dialog: the Task's `WorkspaceTrusted` condition says that the session waits
+once per repository, or per folder outside one, whether to trust it: one Yes
+covers every worktree of the repository. Fleet never answers that dialog:
+the Task's `WorkspaceTrusted` condition says that the session waits, and
+`fleet attach TASK` opens it
 ([workspace trust](fleet/contracts.md#workspace-trust)). Codex and pi get a
 launch flag that trusts the workspace.
 

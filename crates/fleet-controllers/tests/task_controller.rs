@@ -1541,6 +1541,11 @@ fn the_brief_waits_for_the_agent_to_trust_its_workspace() {
     assert_eq!(cond(&st, "WorkspaceTrusted").status, ConditionStatus::False);
     assert_eq!(cond(&st, "WorkspaceTrusted").reason, "Unsupported");
     assert_eq!(cond(&st, "NeedsAttention").reason, "WorkspaceUntrusted");
+    let asks = cond(&st, "NeedsAttention").message.clone();
+    assert!(
+        asks.starts_with("trust it once") && asks.contains("`fleet attach t`"),
+        "{asks}"
+    );
     assert_eq!(st.not_before, Some(NOW + RETRY_DELAY_MS));
     assert_eq!(st.brief_sends, 0, "a held brief is not an attempt");
 
@@ -1563,6 +1568,7 @@ fn the_brief_waits_for_the_agent_to_trust_its_workspace() {
             why: "another session".into(),
         }))),
     );
+    assert_eq!(cond(&held, "NeedsAttention").message, "another session");
     let later = task(true, Some(held));
     let (plan, st) = run_at(&later, obs(trusted()), NOW + RETRY_DELAY_MS);
     assert_eq!(plan.effects.len(), 1);

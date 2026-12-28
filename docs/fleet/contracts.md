@@ -1330,8 +1330,8 @@ screen, in this order:
 2. Signals that cannot be read are Unknown.
 3. Before the first report, the runtime reads the screen through `capture`.
    A Codex, Kimi Code, Copilot or Claude Code trust dialog is `Untrusted`
-   with the gap `Unsupported`. Its message asks a person to trust the
-   directory once in the session.
+   with the gap `Unsupported`. Its message asks a person to answer the dialog
+   once in the session, and names `fleet attach TASK`.
 4. Codex's empty composer with a footer that holds ` · ` under it, and Codex
    in the foreground, is `Trusted`. The footer is the status line of a live
    session (`<model> · <directory>`), or its key hints when the user turned the
@@ -1347,6 +1347,22 @@ screen, in this order:
    The composer is its placeholder between two rules, the cursor after its
    `❯`, and the `? for shortcuts` footer under it.
 8. Any other screen, or a screen that cannot be read, is Unknown.
+
+Claude Code documents no wording and no event for its trust dialogs. The
+wording changes with the folder: for example a folder, a folder under a
+trusted parent, a repository, a repository that is the home folder, or a
+folder added with `--add-dir`. Fleet therefore reads the shape that they share:
+
+- one choice that starts with `No,` and one that starts with `Yes,`;
+- the word "trust";
+- the "enter to confirm" footer under the choices, with "esc to cancel" or
+  "esc to exit";
+- the cursor between the top of the dialog and the footer.
+
+Two other questions of Claude Code come close, and are not trust dialogs.
+The one about external `CLAUDE.md` imports has the footer "esc to disable".
+The one about managed settings has the choice "Yes, I trust these
+settings", which Fleet excludes.
 
 The fake runtime answers from each session's `trusted` flag and its
 `workspaceTrust` fault. The port also defines the gap `Mismatch`, for a
@@ -1365,9 +1381,15 @@ These rules hold for every harness:
   replaces Fleet's. The `[projects]` table in Codex's `config.toml` merges
   with the override, so keep other trusted roots there.
 - Fleet never sends a key to a dialog. Claude Code's only documented trust
-  interface persists in `~/.claude.json` on the host. A person trusts the
-  repository once, by the dialog or that file. The Task's message names the
-  host.
+  interface persists in `~/.claude.json` on the host:
+  `projects["<path>"].hasTrustDialogAccepted`. `<path>` is the root of the
+  repository's main checkout, also for a worktree, or the folder itself
+  outside a repository. A person trusts the repository once, by the dialog or
+  that file, and Claude Code then asks in none of its worktrees. Fleet does
+  not write that file. The Task's message names the host.
+- Claude Code asks one more question for each other workspace directory that
+  the user has not trusted, because Fleet passes it with `--add-dir`. "No"
+  starts the session without that directory.
 
 `e2e_workspace_trust` covers an agent that waits for trust and trust that
 cannot be read, on the fake runtime. `e2e_runtime_exec` covers a Codex Task

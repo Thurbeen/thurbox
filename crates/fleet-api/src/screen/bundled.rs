@@ -11,7 +11,17 @@ id = "trust"
 state = "blocked"
 priority = 900
 region = "whole"
-contains = ["Accessing workspace:", "Yes, I trust this folder", "Enter to confirm"]
+contains = ["No, ", "Yes, "]
+all = [
+  { any = [{ contains = ["trust"] }, { contains = ["Trust"] }] },
+  { any = [
+    { contains = ["Enter to confirm · Esc to cancel"] },
+    { contains = ["Enter to confirm · Esc to exit"] },
+    { contains = ["enter to confirm · esc to cancel"] },
+    { contains = ["enter to confirm · esc to exit"] },
+  ] },
+]
+not = { contains = ["Yes, I trust these settings"] }
 
 [[rule]]
 id = "interrupt"
