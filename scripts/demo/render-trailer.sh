@@ -9,7 +9,7 @@ GAME_SKIP="${GAME_SKIP:-91}"
 GAME_SEED="${GAME_SEED:-11}"
 NAME=thurbox-trailer
 POSTER_AT=81
-MP4_BITRATE=850k
+MP4_BITRATE=720k
 SOCIAL="scale=1200:-1,crop=1200:630:0:6,drawtext=font='JetBrains Mono ExtraBold':text=thurbox:fontsize=120:fontcolor=0xff5c54:x=70:y=310"
 LOOP_FROM=47
 LOOP_SECONDS=12
