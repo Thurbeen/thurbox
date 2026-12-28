@@ -17,6 +17,7 @@ use fleet_api::listener::{self, Beat, Heartbeat, listener_name};
 use fleet_api::meta::API_VERSION;
 use fleet_api::plan::EffectOutcome;
 use fleet_api::result::{OutputDecl, TaskResult, validate_outputs};
+use fleet_api::secret_text::{SecretText, refuse_new};
 use fleet_api::subscription::Subscription;
 use fleet_api::task::{self, Amendment, Phase, TaskSpec, TaskStatus};
 use fleet_api::validate::typed;
@@ -58,7 +59,9 @@ pub fn apply(
     obj: Object,
     ready_policies: &BTreeSet<String>,
     create_only: bool,
+    secrets: SecretText,
 ) -> Result<(ApplyOutcome, Object), StoreError> {
+    refuse_new_secrets(store, &obj, &obj.metadata.name, secrets)?;
     store.validate(&obj)?;
     if obj.kind == task::KIND {
         let spec: TaskSpec = typed(task::KIND, &obj.spec)?;
@@ -129,7 +132,7 @@ pub fn ensure_board(store: &dyn Store, name: &str) -> Result<(), StoreError> {
                     "spec": bundled_spec(name),
                 }))
                 .map_err(invalid)?;
-                return match apply(store, obj, &BTreeSet::new(), true) {
+                return match apply(store, obj, &BTreeSet::new(), true, SecretText::Refuse) {
                     Ok(_) | Err(StoreError::AlreadyExists(_)) => Ok(()),
                     Err(e) => Err(e),
                 };
@@ -152,6 +155,31 @@ pub fn ensure_board(store: &dyn Store, name: &str) -> Result<(), StoreError> {
     Err(StoreError::Busy(format!(
         "{KIND}/{name} changed on each of {CAS_TRIES} tries"
     )))
+}
+
+pub fn refuse_new_secrets(
+    store: &dyn Store,
+    obj: &Object,
+    stored_as: &str,
+    secrets: SecretText,
+) -> Result<(), StoreError> {
+    let text = |o: &Object| json!({"metadata": {"labels": o.metadata.labels}, "spec": o.spec});
+    let stored = match store.get(&obj.kind, stored_as) {
+        Observation::Known(found) => found.as_ref().map(text),
+        Observation::Unknown { .. } => None,
+    };
+    if stored.is_none() {
+        let name = json!({"metadata": {"name": obj.metadata.name}});
+        refuse_new(secrets, &obj.kind, &name, None)?;
+    }
+    refuse_new(secrets, &obj.key(), &text(obj), stored.as_ref())
+}
+
+fn stored_status(store: &dyn Store, task_name: &str, field: &str) -> Option<Value> {
+    match store.get(task::KIND, task_name) {
+        Observation::Known(found) => found?.status.get(field).cloned(),
+        Observation::Unknown { .. } => None,
+    }
 }
 
 fn upsert(
@@ -278,6 +306,7 @@ pub fn apply_change_request(
     forge: &dyn Forge,
     mut obj: Object,
     create_only: bool,
+    secrets: SecretText,
 ) -> Result<(ApplyOutcome, Object), StoreError> {
     if obj.kind != change_request::KIND {
         return Err(StoreError::Invalid(format!(
@@ -286,6 +315,11 @@ pub fn apply_change_request(
         )));
     }
     let spec: ChangeRequestSpec = typed(change_request::KIND, &obj.spec)?;
+    let stored_as = match forge.parse(&spec.url) {
+        Observation::Known(reference) if obj.metadata.name.is_empty() => derived_name(&reference),
+        _ => obj.metadata.name.clone(),
+    };
+    refuse_new_secrets(store, &obj, &stored_as, secrets)?;
     let reference = parse_url(forge, &spec.url, &obj.metadata.name)?;
     if obj.metadata.name.is_empty() {
         obj.metadata.name = derived_name(&reference);
@@ -355,7 +389,9 @@ pub fn declare_change_request(
     forge: &dyn Forge,
     task_name: &str,
     url: &str,
+    secrets: SecretText,
 ) -> Result<Declared, StoreError> {
+    refuse_new(secrets, "the change URL", &json!(url), None)?;
     eligible_for_declare(store, task_name)?;
     let url = url.trim();
     let (name, created) = ensure_change_request(store, forge, url)?;
@@ -427,7 +463,10 @@ pub fn declare(
     store: &dyn Store,
     task_name: &str,
     item: Value,
+    secrets: SecretText,
 ) -> Result<DeclareOutcome, StoreError> {
+    let stored = stored_status(store, task_name, "declared");
+    refuse_new(secrets, "the declaration", &item, stored.as_ref())?;
     validate_declaration(&item).map_err(StoreError::Invalid)?;
     append_declaration(
         store,
@@ -509,15 +548,36 @@ fn parse_url(forge: &dyn Forge, url: &str, name: &str) -> Result<ChangeRef, Stor
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct Message<'a> {
+    pub text: &'a str,
+    pub answers: &'a [String],
+    pub thread: Option<&'a ThreadTarget>,
+    pub secrets: SecretText,
+}
+
 pub fn send(
     store: &dyn Store,
     clock: &dyn Clock,
     name: &str,
     user: &str,
-    text: &str,
-    answers: &[String],
-    thread: Option<&ThreadTarget>,
+    message: &Message<'_>,
 ) -> Result<Sent, StoreError> {
+    let Message {
+        text,
+        answers,
+        thread,
+        secrets,
+    } = *message;
+    refuse_new(secrets, "the message", &json!(text), None)?;
+    refuse_new(secrets, "the message's answers", &json!(answers), None)?;
+    if let Some(ThreadTarget::About {
+        anchor: Some(quote),
+        ..
+    }) = thread
+    {
+        refuse_new(secrets, "the message's quote", &json!(quote), None)?;
+    }
     let user = user.trim();
     if user.is_empty() || user.contains(['/', '\0']) {
         return Err(StoreError::Invalid(format!(
@@ -551,6 +611,7 @@ pub fn send(
                 reason: Some(format!("answers {}", answers.join(", "))),
                 answers: answers.clone(),
                 if_generation: Some(m.generation),
+                secrets,
                 ..AmendRequest::default()
             };
             match amend(store, clock, name, user, &request) {
@@ -1246,6 +1307,7 @@ pub struct AmendRequest {
     pub outputs: std::collections::BTreeMap<String, OutputDecl>,
     pub answers: Vec<String>,
     pub if_generation: Option<u64>,
+    pub secrets: SecretText,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1292,6 +1354,19 @@ fn amend_once(
             "sender {user:?}: a user name without '/'"
         )));
     }
+    refuse_new(request.secrets, "the amendment", &json!(request.text), None)?;
+    refuse_new(
+        request.secrets,
+        "the amendment's reason",
+        &json!(request.reason),
+        None,
+    )?;
+    refuse_new(
+        request.secrets,
+        "the amendment's outputs",
+        &json!(request.outputs),
+        None,
+    )?;
     if request.text.trim().is_empty() {
         return Err(StoreError::Invalid(
             "nothing to amend: the text is empty".into(),
@@ -1407,7 +1482,15 @@ pub fn record_result(
     store: &dyn Store,
     name: &str,
     result: TaskResult,
+    secrets: SecretText,
 ) -> Result<ResultOutcome, StoreError> {
+    let text = json!({
+        "summary": result.summary,
+        "artifacts": result.artifacts,
+        "outputs": result.outputs,
+    });
+    let stored = stored_status(store, name, "result");
+    refuse_new(secrets, "the result", &text, stored.as_ref())?;
     for _ in 0..CAS_TRIES {
         let obj = match store.get(task::KIND, name) {
             Observation::Known(Some(o)) => o,
@@ -1542,6 +1625,7 @@ pub fn apply_conversation(
     config: &GatewayConfig,
     mut obj: Object,
     create_only: bool,
+    secrets: SecretText,
 ) -> Result<(ApplyOutcome, Object), StoreError> {
     if obj.kind != conversation::KIND {
         return Err(StoreError::Invalid(format!(
@@ -1550,6 +1634,11 @@ pub fn apply_conversation(
         )));
     }
     let spec: ConversationSpec = typed(conversation::KIND, &obj.spec)?;
+    let stored_as = match gateway.parse(&spec.account, &spec.address) {
+        Observation::Known(reference) => conversation_name(&spec.account, &reference),
+        Observation::Unknown { .. } => obj.metadata.name.clone(),
+    };
+    refuse_new_secrets(store, &obj, &stored_as, secrets)?;
     if !config.accounts.contains_key(&spec.account) {
         return Err(StoreError::Invalid(format!(
             "{}: spec.account {:?} is not under [gateway.accounts]",

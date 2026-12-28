@@ -170,7 +170,13 @@ fn a_create_only_apply_that_loses_the_race_is_refused() {
     };
     let mut second: Object = serde_json::from_value(support::task("t1", false)).unwrap();
     second.metadata.labels = [("owner".to_string(), "second".to_string())].into();
-    let refused = fleet_manager::apply(&racing, second, &Default::default(), true);
+    let refused = fleet_manager::apply(
+        &racing,
+        second,
+        &Default::default(),
+        true,
+        Default::default(),
+    );
     assert!(
         matches!(refused, Err(StoreError::AlreadyExists(_))),
         "{refused:?}"

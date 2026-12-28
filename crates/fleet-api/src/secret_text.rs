@@ -1,0 +1,297 @@
+mod shapes;
+
+use std::collections::BTreeMap;
+use std::sync::{LazyLock, OnceLock};
+
+use regex::Regex;
+use serde::Deserialize;
+use serde_json::Value;
+
+use crate::store::StoreError;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SecretText {
+    #[default]
+    Refuse,
+    AllowedByAPerson,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Shapes {
+    #[serde(rename = "version")]
+    _version: String,
+    placeholders: Vec<Pattern>,
+    shapes: Vec<Shape>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Shape {
+    id: String,
+    regex: Pattern,
+    keywords: Vec<String>,
+    entropy: f64,
+    #[serde(default)]
+    placeholders: Vec<Pattern>,
+    #[serde(default)]
+    required: Vec<Pattern>,
+}
+
+#[derive(Deserialize)]
+#[serde(from = "String")]
+struct Pattern {
+    text: String,
+    compiled: OnceLock<Regex>,
+}
+
+impl From<String> for Pattern {
+    fn from(text: String) -> Pattern {
+        Pattern {
+            text,
+            compiled: OnceLock::new(),
+        }
+    }
+}
+
+impl Pattern {
+    fn regex(&self) -> &Regex {
+        self.compiled
+            .get_or_init(|| Regex::new(&self.text).expect("a bundled pattern compiles"))
+    }
+}
+
+static SHAPES: LazyLock<Shapes> =
+    LazyLock::new(|| toml::from_str(shapes::SHAPES).expect("the bundled shapes parse"));
+
+struct Found<'a> {
+    shape: &'static str,
+    secret: &'a str,
+}
+
+pub fn refuse_new(
+    policy: SecretText,
+    subject: &str,
+    new: &Value,
+    stored: Option<&Value>,
+) -> Result<(), StoreError> {
+    if policy == SecretText::AllowedByAPerson {
+        return Ok(());
+    }
+    match first_new(new, stored) {
+        None => Ok(()),
+        Some((path, shape)) => Err(StoreError::SecretText {
+            at: [subject, &path].join(" ").trim_end().to_string(),
+            shape: shape.to_string(),
+        }),
+    }
+}
+
+fn first_new(new: &Value, stored: Option<&Value>) -> Option<(String, &'static str)> {
+    let mut kept = Vec::new();
+    if let Some(stored) = stored {
+        strings(stored, &mut kept);
+    }
+    walk(new, "", &|text| {
+        find(text)
+            .into_iter()
+            .find(|f| !kept.iter().any(|k| k.contains(f.secret)))
+            .map(|f| f.shape)
+    })
+}
+
+fn strings<'a>(value: &'a Value, out: &mut Vec<&'a str>) {
+    match value {
+        Value::String(text) => out.push(text),
+        Value::Array(items) => items.iter().for_each(|v| strings(v, out)),
+        Value::Object(fields) => fields.iter().for_each(|(key, v)| {
+            out.push(key);
+            strings(v, out);
+        }),
+        _ => {}
+    }
+}
+
+fn walk(
+    value: &Value,
+    path: &str,
+    check: &impl Fn(&str) -> Option<&'static str>,
+) -> Option<(String, &'static str)> {
+    match value {
+        Value::String(text) => check(text).map(|shape| (path.to_string(), shape)),
+        Value::Array(items) => items
+            .iter()
+            .enumerate()
+            .find_map(|(i, v)| walk(v, &format!("{path}[{i}]"), check)),
+        Value::Object(fields) => fields.iter().find_map(|(key, v)| {
+            if let Some(shape) = check(key) {
+                return Some((path.to_string(), shape));
+            }
+            let dot = if path.is_empty() { "" } else { "." };
+            walk(v, &format!("{path}{dot}{key}"), check)
+        }),
+        _ => None,
+    }
+}
+
+fn find(text: &str) -> Vec<Found<'_>> {
+    let lower = text.to_lowercase();
+    SHAPES
+        .shapes
+        .iter()
+        .filter(|shape| shape.keywords.iter().any(|k| lower.contains(k)))
+        .flat_map(|shape| {
+            shape
+                .regex
+                .regex()
+                .captures_iter(text)
+                .map(|c| {
+                    c.iter()
+                        .skip(1)
+                        .flatten()
+                        .next()
+                        .or_else(|| c.get(0))
+                        .map_or("", |m| m.as_str())
+                })
+                .filter(|secret| entropy(secret) > shape.entropy)
+                .filter(|secret| !is_placeholder(shape, secret))
+                .filter(|secret| shape.required.iter().all(|p| p.regex().is_match(secret)))
+                .map(|secret| Found {
+                    shape: &shape.id,
+                    secret,
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+fn is_placeholder(shape: &Shape, secret: &str) -> bool {
+    SHAPES
+        .placeholders
+        .iter()
+        .chain(&shape.placeholders)
+        .any(|p| p.regex().is_match(secret))
+}
+
+fn entropy(text: &str) -> f64 {
+    let mut counts: BTreeMap<char, f64> = BTreeMap::new();
+    for c in text.chars() {
+        *counts.entry(c).or_default() += 1.0;
+    }
+    let total: f64 = counts.values().sum();
+    counts
+        .values()
+        .map(|n| n / total)
+        .map(|share| -share * share.log2())
+        .sum()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn token(prefix: &str) -> String {
+        format!("{prefix}k3Vd9QzL1xRt7YbN5cWm2HsJ8fGp4AeU6oTi")
+    }
+
+    fn shape_of(text: &str) -> Option<&'static str> {
+        first_new(&json!(text), None).map(|(_, shape)| shape)
+    }
+
+    #[test]
+    fn every_bundled_pattern_compiles_and_has_a_keyword() {
+        for shape in &SHAPES.shapes {
+            assert!(!shape.keywords.is_empty(), "{}", shape.id);
+            for pattern in [&shape.regex]
+                .into_iter()
+                .chain(&shape.placeholders)
+                .chain(&shape.required)
+            {
+                if let Err(e) = Regex::new(&pattern.text) {
+                    panic!("{}: {e}", shape.id);
+                }
+            }
+        }
+        for pattern in &SHAPES.placeholders {
+            assert!(Regex::new(&pattern.text).is_ok(), "{}", pattern.text);
+        }
+    }
+
+    #[test]
+    fn a_token_is_found_in_prose_code_and_urls() {
+        let github = token("ghp_");
+        for text in [
+            format!("Use {github}, then push."),
+            format!("curl -H \"Authorization: Bearer {github}\""),
+            format!("https://x:{github}@github.com/acme/shop.git"),
+            format!("GH_TOKEN={github}"),
+        ] {
+            assert_eq!(shape_of(&text), Some("github-pat"), "{text}");
+        }
+        let anthropic = format!("sk-ant-{}-{}AA", "api03", "aB3_xY7-kQ".repeat(10));
+        let anthropic = format!("{}AA", &anthropic[..13 + 93]);
+        assert_eq!(
+            shape_of(&format!("the key {anthropic}, please")),
+            Some("anthropic-api-key")
+        );
+    }
+
+    #[test]
+    fn a_shape_that_requires_digits_finds_a_token_with_them_and_no_identifier() {
+        let supabase = format!("sbp_{}", "3f9a1c7e5b2d8046af13".repeat(2));
+        assert_eq!(shape_of(&supabase), Some("supabase-management-token"));
+        let unkey = format!("unkey_{}", "k3Vd9QzL1xRt7YbN5cWm2HsJ");
+        assert_eq!(shape_of(&unkey), Some("unkey-root-key.1"));
+        assert_eq!(shape_of("tss_load_segment_descriptor_table"), None);
+    }
+
+    #[test]
+    fn a_token_is_found_beside_letters_that_are_not_ascii() {
+        let aws = format!("AKIA{}", "Q3XZ7LMN2RTV5WYB");
+        assert_eq!(
+            shape_of(&format!("使用{aws}です")),
+            Some("aws-access-token")
+        );
+    }
+
+    #[test]
+    fn both_forms_of_a_github_app_token_are_found() {
+        let jwt = format!("eyJ{0}.eyJ{0}.{0}", "hbGciOiJSUzI1NiIsInR5cCI6");
+        assert_eq!(shape_of(&token("ghs_")), Some("github-app-token"));
+        assert_eq!(
+            shape_of(&format!("ghs_1234567_{jwt}")),
+            Some("github-app-stateless-token")
+        );
+    }
+
+    #[test]
+    fn placeholders_are_not_tokens() {
+        for text in [
+            format!("ghp_{}", "x".repeat(36)),
+            "ghp_abcdefghijklmnopqrstuvwxyz0123456789".to_string(),
+            "AKIAIOSFODNN7EXAMPLE".to_string(),
+            "ghp_<your token>".to_string(),
+        ] {
+            assert_eq!(shape_of(&text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_token_that_is_already_stored_is_not_new() {
+        let old = json!({"brief": format!("Use {}.", token("ghp_"))});
+        let edited = json!({"brief": format!("Now use {}.", token("ghp_"))});
+        let added = json!({"brief": format!("Use {} and {}.", token("ghp_"), token("gho_"))});
+        assert_eq!(first_new(&edited, Some(&old)), None);
+        assert_eq!(
+            first_new(&added, Some(&old)),
+            Some(("brief".to_string(), "github-oauth"))
+        );
+    }
+
+    #[test]
+    fn a_token_used_as_a_key_is_not_repeated_in_the_path() {
+        let found = first_new(&json!({"env": {token("ghp_"): "x"}}), None);
+        assert_eq!(found, Some(("env".to_string(), "github-pat")));
+    }
+}

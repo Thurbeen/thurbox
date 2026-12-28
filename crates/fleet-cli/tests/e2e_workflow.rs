@@ -73,7 +73,14 @@ impl World {
 
     fn apply(&self, doc: Value) {
         let obj = serde_json::from_value(doc).expect("an object");
-        fleet_manager::apply(&self.store, obj, &Default::default(), false).expect("applied");
+        fleet_manager::apply(
+            &self.store,
+            obj,
+            &Default::default(),
+            false,
+            Default::default(),
+        )
+        .expect("applied");
     }
 
     fn workflow(&self, name: &str) -> Option<Value> {
@@ -133,7 +140,8 @@ impl World {
             .into_iter()
             .collect(),
         };
-        fleet_manager::record_result(&self.store, task, result).expect("result recorded");
+        fleet_manager::record_result(&self.store, task, result, Default::default())
+            .expect("result recorded");
     }
 
     fn host(&self) -> FakeHost {

@@ -1574,6 +1574,12 @@ TASK FILE_ID [--out DIR]` downloads a file shared in the Task's tied thread
 and prints its path: 0 saved, 1 refused by the platform, 3 not shared in
 that thread, 4 Unknown.
 
+`apply`, `send`, `amend`, `declare` and `result` refuse new text that holds a
+known token shape, with exit 1 and without repeating the value;
+`--allow-secret-shape` stores it, and is refused inside a Task.
+[Secrets in text](secrets.md) owns the rule.
+`crates/fleet-cli/tests/e2e_secret_text.rs` holds the commands to it.
+
 `fleet archive list [--json]` prints the [archived Tasks](resources/task.md#archive),
 by month, then name and uid: `month`, `name`, `uid` and `file`. `name` is
 the name in the file name: at most the first 200 bytes of the Task's name.

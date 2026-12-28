@@ -40,7 +40,7 @@ change applies to Tasks that resolve their launch after it.
 
 | Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `data` | object of strings | no | Stored values. Anyone who reads the resource sees them. |
+| `data` | object of strings | no | Stored values. Anyone who reads the resource sees them, so Fleet refuses a [known token shape](../secrets.md). |
 | `sources` | array, at most 32 | no | File and command sources, in merge order. |
 | `sources[].type` | `file` or `command` | yes | Selects the fields below. |
 | `path` (file) | string | yes | Absolute path of a regular file on the manager. |
