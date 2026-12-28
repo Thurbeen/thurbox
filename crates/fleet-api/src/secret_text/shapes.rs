@@ -187,7 +187,7 @@ entropy = 2.0
 [[shapes]]
 id = "cloudflare-api-key.2"
 regex = '''(?-u:\b)(cf[ua]t_[A-Za-z0-9]{40}[a-f0-9]{8})(?:[^A-Za-z0-9_-]|$)'''
-keywords = ["cfut_", "cfat_"]
+keywords = ["cfut_", "cfat_", "cf"]
 entropy = 3.0
 
 [[shapes]]
@@ -403,7 +403,7 @@ entropy = 4.0
 [[shapes]]
 id = "github-app-token"
 regex = '''(?:ghu|ghs)_[0-9a-zA-Z]{36}'''
-keywords = ["ghu_", "ghs_"]
+keywords = ["ghu_", "ghs_", "ghu"]
 entropy = 3.0
 
 [[shapes]]
@@ -517,7 +517,7 @@ entropy = 3.0
 [[shapes]]
 id = "gitlab-session-cookie"
 regex = '''_gitlab_session=[0-9a-z]{32}'''
-keywords = ["_gitlab_session="]
+keywords = ["_gitlab_session=", "_gitlab_session"]
 entropy = 3.0
 
 [[shapes]]
@@ -571,13 +571,13 @@ entropy = 3.0
 [[shapes]]
 id = "intra42-client-secret"
 regex = '''(?-u:\b)(s-s4t2(?:ud|af)-(?i)[abcdef0123456789]{64})(?:[^A-Za-z0-9_-]|$)'''
-keywords = ["intra", "s-s4t2ud-", "s-s4t2af-"]
+keywords = ["intra", "s-s4t2ud-", "s-s4t2af-", "s-s4t2"]
 entropy = 3.0
 
 [[shapes]]
 id = "ionic-personal-access-token"
 regex = '''(?-u:\b)(ion_[A-Za-z0-9]{42})(?:[^A-Za-z0-9_-]|$)'''
-keywords = ["ionic"]
+keywords = ["ionic", "ion_"]
 entropy = 3.5
 
 [[shapes]]
@@ -589,7 +589,7 @@ entropy = 3.5
 [[shapes]]
 id = "jwt"
 regex = '''(?-u:\b)(ey[a-zA-Z0-9]{17,}\.ey[a-zA-Z0-9\/\\_-]{17,}\.(?:[a-zA-Z0-9\/\\_-]{10,}={0,2})?)(?:[^A-Za-z0-9_-]|$)'''
-keywords = ["eyj"]
+keywords = ["eyj", "ey"]
 entropy = 3.0
 
 [[shapes]]
@@ -706,7 +706,7 @@ entropy = 3.5
 [[shapes]]
 id = "onesignal-rich-authentication-token"
 regex = '''(?-u:\b)(os_v2_(?:app|org)_[a-z2-7]{103})(?:[^A-Za-z0-9_-]|$)'''
-keywords = ["os_v2_app_", "os_v2_org_"]
+keywords = ["os_v2_app_", "os_v2_org_", "os_v2_"]
 entropy = 3.5
 
 [[shapes]]
@@ -730,7 +730,7 @@ entropy = 3.5
 [[shapes]]
 id = "openai-api-key"
 regex = '''(?-u:\b)(sk-(?:proj|svcacct|admin)-(?:[A-Za-z0-9_-]{74}|[A-Za-z0-9_-]{58}|[A-Za-z0-9_-]{20})T3BlbkFJ(?:[A-Za-z0-9_-]{74}|[A-Za-z0-9_-]{58}|[A-Za-z0-9_-]{20})(?-u:\b)|sk-[a-zA-Z0-9]{20}T3BlbkFJ[a-zA-Z0-9]{20})(?:[^A-Za-z0-9_-]|$)'''
-keywords = ["t3blbkfj"]
+keywords = ["t3blbkfj", "sk-"]
 entropy = 3.0
 
 [[shapes]]
@@ -883,7 +883,7 @@ entropy = 3.0
 [[shapes]]
 id = "resend-api-key.1"
 regex = '''(?-u:\b)(re_[1-9A-HJ-NP-Za-km-z]{8}_[1-9A-HJ-NP-Za-km-z]{24})(?:[^A-Za-z0-9_-]|$)'''
-keywords = ["resend"]
+keywords = ["resend", "re_"]
 entropy = 3.5
 
 [[shapes]]
@@ -1027,13 +1027,13 @@ entropy = 2.0
 [[shapes]]
 id = "slack-legacy-token"
 regex = '''xox[os]-[0-9]+-[0-9]+-[0-9]+-[a-fA-F0-9]+'''
-keywords = ["xoxo", "xoxs"]
+keywords = ["xoxo", "xoxs", "xox"]
 entropy = 2.0
 
 [[shapes]]
 id = "slack-legacy-workspace-token"
 regex = '''xox[ar]-(?:[0-9]-)?[0-9a-zA-Z]{8,48}'''
-keywords = ["xoxa", "xoxr"]
+keywords = ["xoxa", "xoxr", "xox"]
 entropy = 2.0
 
 [[shapes]]
@@ -1051,13 +1051,13 @@ entropy = 3.5
 [[shapes]]
 id = "slack-user-token"
 regex = '''xox[pe](?:-[0-9]{10,13}){3}-[a-zA-Z0-9-]{28,34}'''
-keywords = ["xoxp-", "xoxe-"]
+keywords = ["xoxp-", "xoxe-", "xox"]
 entropy = 2.0
 
 [[shapes]]
 id = "slack-webhook-url"
 regex = '''(?:https?://)?hooks.slack.com/(?:services|workflows|triggers)/[A-Za-z0-9+/]{43,56}'''
-keywords = ["hooks.slack.com"]
+keywords = ["hooks.slack.com", "https"]
 entropy = 0.0
 
 [[shapes]]
@@ -1156,7 +1156,7 @@ entropy = 3.8
 [[shapes]]
 id = "twilio-api-key"
 regex = '''SK[0-9a-fA-F]{32}'''
-keywords = ["twilio"]
+keywords = ["twilio", "sk"]
 entropy = 3.0
 
 [[shapes]]
@@ -1185,7 +1185,7 @@ entropy = 3.0
 [[shapes]]
 id = "upstash-qstash-signing-key.1"
 regex = '''(?-u:\b)(sig_[A-Za-z0-9]{27,28})(?:[^A-Za-z0-9_-]|$)'''
-keywords = ["upstash", "qstash"]
+keywords = ["upstash", "qstash", "sig_"]
 entropy = 3.5
 
 [[shapes]]
