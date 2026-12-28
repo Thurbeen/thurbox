@@ -41,7 +41,7 @@
   height: 26px;
 }
 
-.nav-brand span {
+.nav-brand-accent {
   color: var(--cyan);
   text-shadow: var(--glow-red);
 }
