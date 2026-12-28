@@ -72,10 +72,20 @@ the GitHub clone, and `FONT_DIR`/`FONT_FAMILY` choose agg's fonts.
 
 The run is a bubblewrap sandbox with its own user, host name, `HOME`, Fleet store and
 thurbox configuration. It uses your Claude login and a Claude state file of its own, and
-it hides your settings, skills, agents, history and projects. The clip shows custom mods,
-which a plain install does not have: `MODS` in `scenes.js` names them on screen, and the
-website and the README name them beside the clip. Keep the three lists equal. The agents work on `scripts/demo/trailer/starfall`, a dull game
-made for the clip. Its `RULES.md` tells them to ask how many lives the player has. A
+it hides your settings, skills, agents, history and projects. One scene shows a custom
+mod, Mission Control, which a plain install does not have: `scenes.js` names it on screen,
+and the website and the README name it beside the clip. Keep the three equal. The agents
+work on `scripts/demo/trailer/starfall`, a dull game made for the clip. Its `RULES.md`
+tells them to ask how many lives the player has, and how to start workers and open pull
+requests.
+
+Rehearse with `REHEARSE=1`: `rehearsal-gh.sh` stands in for GitHub over Fleet's `fake`
+forge, and the agents are real. The real take opens and merges three pull requests in
+[Thurbeen/starfall](https://github.com/Thurbeen/starfall), so `main` there must first hold
+the starting game again. `GITHUB_TOKEN_FILE` names a file with a fine-grained token of the
+owner Thurbeen for that repository only: Contents and Pull requests read and write, Commit
+statuses read. The token is mounted in the sandbox and is never in an agent's environment.
+Agents pause after 2 minutes in the sandbox (`pauseAfterMs`), and the website says so. A
 take is a live run: watch it, and check every scene before you publish. When a re-take
 builds another game, look for its best seconds with `GAME_SKIP` and `GAME_SEED`. Keep
 the text beside the clip on the website true to the take. It says what is arranged.

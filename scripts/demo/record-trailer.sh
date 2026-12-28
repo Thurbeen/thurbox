@@ -345,15 +345,22 @@ merge_when_ready() {
   die "the pull request of $1 never became mergeable"
 }
 
+reopen_thurbox() {
+  press C-q; sleep 1.5
+  type_text thurbox .02; press Enter
+  wait_for 'Sessions' 40; sleep 1
+}
+
 open_shell() {
-  for _ in 1 2 3 4 5; do
+  for _ in 1 2 3; do
+    wait_for 'auto mode on' 60
     press C-t
-    for _ in $(seq 40); do
+    for _ in $(seq 150); do
       if shows '┃\$ '; then return; fi
       sleep .1
     done
-    echo "note: the shell pane stayed blank, opening it again" >&2
-    press C-t; sleep 1
+    echo "note: the shell pane stayed blank, starting thurbox again" >&2
+    reopen_thurbox; open_session lead
   done
   die "the shell pane shows no prompt"
 }
@@ -382,7 +389,7 @@ fleet_wakes_the_agent() {
     wait_state "$is_told" Idle; mark pushed; mark fixed; sleep 4
     return
   fi
-  wait_for 'mergeable: no' 60; mark told
+  wait_for 'mergeable: no \(' 60; mark told
   for _ in $(seq 600); do
     [ "$(in_box git ls-remote "$STARFALL_URL" "refs/heads/$is_told")" = "$head" ] || break
     sleep 1
