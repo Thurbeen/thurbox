@@ -192,7 +192,7 @@ concludes nothing.
 | Any phase | Task marked deleting | Releasing | Resolve spawn ambiguity if needed; release once at rest, proven absent, past `RELEASE_GRACE_MS`, or asked by `releaseRequestedAt`. A deleting Task delivers nothing. |
 | Releasing | Busy session or Unknown rest, within `RELEASE_GRACE_MS` of `deletionTimestamp`, and no `releaseRequestedAt` | Releasing | Keep finalizer; wait for safe evidence. |
 | Releasing | Busy session or Unknown rest, `RELEASE_GRACE_MS` or more after `deletionTimestamp`, or `releaseRequestedAt` set | Releasing | Plan `Release`, as for a session at rest. |
-| Releasing | Unreadable session lookup | Releasing | Keep finalizer; wait for a readable lookup. |
+| Releasing | No recorded session after a spawn attempt, and an unreadable session lookup | Releasing | Keep finalizer; wait for a readable lookup. |
 | Releasing | Failed, missing or Unknown release receipt | Releasing | Wait and retry. After 3 attempts raise NeedsAttention with the last failure, and double the wait with each further attempt, up to `RETRY_BACKOFF_MAX_MS`. |
 | Releasing | Known Released receipt, or nothing was spawned and nothing remains to release | Record removed | Remove finalizer; removal is not another phase. |
 
@@ -226,8 +226,9 @@ plans `Release` as if the bound had passed. The agent's turn and its
 background commands end at once. The workspace clean still keeps the work
 that exists only in the worktree.
 
-The bound does not apply to a session lookup that Fleet cannot read. Unknown
-is not absence. A release then waits for a readable lookup. A failed release
+Neither the bound nor `--now` applies when a spawn was attempted, no session
+is recorded, and Fleet cannot read the session lookup. Unknown is not absence.
+A release then waits for a readable lookup. A failed release
 is retried as the [retries table](#retries-and-recovery) says.
 
 ### Retries and recovery
