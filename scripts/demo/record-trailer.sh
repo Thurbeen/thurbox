@@ -33,8 +33,6 @@ require_clean_start() {
     command -v "$tool" >/dev/null || die "$tool is not installed"
   done
   [ -d "$CLAUDE_HOME" ] || die "$CLAUDE_HOME is missing: log in with claude, or name its folder in CLAUDE_CONFIG_DIR"
-  [ -f "$CLAUDE_HOME/settings.json" ] && [ ! -L "$CLAUDE_HOME/settings.json" ] ||
-    die "$CLAUDE_HOME/settings.json must be a regular file: the sandbox puts its own settings in its place"
   [[ "$WORK" != *[[:space:]\']* ]] || die "WORK must not hold spaces or quotes: $WORK"
   ! outer_tmux has-session 2>/dev/null || die "another take is running on the tmux socket $SOCKET"
   [ ! -e "$WORK" ] || die "$WORK holds an earlier take: move it away, or name another folder in WORK"
