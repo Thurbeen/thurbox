@@ -65,6 +65,8 @@ prepare_github() {
   git clone -q "$STARFALL_URL" "$WORK/box/published"
   diff -r -x .git "$WORK/box/published" "$1/starfall" ||
     die "$STARFALL_URL is not the starting game"
+  [ "$(git ls-remote --heads "$STARFALL_URL" | wc -l)" = 1 ] ||
+    die "$STARFALL_URL still has the branches of an earlier take: delete all but main"
   rm -rf "$1/starfall"
   mv "$WORK/box/published" "$1/starfall"
   cat >"$WORK/box/bin/gh" <<'RC'
@@ -331,13 +333,14 @@ choose_the_first_merge() {
     done
     if [ "$count" -gt "$most" ]; then most="$count" merges_first="$candidate" is_told="$told"; fi
   done
+  [ -n "$is_told" ] || die "no two pull requests conflict, so Fleet has nothing to tell an agent"
 }
 
 rest_until_there_is_news() {
   local worker
   for worker in "${WORKERS[@]}"; do wait_shipped "$worker"; wait_forge_messages "$worker" 1; done
   mark opened; choose_the_first_merge
-  select_session "${is_told:=$merges_first}"
+  select_session "$is_told"
   wait_for "$is_told is paused" 900; mark paused; sleep 6
 }
 
@@ -389,11 +392,6 @@ fleet_wakes_the_agent() {
   select_session "$is_told"; mark waiting
   wait_until_gone "$is_told is paused" 600
   mark waking
-  if [ "$is_told" = "$merges_first" ]; then
-    wait_for 'state changed to .?merged' 180; mark told
-    wait_state "$is_told" Idle; mark pushed; mark fixed; sleep 4
-    return
-  fi
   wait_for 'mergeable: no \(' 180; mark told
   for _ in $(seq 600); do
     [ "$(in_box git ls-remote "$STARFALL_URL" "refs/heads/$is_told")" = "$head" ] || break

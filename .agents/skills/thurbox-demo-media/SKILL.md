@@ -82,7 +82,7 @@ requests.
 Rehearse with `REHEARSE=1`: `rehearsal-gh.sh` stands in for GitHub over Fleet's `fake`
 forge, and the agents are real. The real take opens and merges three pull requests in
 [Thurbeen/starfall](https://github.com/Thurbeen/starfall), so `main` there must first hold
-the starting game again. `GITHUB_TOKEN_FILE` names a file with a fine-grained token of the
+the starting game again, with no pull request open and no other branch. `GITHUB_TOKEN_FILE` names a file with a fine-grained token of the
 owner Thurbeen for that repository only: Contents and Pull requests read and write, Commit
 statuses read. The token is mounted in the sandbox and is never in an agent's environment.
 Agents pause after 2 minutes in the sandbox (`pauseAfterMs`), and the website says so. A
@@ -94,7 +94,7 @@ The scripts have no way to resume a take. The published one stopped before the m
 was continued by hand: the same sandbox home, a second cast once the old Fleet lease had
 expired, then the two casts joined with a terminal reset (`\x1bc`) between them and the
 second one's marks shifted by the real time that had passed. If a take stops after the
-pull requests are open, do that, or put the starting game back and record again.
+pull requests are open, do that, or clean the repository as above and record again.
 
 **The herdr guide's clip is a GUI recording.** `scripts/demo/record-herdr.sh`
 writes `media/herdr-fleet-vega.{mp4,gif}`, the clip at the top of
