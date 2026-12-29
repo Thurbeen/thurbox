@@ -18,3 +18,8 @@ reduced motion. No file loads anything from outside itself.
 
 The website serves these files from `assets/brand/`
 (`eleventy.config.js`), and `scripts/ci/website.test.mjs` checks the set.
+
+`website/assets/og-image.svg`, the card a link preview shows, holds a copy of
+the dark mark and of the name; `scripts/dev/render-og-image.sh` draws
+`og-image.png` from it. `website/assets/logo-mark.png` is a copy of `icon.png`
+at the address that Chocolatey packages already published ask for.

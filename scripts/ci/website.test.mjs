@@ -221,10 +221,12 @@ test('the brand set is whole, moves only for a reader who allows motion, and loa
 test('the site serves the brand set as it is in the repository, and redeploys when it changes', () => {
   for (const name of BRAND)
     assert.ok(readFileSync(`_site/assets/brand/${name}`).equals(readFileSync(`brand/${name}`)), `${name} is served unchanged`);
-  for (const old of ['favicon.svg', 'logo.svg', 'logo-mark.svg', 'logo-mark-boot.svg', 'logo-mark.png'])
+  for (const old of ['favicon.svg', 'logo.svg', 'logo-mark.svg', 'logo-mark-boot.svg'])
     assert.ok(!existsSync(`website/assets/${old}`), `${old} is gone`);
-  for (const workflow of ['pages.yml', 'ci.yml'])
-    assert.match(readFileSync(`.github/workflows/${workflow}`, 'utf8'), /^\s+- 'brand\/\*\*'$/m, `${workflow} watches brand/`);
+  assert.match(readFileSync('.github/workflows/pages.yml', 'utf8'), /^\s+- 'brand\/\*\*'$/m, 'pages.yml watches brand/');
+  const websiteFilter = readFileSync('.github/workflows/ci.yml', 'utf8').match(/^ +website:\n((?: +- '.*'\n)+)/m)[1];
+  for (const watched of ['brand/**', 'packaging/chocolatey/thurbox.nuspec'])
+    assert.ok(websiteFilter.includes(`- '${watched}'`), `the website job runs when ${watched} changes`);
   const drawing = (name) => readFileSync(`brand/${name}`, 'utf8').split('\n')[1];
   const card = readFileSync('website/assets/og-image.svg', 'utf8');
   assert.ok(card.includes(drawing('mark-dark.svg')), 'the social card embeds the dark mark');
@@ -234,6 +236,10 @@ test('the site serves the brand set as it is in the repository, and redeploys wh
     readFileSync('packaging/chocolatey/thurbox.nuspec', 'utf8'),
     /<iconUrl>https:\/\/cdn\.jsdelivr\.net\/gh\/Thurbeen\/thurbox@main\/brand\/icon\.png<\/iconUrl>/,
   );
+});
+
+test('a Chocolatey package already published still finds its icon', () => {
+  assert.ok(readFileSync('website/assets/logo-mark.png').equals(readFileSync('brand/icon.png')));
 });
 
 const sources = (img) => [

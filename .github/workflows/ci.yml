@@ -87,6 +87,7 @@ jobs:
             website:
               - 'website/**'
               - 'brand/**'
+              - 'packaging/chocolatey/thurbox.nuspec'
               - 'eleventy.config.js'
               - 'scripts/ci/*mods*.mjs'
               - 'scripts/ci/*gallery*.mjs'
