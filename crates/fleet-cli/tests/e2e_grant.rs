@@ -211,6 +211,21 @@ fn asking_needs_a_live_task_with_the_uid_of_the_session() {
     assert!(!run.stderr.contains(&token) && !env.all_written_text().contains(&token));
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_worker_waits_for_an_answer_and_not_after_it() {
+    let env = Env::new("grant-hint");
+    let uid = asked(&env);
+    let use_it = ["grant", "use", GRANT, "--", "true"];
+    inside(&env, "exporter", &uid, &use_it)
+        .code(1)
+        .stderr_has("End your turn");
+    env.fleet(&["grant", "allow", GRANT]).ok();
+    inside(&env, "exporter", &uid, &use_it)
+        .code(1)
+        .stderr_has("try again");
+}
+
 #[test]
 fn a_person_refuses_or_ends_and_the_worker_is_told_once() {
     let env = Env::new("grant-refuse");
@@ -445,6 +460,10 @@ impl Broker for StandIn {
     fn readiness(&self, _grant: &Object) -> Observation<Readiness> {
         self.0.borrow().clone()
     }
+
+    fn operation_bound(&self) -> u64 {
+        1_000
+    }
 }
 
 fn sweep(env: &Env, store: &FileStore, broker: &StandIn) -> RunReport {
@@ -513,7 +532,9 @@ fn a_stand_in_broker_follows_the_grant_and_a_lock_never_ends_it() {
     assert_eq!(grant(&env)["status"]["phase"], "Allowed");
     assert_condition(&grant(&env)["status"], "Ready", "False", "SignInNeeded");
 
-    broker.says(Observation::Known(Readiness::SourceLocked));
+    broker.says(Observation::Known(Readiness::SourceLocked(
+        "keyring".into(),
+    )));
     sweep(&env, &store, &broker);
     assert_eq!(grant(&env)["status"]["phase"], "Allowed");
     assert_condition(&grant(&env)["status"], "Ready", "False", "SourceLocked");
@@ -626,6 +647,39 @@ fn a_request_past_its_end_date_asks_nothing_of_a_person_before_the_next_sweep() 
     assert_eq!(attention(&env).len(), 1);
 }
 
+fn only_other_receipts_from(env: &Env, first: u64) {
+    let path = env.object_path("Task", "exporter");
+    let text = std::fs::read(&path).expect("the Task");
+    let mut task: Value = serde_json::from_slice(&text).expect("json");
+    task["status"]["inbox"] = json!([]);
+    task["status"]["deliveries"]["receipts"] = (0..100)
+        .map(|n| json!({"key": format!("later-{n}"), "from": "cli/a", "at": first + n}))
+        .collect();
+    std::fs::write(&path, task.to_string()).expect("the Task");
+}
+
+#[test]
+fn a_task_with_many_deliveries_is_told_that_its_wait_is_over() {
+    let env = Env::new("grant-long-task");
+    asked(&env);
+    env.fleet(&["grant", "allow", GRANT]).ok();
+    let answered = grant(&env)["spec"]["decision"]["at"]
+        .as_u64()
+        .expect("a time");
+    let store = FileStore::open(&env.data).expect("store");
+    let broker = StandIn(RefCell::new(Observation::Known(Readiness::BrokerDown)));
+    let waits_since = answered + 1000;
+    sweep_at(&env, &store, &broker, &At(waits_since));
+    only_other_receipts_from(&env, waits_since + 1);
+    broker.says(Observation::Known(Readiness::Ready));
+    sweep_at(&env, &store, &broker, &At(waits_since + 200));
+    let ready = |key: &String| *key == waits_since.to_string();
+    assert_eq!(
+        told(&env, "exporter").iter().filter(|k| ready(k)).count(),
+        1
+    );
+}
+
 #[test]
 fn an_answer_that_left_the_receipts_is_not_sent_again() {
     let env = Env::new("grant-old-answer");
@@ -635,22 +689,11 @@ fn an_answer_that_left_the_receipts_is_not_sent_again() {
     let answered = grant(&env)["spec"]["decision"]["at"]
         .as_u64()
         .expect("a time");
-    let receipts_from = |first: u64| {
-        let path = env.object_path("Task", "exporter");
-        let text = std::fs::read(&path).expect("the Task");
-        let mut task: Value = serde_json::from_slice(&text).expect("json");
-        task["status"]["inbox"] = json!([]);
-        task["status"]["deliveries"]["receipts"] = (0..100)
-            .map(|n| json!({"key": format!("later-{n}"), "from": "cli/a", "at": first + n}))
-            .collect();
-        std::fs::write(&path, task.to_string()).expect("the Task");
-    };
-
-    receipts_from(answered + 1);
+    only_other_receipts_from(&env, answered + 1);
     env.fleet(&["grant", "allow", GRANT]).ok();
     assert_eq!(told(&env, "exporter"), Vec::<String>::new());
 
-    receipts_from(answered - 50);
+    only_other_receipts_from(&env, answered - 50);
     env.fleet(&["grant", "allow", GRANT]).ok();
     assert_eq!(told(&env, "exporter"), ["allowed"]);
 }

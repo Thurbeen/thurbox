@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 
+#[cfg(target_os = "linux")]
+pub mod broker;
 pub mod otlp;
 pub mod view;
 
@@ -393,14 +395,19 @@ impl Env {
     }
 
     pub fn fleet_stdin(&self, args: &[&str], input: &str) -> Run {
-        use std::io::Write;
-        let mut cmd = self.command(args);
-        cmd.stdin(Stdio::piped());
-        let mut child = cmd.spawn().expect("spawn fleet");
-        let mut stdin = child.stdin.take().expect("stdin");
-        stdin.write_all(input.as_bytes()).expect("write stdin");
-        drop(stdin);
-        wait(child)
+        wait_with_input(self.command(args), input)
+    }
+
+    pub fn shell(&self, line: &str) -> Command {
+        let mut sh = Command::new("sh");
+        sh.args(["-c", line]).env_clear();
+        for (name, value) in self.command(&[]).get_envs() {
+            if let Some(value) = value {
+                sh.env(name, value);
+            }
+        }
+        sh.stdout(Stdio::piped()).stderr(Stdio::piped());
+        sh
     }
 
     pub fn receive(&self, delivery_id: &str, event: Value) -> Run {
@@ -601,6 +608,16 @@ impl Drop for Env {
             let _ = fs::remove_dir_all(&self.root);
         }
     }
+}
+
+pub fn wait_with_input(mut cmd: Command, input: &str) -> Run {
+    use std::io::Write;
+    cmd.stdin(Stdio::piped());
+    let mut child = cmd.spawn().expect("spawn");
+    let mut stdin = child.stdin.take().expect("stdin");
+    let _ = stdin.write_all(input.as_bytes());
+    drop(stdin);
+    wait(child)
 }
 
 pub fn wait(child: Child) -> Run {

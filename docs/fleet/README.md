@@ -8,6 +8,9 @@ thurbox and the runtimes.
 This page explains the model, every resource kind, every controller and
 how they fit together. Each linked page is a reference for one subject.
 
+To let an agent use a service without the token in its hands, read [Give an
+agent access without giving it the secret](agent-access.md).
+
 ## Install
 
 Fleet runs headless, without thurbox. The installers' fleet-only mode
@@ -86,7 +89,7 @@ until it has its row here.
 | [CronTask](resources/cron-task.md) | A Task created from a template at each time of a cron schedule, like a Kubernetes CronJob. | You, with `fleet apply`. | CronTaskController. |
 | [Workflow](resources/workflow.md) | A graph of Tasks: each node is a Task that starts when the nodes it needs are settled. | You, with `fleet apply`. The spec does not change after the create. | WorkflowController. |
 | [Grant](resources/grant.md) | Access that a worker asks for and a person answers. It is bound to one Task and holds no secret. | The worker, with `fleet grant ask`; a person, with `fleet grant allow`, `refuse` or `end`. `fleet apply` refuses it. | GrantController. |
-| [Secret](resources/secret.md) | Where a secret is kept: an item in a keyring or a password manager, never its value. | You, with `fleet apply`. | Nobody: it has no controller. |
+| [Secret](resources/secret.md) | Where a secret is kept: an item in a keyring or a password manager, never its value. | You, with `fleet secret add` or `fleet apply`. | Nobody: it has no controller. |
 | [Plugin kinds](resources/plugin-kinds.md) | Kinds that a registered plugin defines and reconciles. [Write a plugin](plugins.md) shows how. | You, with `fleet apply`; the plugin, through its plan. | The plugin, as `plugin/<name>`, through the manager. |
 
 A Session is not a kind. It is the running agent that a Task owns, from
@@ -226,6 +229,7 @@ running:
 | [architecture.md](architecture.md) | The crates, their boundaries and ports, persistence, workspaces, views |
 | [contracts.md](contracts.md) | What each part guarantees, and which tests hold it to that |
 | [artifact.md](artifact.md) | Artifacts and threads: a plan, design, doc or report a worker declares, and the feedback on it |
+| [agent-access.md](agent-access.md) | Give an agent access without giving it the secret: save a token, allow a request, see its use, take it back |
 | [secrets.md](secrets.md) | Secrets in text: what Fleet refuses, how to get past a wrong alarm, how to remove a stored secret |
 | [attention.md](attention.md) | `fleet attention`: the list of places where a person must act |
 | [configuration.md](configuration.md) | `fleet init`, `fleet up`, every `config.toml` field, the environment file |

@@ -6,8 +6,10 @@ A Grant records that a worker asked for access, and what a person answered.
 It names one Task by its uid, and it ends with that Task. It never holds a
 secret.
 
-Fleet has no broker yet, so an allowed Grant hands out no secret. The broker
-is the program that will add the secret to a request.
+The [broker](../architecture.md#the-broker) is the program that adds the
+secret to a request. [Give an agent access without giving it the
+secret](../agent-access.md) shows the whole path. The broker cannot sign in to
+GitHub yet, so a GitHub Grant records the answer only.
 
 ```mermaid
 stateDiagram-v2
@@ -49,8 +51,15 @@ asks.
 - Do not add `.git`. `Acme/Shop` and `acme/shop` are the same repository.
 - It covers the repository's contents and pull requests, read and write,
   merging included. A Grant cannot make this narrower.
-- It needs no Secret. The broker will ask you to sign in through the
-  browser, and the Grant waits with `SignInNeeded` until you do.
+- It needs no Secret. The broker cannot sign in to GitHub yet, so the Grant
+  waits with `SetupNeeded`.
+
+### A Grant for another service
+
+- The config describes the service, in
+  [`[broker.services.<name>]`](../configuration.md#the-broker-section).
+- `fleet grant allow` needs `--secret`.
+- Fleet does not check the scope. The secret itself sets what it can do.
 
 ## Commands
 
@@ -60,7 +69,9 @@ asks.
 | `fleet grant allow GRANT [--secret NAME]` | A person | Allows it. `--secret` names a [Secret](secret.md), for an item that you already have. The worker's message does not name it. |
 | `fleet grant refuse GRANT [--reason TEXT]` | A person | Refuses it, and gives the worker the reason. |
 | `fleet grant end GRANT` | A person | Takes back an allowed Grant. |
-| `fleet grant list [--all] [--json]` | Anyone | Lists the asked and allowed Grants, or every Grant. |
+| `fleet grant use GRANT -- COMMAND` | The worker of the Grant's Task | Runs one command that can reach the service. It exits with the command's code. |
+| `fleet grant log GRANT [--json]` | Anyone | Prints each use and each refusal of the Grant. |
+| `fleet grant list [--all] [--json]` | Anyone | Lists the asked and allowed Grants with their last use, or every Grant. |
 
 A repeated answer changes nothing. If a command stops before it tells the
 worker, run it again. Fleet keeps the last 100 deliveries of a Task. When all
@@ -130,12 +141,13 @@ so, and the phase stays `Allowed`:
 | `True` | `Ready` | The broker can use the secret. |
 | `False` | `SourceLocked` | The password manager or the keyring is locked. |
 | `False` | `SignInNeeded` | GitHub or the password manager needs a sign-in. |
-| `False` | `BrokerDown` | The broker does not run. |
-| `Unknown` | `NotReported` | Nothing reports it. This is the only value until Fleet has a broker. |
+| `False` | `SetupNeeded` | The service is not in the config, or the keyring has no such item. The message says which. |
+| `False` | `BrokerDown` | The broker does not run. `fleet up` starts it. |
+| `Unknown` | `NotReported` | The broker did not answer. A `False` value stays until it does. |
 
 A `False` value raises the attention item
-[Unlock](../attention.md#items). After the unlock, nothing has to be allowed
-again.
+[Unlock](../attention.md#items). When it becomes `True`, Fleet sends the
+worker a message. Nothing has to be allowed again.
 
 ## Lifecycle
 

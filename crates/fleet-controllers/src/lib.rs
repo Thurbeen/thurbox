@@ -22,6 +22,9 @@
 //! ```compile_fail
 //! use otel_env::Telemetry;
 //! ```
+//! ```compile_fail
+//! use fleet_broker::Client;
+//! ```
 
 pub mod change_request;
 pub mod conversation;
@@ -40,7 +43,7 @@ pub use conversation::{ConversationController, ConversationInput, ConversationOb
 pub use cron_task::{CronTaskController, CronTaskInput};
 pub use forge::{ForgeController, ForgeInput, ForgeObservations};
 pub use gateway::{GatewayController, GatewayInput, GatewayObservations};
-pub use grant::{GrantController, GrantInput};
+pub use grant::{GrantController, GrantInput, stopped_waiting};
 pub use listener::{ListenerController, ListenerInput, ListenerObservations};
 pub use login::{Ask, Destination, LoginController, LoginInput, LoginObservations};
 pub use task::{

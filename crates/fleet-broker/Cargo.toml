@@ -1,0 +1,33 @@
+[package]
+name = "fleet-broker"
+description = "The one process that touches a secret: it reads the value where a person keeps it and adds it to the requests that a Grant allows."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+fleet-api.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+url = "2.5.9"
+zeroize = "1.9.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+base64 = "0.23.1"
+bytes = "1"
+getrandom = "0.4.4"
+http = "1"
+http-body = "1"
+http-body-util = "0.1.5"
+hyper = { version = "1.13.1", features = ["http1", "server"] }
+hyper-util = { version = "0.1.23", features = ["tokio"] }
+reqwest = { version = "0.13.6", default-features = false, features = ["rustls", "system-proxy"] }
+rustix = { version = "1.1.7", features = ["net", "process"] }
+secret-service = { version = "6.0.0", features = ["crypto-rust"] }
+tokio = { version = "1.55.1", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
+
+[lints]
+workspace = true

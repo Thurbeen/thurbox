@@ -1,10 +1,15 @@
-use fleet_api::grant::{self, Answer, Decision, EndedBy, GrantSpec, Phase, TakenBack, TaskRef};
+use fleet_api::grant::{
+    self, Answer, Decision, EndedBy, GRANT_SOURCE_PREFIX, GrantSpec, Phase, TakenBack, TaskRef,
+};
 use fleet_api::inbox::{CLI_SOURCE_PREFIX, InboxEntry};
 use fleet_api::meta::API_VERSION;
 use fleet_api::secret_text::{SecretText, refuse_new};
 use fleet_api::task::{self, TaskStatus};
 use fleet_api::validate::typed;
-use fleet_api::{Clock, FieldManager, Millis, Object, Observation, Store, StoreError, secret};
+use fleet_api::{
+    Clock, FieldManager, LeaseToken, Millis, Object, Observation, Store, StoreError, secret,
+};
+use fleet_controllers::GrantController;
 use serde_json::json;
 
 use crate::verbs::{CAS_TRIES, refuse_new_secrets};
@@ -112,6 +117,11 @@ pub fn allow_grant(
     }
     let done = change(store, clock, name, |spec, now| {
         match &spec.decision {
+            None if secret.is_none() && spec.service != grant::GITHUB => {
+                return Err(StoreError::Invalid(format!(
+                    "name the secret to use: `fleet grant allow {name} --secret NAME`. `fleet list secrets` lists them, and `fleet secret add NAME` makes one"
+                )));
+            }
             Some(d) if d.answer == Answer::Refused => return Err(already_refused(name)),
             Some(_) if spec.taken_back.is_some() => return Err(taken_back(name)),
             Some(d) if d.secret != secret => {
@@ -134,16 +144,23 @@ pub fn allow_grant(
     })?;
     let spec: GrantSpec = typed(grant::KIND, &done.spec)?;
     let text = format!(
-        "Grant {name} is allowed: {}, {}. It ends with this Task{}. It records the answer only: this Fleet has no broker yet, so it hands out no secret.",
+        "Grant {name} is allowed: {}, {}. It ends with this Task{}. {}",
         spec.service,
         spec.scope,
         if spec.until.is_some() {
             " or on its end date"
         } else {
             ""
+        },
+        if spec.service == grant::GITHUB {
+            "It records the answer only: the broker cannot sign in to GitHub yet, so it hands out no access.".to_string()
+        } else {
+            format!(
+                "Run a command with it: `fleet grant use {name} -- COMMAND`. The broker adds the secret to the command's requests; you never see it."
+            )
         }
     );
-    tell(store, clock, &done, "allowed", user, text)?;
+    tell(store, clock, &done, "allowed", Teller::Person(user), text)?;
     Ok(done)
 }
 
@@ -179,7 +196,7 @@ pub fn refuse_grant(
         Some(why) => format!("Grant {name} is refused: {why}"),
         None => format!("Grant {name} is refused. Go on without it."),
     };
-    tell(store, clock, &done, "refused", user, text)?;
+    tell(store, clock, &done, "refused", Teller::Person(user), text)?;
     Ok(done)
 }
 
@@ -205,7 +222,7 @@ pub fn end_grant(
         }
     })?;
     let text = format!("Grant {name} is taken back. Go on without it, or ask again.");
-    tell(store, clock, &done, "ended", user, text)?;
+    tell(store, clock, &done, "ended", Teller::Person(user), text)?;
     Ok(done)
 }
 
@@ -253,18 +270,38 @@ fn change(
     )))
 }
 
-fn tell(
+#[derive(Clone, Copy)]
+pub(crate) enum Teller<'a> {
+    Person(&'a str),
+    Controller(&'a LeaseToken),
+}
+
+pub(crate) fn tell(
     store: &dyn Store,
     clock: &dyn Clock,
     answered: &Object,
     what: &str,
-    user: &str,
+    teller: Teller<'_>,
     text: String,
 ) -> Result<(), StoreError> {
     let spec: GrantSpec = typed(grant::KIND, &answered.spec)?;
     let key = format!("grant-{}-{what}", answered.metadata.uid);
     let taken_back = spec.taken_back.as_ref().map(|t| t.at);
     let answered_at = taken_back.or(spec.decision.as_ref().map(|d| d.at));
+    let (from, by, lease, not_told_again_after) = match teller {
+        Teller::Person(user) => (
+            format!("{CLI_SOURCE_PREFIX}{user}"),
+            FieldManager::Cli,
+            None,
+            answered_at,
+        ),
+        Teller::Controller(lease) => (
+            format!("{GRANT_SOURCE_PREFIX}{}", answered.metadata.name),
+            GrantController::MANAGER,
+            Some(lease),
+            None,
+        ),
+    };
     for _ in 0..CAS_TRIES {
         let Some(task) = known(store.get(task::KIND, &spec.task.name))? else {
             return Ok(());
@@ -279,13 +316,13 @@ fn tell(
         };
         if st.deliveries.delivered(&key)
             || st.inbox.iter().any(|e| e.key == key)
-            || answered_at.is_some_and(|at| st.deliveries.forgot_some_since(at))
+            || not_told_again_after.is_some_and(|at| st.deliveries.forgot_some_since(at))
         {
             return Ok(());
         }
         let entry = InboxEntry {
             key: key.clone(),
-            from: format!("{CLI_SOURCE_PREFIX}{user}"),
+            from: from.clone(),
             text: text.clone(),
             about: None,
             answers: Vec::new(),
@@ -295,7 +332,7 @@ fn tell(
             queued_at: clock.now(),
         };
         let at = task.metadata.resource_version;
-        match store.append_inbox(&spec.task.name, entry, at, FieldManager::Cli, None) {
+        match store.append_inbox(&spec.task.name, entry, at, by.clone(), lease) {
             Err(StoreError::Conflict { .. }) => continue,
             done => return done.map(|_| ()),
         }

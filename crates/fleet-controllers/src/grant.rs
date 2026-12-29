@@ -1,4 +1,4 @@
-use fleet_api::condition::{ConditionStatus, set_condition};
+use fleet_api::condition::{ConditionStatus, condition, set_condition};
 use fleet_api::grant::{self, Answer, GrantSpec, GrantStatus, Phase, READY, Readiness};
 use fleet_api::validate::typed;
 use fleet_api::{FieldManager, Millis, Object, Observation, StoreError};
@@ -49,7 +49,10 @@ fn step(st: &mut GrantStatus, spec: &GrantSpec, input: &GrantInput<'_>) {
         st.conditions.clear();
     } else if answer == Some(Answer::Allowed) {
         st.phase = Phase::Allowed;
-        let (status, reason, message) = readiness(&input.readiness);
+        if waits_with_no_news(st, &input.readiness) {
+            return;
+        }
+        let (status, reason, message) = condition_of(&input.readiness);
         set_condition(
             &mut st.conditions,
             READY,
@@ -62,14 +65,33 @@ fn step(st: &mut GrantStatus, spec: &GrantSpec, input: &GrantInput<'_>) {
     }
 }
 
-fn readiness(seen: &Observation<Readiness>) -> (ConditionStatus, &'static str, String) {
+fn waits_with_no_news(st: &GrantStatus, seen: &Observation<Readiness>) -> bool {
+    matches!(seen, Observation::Unknown { .. })
+        && condition(&st.conditions, READY).is_some_and(|c| c.status == ConditionStatus::False)
+}
+
+pub fn stopped_waiting(before: &Value, after: &Value) -> Option<Millis> {
+    let ready = |status: &Value| {
+        let status: GrantStatus = serde_json::from_value(status.clone()).ok()?;
+        condition(&status.conditions, READY).cloned()
+    };
+    let waited = ready(before).filter(|c| c.status == ConditionStatus::False)?;
+    ready(after)
+        .filter(|c| c.status == ConditionStatus::True)
+        .map(|_| waited.last_transition_time)
+}
+
+fn condition_of(seen: &Observation<Readiness>) -> (ConditionStatus, &'static str, String) {
     let waits = |reason, message: &str| (ConditionStatus::False, reason, message.to_string());
     match seen {
         Observation::Known(Readiness::Ready) => (ConditionStatus::True, "Ready", String::new()),
-        Observation::Known(Readiness::SourceLocked) => waits(
+        Observation::Known(Readiness::SourceLocked(source)) => waits(
             "SourceLocked",
-            "Unlock the place that holds the secret. Nothing has to be allowed again.",
+            &format!(
+                "Unlock it with `fleet secret unlock {source}`. Nothing has to be allowed again."
+            ),
         ),
+        Observation::Known(Readiness::SetupNeeded(why)) => waits("SetupNeeded", why),
         Observation::Known(Readiness::SignInNeeded) => waits(
             "SignInNeeded",
             "Sign in to the place that holds the secret. Nothing has to be allowed again.",

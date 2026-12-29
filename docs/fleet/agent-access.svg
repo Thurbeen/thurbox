@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 300" role="img" aria-labelledby="title desc">
+<title id="title">How an agent uses a token that it never holds</title>
+<desc id="desc">The worker sends a request without the token to the broker. The broker asks Fleet whether the Grant is allowed, reads the token from your keyring, adds it to the request and sends the request to the service. You save the token in the keyring once and allow the Grant.</desc>
+<style>
+  svg { color-scheme:light dark } .background{fill:#fff} .ink{fill:#182b3d} .muted{fill:#405367} .token{fill:#a83232}
+  .box{stroke:#7890a6;stroke-width:1.5} .pure{fill:#e9f5ef} .adapter{fill:#f3f4f5} .process{fill:#fff2de}
+  .arrow{fill:none;stroke:#405367;stroke-width:2;marker-end:url(#arrow)} .arrowhead{fill:#405367}
+  .withtoken{fill:none;stroke:#a83232;stroke-width:3;marker-end:url(#tokenarrow)}
+  @media (prefers-color-scheme: light) { .background{fill:#fff} .ink{fill:#182b3d} }
+  @media (prefers-color-scheme: dark) { .background{fill:#101820} .ink{fill:#e6edf3} .muted{fill:#a9bdd0} .token{fill:#ff9a8f} .box{stroke:#71869a} .pure{fill:#173b2d} .adapter{fill:#202a33} .process{fill:#493517} .arrow{stroke:#a9bdd0} .arrowhead{fill:#a9bdd0} .withtoken{stroke:#ff9a8f} }
+</style>
+<defs>
+<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="arrowhead" d="M0 0 L10 5 L0 10 Z"/></marker>
+<marker id="tokenarrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path class="token" d="M0 0 L10 5 L0 10 Z"/></marker>
+</defs>
+<rect class="background" width="900" height="300" rx="12"/>
+<g font-family="system-ui,-apple-system,Segoe UI,sans-serif" class="ink">
+<text x="20" y="34" font-size="19" font-weight="700">How an agent uses a token that it never holds</text>
+<rect class="box adapter" x="20" y="66" width="220" height="70" rx="8"/>
+<text x="32" y="94" font-size="14.5" font-weight="700">The worker</text>
+<text x="32" y="116" font-size="12.5" class="muted">fleet grant use … -- command</text>
+<rect class="box pure" x="350" y="56" width="200" height="90" rx="8"/>
+<text x="362" y="84" font-size="14.5" font-weight="700">The broker</text>
+<text x="362" y="106" font-size="12.5">checks the Grant,</text>
+<text x="362" y="126" font-size="12.5">adds the token, writes a log</text>
+<rect class="box process" x="660" y="66" width="220" height="70" rx="8"/>
+<text x="672" y="94" font-size="14.5" font-weight="700">The service</text>
+<text x="672" y="116" font-size="12.5" class="muted">sees a normal request</text>
+<rect class="box adapter" x="20" y="212" width="220" height="70" rx="8"/>
+<text x="32" y="240" font-size="14.5" font-weight="700">You</text>
+<text x="32" y="262" font-size="12.5" class="muted">allow, refuse or take back</text>
+<rect class="box process" x="350" y="212" width="200" height="70" rx="8"/>
+<text x="362" y="240" font-size="14.5" font-weight="700">Fleet: the Grant</text>
+<text x="362" y="262" font-size="12.5" class="muted">who, what, until when</text>
+<rect class="box process" x="660" y="212" width="220" height="70" rx="8"/>
+<text x="672" y="240" font-size="14.5" font-weight="700">Your keyring</text>
+<text x="672" y="262" font-size="12.5" class="muted">the only place that keeps it</text>
+<path class="arrow" d="M240 101 H346"/>
+<text x="293" y="90" font-size="12.5" class="muted" text-anchor="middle">no token</text>
+<path class="withtoken" d="M550 101 H655"/>
+<text x="603" y="90" font-size="12.5" font-weight="700" class="token" text-anchor="middle">with the token</text>
+<path class="arrow" d="M240 247 H346"/>
+<text x="293" y="236" font-size="12.5" class="muted" text-anchor="middle">allow</text>
+<path class="arrow" d="M450 212 V150"/>
+<text x="460" y="186" font-size="12.5" class="muted">is it allowed?</text>
+<path class="withtoken" d="M720 212 L556 136"/>
+<text x="664" y="172" font-size="12.5" font-weight="700" class="token">read once, kept in memory</text>
+</g>
+</svg>

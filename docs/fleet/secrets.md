@@ -26,7 +26,8 @@ hint: leave the secret out and ask a person for access with `fleet grant ask`. â
 ```
 
 A worker that needs access asks for it with a
-[Grant](resources/grant.md), which holds no secret.
+[Grant](resources/grant.md), which holds no secret. See [Give an agent access
+without giving it the secret](agent-access.md).
 
 Only new text is checked. A resource that already holds a token can still
 change: `fleet apply` skips a token that the stored resource holds too.

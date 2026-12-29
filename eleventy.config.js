@@ -188,6 +188,7 @@ function listRepoDocs() {
       currentPage:
         {
           'docs/fleet/README.md': 'fleet-reference',
+          'docs/fleet/agent-access.md': 'fleet-agent-access',
           'docs/fleet/configuration.md': 'fleet-configuration',
           'docs/runtime/herdr-users.md': 'fleet-herdr',
           'docs/fleet/resources/workspace.md': 'fleet-workspace',

@@ -58,8 +58,26 @@ Grant, its Task and the time, and has no effect. An Unknown Task never ends
 a Grant, and an ended Grant never opens again. `fleet_api::grant::Broker` is
 the port through which a broker reports whether an allowed Grant can be
 used, and `fleet_api::grant::allows` is the check a broker makes before each
-use. No adapter implements the port yet. `e2e_grant` holds both to that with
-a stand-in.
+use. `e2e_grant` holds both to that with a stand-in. When `Ready` goes from
+`False` to `True`, GrantController appends one entry to the Task's inbox, from
+`grant/<name>`, under the lease. The time at which the wait began is in its
+key, so a repeat adds nothing. The entry goes before the status write.
+
+`fleet-broker` implements the port. [The broker](architecture.md#the-broker)
+gives these guarantees, and `e2e_broker` holds it to them on a private keyring
+with a marked value:
+
+- The value is in no store file, archive, launch snapshot, log, environment,
+  screen or checkout.
+- A pass works only while the command of its `fleet grant use` runs. A request
+  that still runs is cut then, and also after its Grant ends.
+- The broker reads the Grant again before each request. When it cannot read
+  the Grant, it refuses.
+- A caller that is not in the Grant's Task gets no pass, and cannot use one
+  that it saw.
+- The broker writes the log entry before it sends the request. When it cannot
+  write the entry, it does not send.
+- When the broker or `fleet up` stops, nothing goes out.
 
 The [Gateway controller](controllers/gateway.md) is three controllers over
 the `Gateway` port in `fleet_api::gateway`. The `fleet-gateway` adapter

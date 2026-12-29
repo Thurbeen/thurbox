@@ -51,3 +51,8 @@ bitbucket = []
 name = "borrow-or-share"
 version = "=0.2.4"
 allow = ["MIT-0"]
+
+[[licenses.exceptions]]
+name = "webpki-root-certs"
+version = "=1.0.12"
+allow = ["CDLA-Permissive-2.0"]
