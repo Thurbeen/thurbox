@@ -53,6 +53,14 @@ deleted Workflow keeps its finalizer until its Tasks are gone.
 `e2e_workflow` holds it to that, on the file store with a test clock and
 the fake runtime.
 
+GrantController writes a [Grant](resources/grant.md)'s status from the
+Grant, its Task and the time, and has no effect. An Unknown Task never ends
+a Grant, and an ended Grant never opens again. `fleet_api::grant::Broker` is
+the port through which a broker reports whether an allowed Grant can be
+used, and `fleet_api::grant::allows` is the check a broker makes before each
+use. No adapter implements the port yet. `e2e_grant` holds both to that with
+a stand-in.
+
 The [Gateway controller](controllers/gateway.md) is three controllers over
 the `Gateway` port in `fleet_api::gateway`. The `fleet-gateway` adapter
 crate depends on no Fleet crate but `fleet-api` and `fleet-exec`, and has a
@@ -104,8 +112,8 @@ fleet-dev          tooling        `cargo xtask`: gate and release
   one. Only fleet-controllers names `FieldManager::TaskController`,
   `FieldManager::ChangeRequestController`, `FieldManager::ForgeController`,
   `FieldManager::GatewayController`, `FieldManager::ConversationController`,
-  `FieldManager::ListenerController`, `FieldManager::CronTaskController` and
-  `FieldManager::WorkflowController`, only fleet-api and fleet-controllers
+  `FieldManager::ListenerController`, `FieldManager::CronTaskController`,
+  `FieldManager::GrantController` and `FieldManager::WorkflowController`, only fleet-api and fleet-controllers
   name `FieldManager::LoginController`,
   only fleet-api and fleet-controllers
   name `FieldManager::Plugin`; only fleet-manager's `result` and `declare`
@@ -1612,8 +1620,8 @@ archive directory with no lock and no lease. Only the manager writes it.
 `crates/fleet-cli/tests/e2e_task_archive.rs` holds both to the archive.
 
 `fleet attention [--json]` prints the [attention items](attention.md): the
-places where a person must act, computed from the Tasks and ChangeRequests
-when the command runs. Nothing stores them. `--json` prints one array of
+places where a person must act, computed from the Tasks, ChangeRequests
+and Grants when the command runs. Nothing stores them. `--json` prints one array of
 items, each with `id`, `task`, `kind`, `summary`, `act` (`commands`,
 `urls`) and an optional `since`. `fleet attention --watch [--json]` streams
 one NDJSON line per change, until Ctrl-C, and takes no lease:
@@ -1627,6 +1635,12 @@ one NDJSON line per change, until Ctrl-C, and takes no lease:
 An Unknown observation raises no item and clears no item, and an unreadable
 store prints only a warning. `crates/fleet-cli/tests/e2e_attention.rs` and
 the table tests of `fleet_api::attention` hold the command to the item table.
+
+`fleet grant ask`, `allow`, `refuse`, `end` and `list` are on the
+[Grant page](resources/grant.md#commands). `ask` exits 1 outside a Task, and
+when the session's uid is not the uid of the stored Task. The answers exit 1
+inside a Task and on a Grant that ended in another way, and 3 on a missing Grant or
+Secret.
 
 `fleet watch --json` is how a view follows the Tasks: one NDJSON line per
 event, until Ctrl-C, or until the first `synced` with `--once`. It reads the

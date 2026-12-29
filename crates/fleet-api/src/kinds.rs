@@ -1,5 +1,7 @@
 use crate::store::FieldManager;
-use crate::{board, change_request, conversation, cron_task, listener, login, task, workflow};
+use crate::{
+    board, change_request, conversation, cron_task, grant, listener, login, secret, task, workflow,
+};
 
 pub const BUILT_IN: &[&str] = &[
     task::KIND,
@@ -12,6 +14,8 @@ pub const BUILT_IN: &[&str] = &[
     cron_task::KIND,
     board::KIND,
     workflow::KIND,
+    grant::KIND,
+    secret::KIND,
 ];
 
 pub fn is_served(kind: &str) -> bool {
@@ -27,6 +31,7 @@ pub fn controller_of(kind: &str) -> Option<FieldManager> {
         login::KIND => Some(FieldManager::LoginController),
         cron_task::KIND => Some(FieldManager::CronTaskController),
         workflow::KIND => Some(FieldManager::WorkflowController),
+        grant::KIND => Some(FieldManager::GrantController),
         _ => None,
     }
 }
@@ -48,6 +53,7 @@ pub fn status_owner(kind: &str, field: &str) -> Option<FieldManager> {
         login::KIND => Some(FieldManager::LoginController),
         cron_task::KIND => Some(FieldManager::CronTaskController),
         workflow::KIND => Some(FieldManager::WorkflowController),
+        grant::KIND => Some(FieldManager::GrantController),
         _ => None,
     }
 }

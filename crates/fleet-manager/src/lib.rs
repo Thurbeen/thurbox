@@ -2,6 +2,8 @@ mod archive;
 mod cron_tasks;
 mod execution;
 mod fleet_events;
+mod grant_verbs;
+mod grants;
 mod logins;
 mod outbox;
 mod owned_tasks;
@@ -42,6 +44,7 @@ use fleet_controllers::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub use grant_verbs::{AccessRequest, allow_grant, ask_grant, end_grant, refuse_grant};
 pub use verbs::{
     AmendRequest, Amended, ApplyOutcome, DeclareOutcome, Declared, Message, Received, Refusal,
     Resolution, ResultOutcome, Sent, amend, apply, apply_change_request, apply_conversation, beat,
@@ -107,6 +110,7 @@ pub struct Manager<'a> {
     pub change_request_defaults: ChangeRequestDefaults,
     pub forge_defaults: ForgeDefaults,
     pub gateway: Option<GatewaySide<'a>>,
+    pub broker: Option<&'a dyn fleet_api::grant::Broker>,
 }
 
 pub struct GatewaySide<'a> {
@@ -569,6 +573,7 @@ impl Manager<'_> {
             busy |= self.sweep_change_requests(&tasks, lease, opts.lease_ttl, report)?;
             busy |= self.sweep_cron_tasks(lease, opts.lease_ttl, report)?;
             busy |= self.sweep_workflows(lease, opts.lease_ttl, report)?;
+            busy |= self.sweep_grants(lease, opts.lease_ttl, report)?;
             let mut cache = GatewayCache::default();
             busy |= self.sweep_conversations(lease, opts.lease_ttl, report, &mut cache)?;
             busy |= self.sweep_listeners(lease, opts.lease_ttl, report, &mut cache)?;

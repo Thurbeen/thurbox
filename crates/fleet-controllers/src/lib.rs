@@ -28,6 +28,7 @@ pub mod conversation;
 pub mod cron_task;
 pub mod forge;
 pub mod gateway;
+pub mod grant;
 pub mod listener;
 pub mod login;
 pub mod plugin;
@@ -39,6 +40,7 @@ pub use conversation::{ConversationController, ConversationInput, ConversationOb
 pub use cron_task::{CronTaskController, CronTaskInput};
 pub use forge::{ForgeController, ForgeInput, ForgeObservations};
 pub use gateway::{GatewayController, GatewayInput, GatewayObservations};
+pub use grant::{GrantController, GrantInput};
 pub use listener::{ListenerController, ListenerInput, ListenerObservations};
 pub use login::{Ask, Destination, LoginController, LoginInput, LoginObservations};
 pub use task::{

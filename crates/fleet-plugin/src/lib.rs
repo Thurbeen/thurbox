@@ -91,6 +91,7 @@ impl StdioPlugins {
             fleet_api::config::merge_env(&mut observer, env);
             spec.env.extend(observer);
         }
+        spec.env.push(fleet_api::signal::acts_for_a_task());
         let mut bytes = serde_json::to_vec(&request).map_err(|_| "plugin request encoding")?;
         bytes.push(b'\n');
         spec.stdin = Some(bytes);

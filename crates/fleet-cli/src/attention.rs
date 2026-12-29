@@ -3,7 +3,8 @@ use std::io::Write;
 use std::time::Duration;
 
 use fleet_api::attention::{Attention, Change, Item, advance, attention, changes};
-use fleet_api::{Observation, Store, StoreError};
+use fleet_api::{Clock, Observation, Store, StoreError};
+use fleet_store::SystemClock;
 use serde_json::{Value, json};
 
 use crate::{Failure, fail, print_json, warn};
@@ -75,7 +76,13 @@ fn read(store: &dyn Store) -> Result<Attention, StoreError> {
     };
     let tasks = list(fleet_api::task::KIND)?;
     let change_requests = list(fleet_api::change_request::KIND)?;
-    Ok(attention(&tasks, &change_requests))
+    let grants = list(fleet_api::grant::KIND)?;
+    Ok(attention(
+        &tasks,
+        &change_requests,
+        &grants,
+        SystemClock.now(),
+    ))
 }
 
 fn event(change: &Change) -> Value {

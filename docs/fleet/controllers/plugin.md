@@ -490,8 +490,13 @@ and then lost its answer has acted.
 
 | Half | Receives |
 | --- | --- |
-| Controller (`manifest`, `probes`, `reconcile`) | `PATH`; on Windows also `SYSTEMROOT`. Working directory `cwd`. No other variable, whatever the manager's environment holds. |
+| Controller (`manifest`, `probes`, `reconcile`) | `PATH`; on Windows also `SYSTEMROOT`. `FLEET_TASK`. Working directory `cwd`. No other variable, whatever the manager's environment holds. |
 | Observer (`observe`, `perform`) | The controller half's variables, plus each variable `passEnv` names, copied from the manager's environment, plus the merged map of the EnvProviders `envFrom` names, resolved through the manager's existing provider machinery before the plugin's first observer call of the sweep. `envFrom` wins over `passEnv` on a collision. |
+
+Every call has `FLEET_TASK` set, and no source can change it. A worker can
+change an EnvProvider, so Fleet treats a plugin as inside a Task: a plugin
+cannot answer a [Grant](../resources/grant.md), write a Secret or use
+`--allow-secret-shape`.
 
 Values never reach the store, a status, a plan, argv, or the controller
 half. The host passes them as environment and forgets them with the process.

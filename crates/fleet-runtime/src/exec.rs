@@ -26,6 +26,8 @@ pub const PROTOCOL: u64 = 2;
 
 pub const PROTOCOLS: &[u64] = &[1, 2];
 
+const VERB_THAT_LEAVES_A_SERVER_RUNNING: &str = "start";
+
 pub const REQUIRED_VERBS: &[&str] = &["manifest", "start", "inspect", "stop"];
 
 const ANSWER_CAP: usize = 4 * 1024 * 1024;
@@ -200,6 +202,9 @@ impl ExecProgram {
             .arg(verb)
             .stdin(request);
         spec.output_limit = Some(ANSWER_CAP);
+        if verb != VERB_THAT_LEAVES_A_SERVER_RUNNING {
+            spec.env.push(fleet_api::signal::acts_for_a_task());
+        }
         crate::telemetry::carry(&mut spec);
         let out = fleet_exec::run(&spec);
         let Outcome::Exited {

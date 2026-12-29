@@ -270,8 +270,10 @@ overlay that maintainers review.
 | `plugin <name> unavailable` | Three failed calls in a row. Fleet calls `manifest` again on the next sweep. |
 | Objects of the kind are not reconciled | The plugin left the config. The manager reports the objects as unregistered and keeps them. |
 
-A controller call gets only `PATH` (and `SYSTEMROOT` on Windows). Only
-`observe` and `perform` get the variables of `passEnv` and `envFrom`. Fleet
+Every call gets `PATH` and `FLEET_TASK` (and `SYSTEMROOT` on Windows). Only
+`observe` and `perform` get the variables of `passEnv` and `envFrom` too.
+`FLEET_TASK` makes Fleet treat a plugin as inside a Task, so a plugin cannot
+answer a [Grant](resources/grant.md). Fleet
 never writes those values to the store, a status or an argument list.
 
 [`e2e_doc_examples`](../../crates/fleet-cli/tests/e2e_doc_examples.rs) runs

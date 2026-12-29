@@ -88,6 +88,12 @@ pub fn apply(
             obj.key()
         )));
     }
+    if obj.kind == fleet_api::grant::KIND {
+        return Err(StoreError::Invalid(format!(
+            "{}: a worker makes a Grant with `fleet grant ask`, and a person answers it with `fleet grant allow` or `fleet grant refuse`",
+            obj.key()
+        )));
+    }
     if obj.kind == fleet_api::login::KIND {
         return Err(StoreError::Invalid(format!(
             "{}: a Login is created by the manager, one per harness and place that a Task uses",

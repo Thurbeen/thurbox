@@ -68,6 +68,7 @@ pub(crate) fn resolve_env_source(
                 fleet_exec::Spec::new(program, std::time::Duration::from_millis(*timeout_ms))
                     .args(args);
             spec.cwd = Some(cwd.into());
+            spec.env.push(fleet_api::signal::acts_for_a_task());
             match fleet_exec::run(&spec) {
                 fleet_exec::Outcome::Exited {
                     code: Some(0),
