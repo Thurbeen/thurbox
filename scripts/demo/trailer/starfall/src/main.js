@@ -1,7 +1,6 @@
 import { createState } from './state.js';
 import { update } from './update.js';
-import { render } from './render.js';
-import { hudHtml } from './score.js';
+import { render, hudHtml } from './render.js';
 
 const ctx = document.getElementById('screen').getContext('2d');
 const hud = document.getElementById('hud');

@@ -1,0 +1,46 @@
+# Claude Code 2.1.358, captured in tmux.
+state = "blocked"
+rule = "claude/trust"
+title = "host"
+text = '''
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ Adding a new directory:
+
+ /home/user/work/wt
+
+ This directory is part of the repository at /home/user/work/repo.
+ Trusting it trusts that whole repository, including its other worktrees and subdirectories.
+
+ This session hasn't worked here before. Is this a directory you created or one you trust?
+ Claude Code'll be able to read, edit, and execute files here. Its skills, commands, and agents
+ load and can run commands, and so can the git settings of its repository. Your answer holds for
+ this session. Starting Claude Code in this directory and trusting it there lasts, and covers its
+ whole repository or everything below it.
+
+ Learn more
+
+ ❯ No, start without it
+   Yes, add it
+
+ enter to confirm · esc to exit
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+'''

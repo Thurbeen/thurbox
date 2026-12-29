@@ -2333,6 +2333,77 @@ fn a_kimi_task_on_runtime_mux_is_briefed_before_its_first_report() {
     assert_eq!(env.get("t1")["status"]["conversation"], "session_k1");
 }
 
+const ASKING_CLAUDE: &str = r#"#!/bin/sh
+printf '\033[H\033[J'
+cat "$PWD/screen"
+printf '\033[%s;2H' "$(grep -n '❯' "$PWD/screen" | cut -d: -f1)"
+( while ! [ -e "$PWD/trusted" ]; do sleep 0.1; done; fleet signal idle ) &
+while IFS= read -r line; do
+  line=$(printf '%s' "$line" | tr -d '\033' | sed 's/\[20[01]~//g')
+  printf '%s\n' "$line" >> "$PWD/typed.log"
+  fleet signal prompt "{\"session_id\":\"c1\",\"prompt\":\"$line\"}"
+done
+"#;
+
+fn claude_waits_for_trust_on(name: &str, screen: &str) {
+    let (Some(program), Some(_)) = (runtime_mux(), tmux()) else {
+        return;
+    };
+    let sockets = Sockets::new(name);
+    let mut env = mux_env(&format!("runtime-mux-{name}"), &program, &sockets);
+    stand_in(&mut env, "claude", "claude", ASKING_CLAUDE);
+    let work = env.root.join("work").join("t1");
+    fs::create_dir_all(&work).expect("workspace");
+    let fixture: toml::Table = toml::from_str(screen).expect("captured screen");
+    let shown = fixture["text"].as_str().unwrap().trim_end();
+    fs::write(work.join("screen"), shown).expect("screen");
+    let mut task = support::task("t1", true);
+    task["spec"]["workspace"] = json!([format!("file://{}", work.display())]);
+    env.apply(json!([task])).ok();
+
+    reconcile_until(&env, "the trust dialog raises attention", |env| {
+        attention(env) == "WorkspaceUntrusted"
+    });
+    let status = env.get("t1")["status"].clone();
+    assert_eq!(status["phase"], "Spawned", "{status:#}");
+    support::assert_condition(&status, "WorkspaceTrusted", "False", "Unsupported");
+    let message = support::condition(&status, "NeedsAttention")["message"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    assert!(
+        message.contains("asks whether to trust")
+            && message.contains("open the terminal of Task t1"),
+        "it says what it waits for and what to do: {message}"
+    );
+    assert!(!work.join("typed.log").exists(), "Fleet never answers it");
+
+    fs::write(work.join("trusted"), "").expect("trusted");
+    env.expire_wait("t1");
+    reconcile_until(&env, "briefed once a person answered", |env| {
+        env.get("t1")["status"]["phase"] == "Briefed"
+    });
+    assert_eq!(attention(&env), "Resolved");
+    let typed = fs::read_to_string(work.join("typed.log")).unwrap_or_default();
+    assert_eq!(typed, "Do the work for t1.\n");
+}
+
+#[test]
+fn a_claude_that_asks_to_trust_a_repository_is_never_typed_into_and_raises_attention() {
+    claude_waits_for_trust_on(
+        "claude-asks",
+        include_str!("../../fleet-api/tests/fixtures/screens/claude/trust-repository.toml"),
+    );
+}
+
+#[test]
+fn a_claude_that_asks_to_trust_an_added_folder_is_never_typed_into_and_raises_attention() {
+    claude_waits_for_trust_on(
+        "claude-asks-add",
+        include_str!("../../fleet-api/tests/fixtures/screens/claude/trust-added-folder.toml"),
+    );
+}
+
 const SILENT_CLAUDE: &str = r#"#!/bin/sh
 rule=$(printf '\342\224\200%.0s' $(seq 1 80))
 printf ' Claude Code v2.1.322\n\n'
@@ -4409,6 +4480,89 @@ fn codex_asking_for_trust_is_never_briefed_and_raises_attention() {
         attention(env) == "WorkspaceUntrusted"
     });
     assert!(screen_in(&sockets, &work).contains("Trust and continue"));
+    end_agent(&sockets, &work);
+}
+
+fn claude_task(env: &mut Env, trusted: bool) -> PathBuf {
+    let repo = env.root.join("repo");
+    fs::create_dir_all(&repo).expect("repo");
+    git(&repo, &["init", "-q", "-b", "main"]);
+    git(
+        &repo,
+        &[
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "first",
+        ],
+    );
+    let work = env.root.join("work").join("t1");
+    git(&repo, &["worktree", "add", "-q", work.to_str().unwrap()]);
+    let home = env.root.join("claude-home");
+    fs::create_dir_all(&home).expect("claude home");
+    let mut config = json!({
+        "hasCompletedOnboarding": true,
+        "theme": "dark",
+        "customApiKeyResponses": {"approved": ["fake-key"], "rejected": []},
+    });
+    if trusted {
+        config["projects"][repo.to_str().unwrap()] = json!({
+            "hasTrustDialogAccepted": true,
+            "hasClaudeMdExternalIncludesWarningShown": true,
+        });
+    }
+    fs::write(home.join(".claude.json"), config.to_string()).expect("claude config");
+    let vars = [
+        ("HOME", env.root.to_string_lossy().into_owned()),
+        ("CLAUDE_CONFIG_DIR", home.to_string_lossy().into_owned()),
+        ("ANTHROPIC_API_KEY", "fake-key".into()),
+        ("ANTHROPIC_BASE_URL", "http://127.0.0.1:9".into()),
+        ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1".into()),
+        ("DISABLE_AUTOUPDATER", "1".into()),
+    ];
+    let mut task = support::task("t1", true);
+    task["spec"]["harness"] = json!("claude");
+    task["spec"]["workspace"] = json!([format!("file://{}", work.display())]);
+    for (name, value) in vars {
+        env.set_var(name, &value);
+        task["spec"]["env"][name] = json!(value);
+    }
+    env.apply(json!([task])).ok();
+    work
+}
+
+#[test]
+fn claude_asking_to_trust_a_repository_is_never_briefed_and_raises_attention() {
+    let (Some(program), Some(_), Some(_)) = (runtime_mux(), tmux(), agent("claude")) else {
+        return;
+    };
+    let sockets = Sockets::new("claude-real-asks");
+    let mut env = agent_env("runtime-mux-claude-real-asks", &program, &sockets);
+    let work = claude_task(&mut env, false);
+
+    reconcile_until(&env, "the trust dialog raises attention", |env| {
+        attention(env) == "WorkspaceUntrusted"
+    });
+    assert!(screen_in(&sockets, &work).contains("Trust this repository?"));
+    assert_eq!(env.get("t1")["status"]["phase"], "Spawned");
+    end_agent(&sockets, &work);
+}
+
+#[test]
+fn claude_is_briefed_in_a_worktree_of_a_repository_the_user_trusts() {
+    let (Some(program), Some(_), Some(_)) = (runtime_mux(), tmux(), agent("claude")) else {
+        return;
+    };
+    let sockets = Sockets::new("claude-real-trusted");
+    let mut env = agent_env("runtime-mux-claude-real-trusted", &program, &sockets);
+    let work = claude_task(&mut env, true);
+
+    reconcile_until(&env, "briefed", |env| {
+        env.get("t1")["status"]["phase"] == "Briefed"
+    });
     end_agent(&sockets, &work);
 }
 

@@ -1,0 +1,46 @@
+# Claude Code 2.1.358, captured in tmux.
+state = "blocked"
+rule = "claude/trust"
+title = "host"
+text = '''
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ Trust this repository?
+
+ /home/user/work/repo
+ Opened from /home/user/work/wt
+
+ Files here can run code without asking. Learn more
+
+ ❯ No, exit
+   Yes, I trust this repository
+
+ enter to confirm · esc to cancel
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+'''

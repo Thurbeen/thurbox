@@ -13,3 +13,7 @@ export function render(ctx, state) {
   for (const e of state.enemies) ctx.fillRect(e.x - e.r, e.y - e.r, e.r * 2, e.r * 2);
   for (const s of state.shots) ctx.fillRect(s.x - 2, s.y - 8, 4, 16);
 }
+
+export function hudHtml(state) {
+  return 'starfall';
+}

@@ -1096,7 +1096,7 @@ impl Runtime for ExecRuntime {
                 Observation::Known(WorkspaceTrust::Untrusted {
                     gap: TrustGap::Unsupported,
                     why: format!(
-                        "the agent asks whether to trust its workspace on host {}, and Fleet never answers it: trust the directory once in the session. The brief follows.",
+                        "the agent asks whether to trust its workspace on host {}, and Fleet never answers it",
                         session.host
                     ),
                 })

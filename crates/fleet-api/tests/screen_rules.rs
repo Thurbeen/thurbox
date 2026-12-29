@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use fleet_api::harness::profile;
+use fleet_api::harness::{claude_trust_dialog, profile};
 use fleet_api::screen::{Screen, ScreenState, bundled};
 use serde::Deserialize;
 
@@ -16,6 +16,13 @@ const FIXTURES: &[(&str, &str, &str)] = fixtures![
     "claude" / "working",
     "claude" / "permission",
     "claude" / "trust",
+    "claude" / "trust-folder",
+    "claude" / "trust-folder-under-trusted-parent",
+    "claude" / "trust-repository",
+    "claude" / "trust-repository-and-home",
+    "claude" / "trust-repository-narrow",
+    "claude" / "trust-repository-short",
+    "claude" / "trust-added-folder",
     "codex" / "idle",
     "codex" / "idle-after-deny",
     "codex" / "working",
@@ -86,3 +93,111 @@ fn every_bundled_rule_is_shown_by_a_captured_screen() {
     );
     assert!(!bundled().is_empty(), "Fleet ships screen rules");
 }
+
+#[test]
+fn claude_asks_for_trust_on_each_captured_trust_dialog_and_on_no_other_screen() {
+    let selected = |text: &str| text.lines().position(|l| l.trim_start().starts_with('❯'));
+    for (harness, name, text) in FIXTURES.iter().filter(|(h, ..)| *h == "claude") {
+        let f: Fixture = toml::from_str(text).expect("fixture");
+        let row = selected(&f.text).unwrap_or(0);
+        assert_eq!(
+            claude_trust_dialog(&f.text, row),
+            f.rule == "claude/trust",
+            "{harness}/{name}"
+        );
+    }
+    for other in OTHER_QUESTIONS {
+        assert!(!claude_trust_dialog(other, selected(other).unwrap()));
+        let screen = Screen {
+            text: other.into(),
+            title: String::new(),
+        };
+        let rules = profile("claude").screen_rules().expect("rules");
+        assert_eq!(rules.evaluate(&screen), None, "{other}");
+    }
+}
+
+#[test]
+fn both_recognisers_of_a_claude_trust_dialog_accept_the_same_footers() {
+    let rules = profile("claude").screen_rules().expect("rules");
+    for footer in [
+        "Enter to confirm · Esc to cancel",
+        "Enter to confirm · Esc to exit",
+        "enter to confirm · esc to cancel",
+        "enter to confirm · esc to exit",
+        "enter to confirm · esc to disable",
+    ] {
+        let text = format!("────\n Trust it?\n ❯ No, exit\n   Yes, do\n {footer}\n");
+        let by_rule = rules.evaluate(&Screen {
+            text: text.clone(),
+            title: String::new(),
+        });
+        assert_eq!(claude_trust_dialog(&text, 2), by_rule.is_some(), "{footer}");
+        assert_eq!(by_rule.is_some(), !footer.ends_with("disable"), "{footer}");
+    }
+}
+
+const OTHER_QUESTIONS: [&str; 5] = [
+    NEW_MCP_SERVER,
+    CUSTOM_API_KEY,
+    EXTERNAL_IMPORTS,
+    BYPASS_PERMISSIONS,
+    MANAGED_SETTINGS,
+];
+
+const NEW_MCP_SERVER: &str = "\
+────────────────────────────────────────
+  New MCP server found in this project: x
+
+  MCP servers may execute code or access system resources.
+
+    Use this MCP server
+    Use this and all future MCP servers in this project
+  ❯ Continue without using this MCP server
+
+  enter to confirm · esc to reject
+";
+
+const CUSTOM_API_KEY: &str = "\
+────────────────────────────────────────
+  Detected a custom API key in your environment
+
+  Do you want to use this API key?
+
+    Yes
+  ❯ No (recommended)
+
+  enter to confirm · esc to cancel
+";
+
+const EXTERNAL_IMPORTS: &str = "\
+────────────────────────────────────────
+  Allow external CLAUDE.md file imports?
+
+  Important: Only use Claude Code with files you trust.
+
+  ❯ No, disable external imports
+    Yes, allow external imports
+
+  enter to confirm · esc to disable
+";
+
+const BYPASS_PERMISSIONS: &str = "\
+────────────────────────────────────────
+  WARNING: Claude Code running in Bypass Permissions mode
+
+  ❯ No, exit
+    Yes, I accept
+
+  enter to confirm · esc to cancel
+";
+
+const MANAGED_SETTINGS: &str = "\
+────────────────────────────────────────
+  Managed settings require approval
+
+  ❯ No, exit Claude Code
+    Yes, I trust these settings
+
+  enter to confirm · esc to exit
+";

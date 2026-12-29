@@ -5,7 +5,7 @@ description: 'Fleet runs coding agents on this machine or one you reach over ssh
 root: '.'
 extraCss: ['landing.css']
 image: '/assets/thurbox-trailer-social.jpg'
-imageAlt: 'thurbox: One request later, over a neon space game built by agents'
+imageAlt: 'thurbox: Not boring any more, over a neon space game built by agents'
 footer: true
 ---
     <section class="hero section">
@@ -44,9 +44,9 @@ footer: true
           <p class="section-eyebrow">See it run</p>
           <h2>One request later</h2>
           <p class="showcase__lede" id="showcase-summary">
-            One request turns a boring game into an exciting one. Fleet starts three Claude Code
-            agents, one asks a question and gets its answer, and a fourth merges their branches.
-            thurbox quits and comes back while they work, and a review note becomes a commit.
+            One request turns a boring game into an exciting one. An agent starts three more through
+            Fleet, and each opens a pull request. With nothing left to do, they pause. When one pull
+            request is merged, another conflicts: Fleet wakes its agent, and the agent fixes it.
           </p>
         </div>
         <div class="terminal-frame showcase__frame" data-reveal>
@@ -56,7 +56,7 @@ footer: true
           <div class="terminal-body">
             <video
               data-poster="assets/thurbox-trailer-poster.webp"
-              aria-label="thurbox and Fleet trailer, 75 seconds, no sound"
+              aria-label="thurbox and Fleet trailer, 90 seconds, no sound"
               aria-describedby="showcase-summary showcase-mods"
               width="1920"
               height="1080"
@@ -74,17 +74,19 @@ footer: true
           </div>
         </div>
         <p class="showcase__note" id="showcase-mods">
-          <strong>This video shows custom mods, which a plain install does not have.</strong>
-          Install them separately:
-          <a href="https://github.com/Thurbeen/thurbox-mission-control">Mission Control</a>,
-          <a href="https://github.com/Thurbeen/thurbox-code-review">Code Review</a> and
-          <a href="https://github.com/Thurbeen/thurbox-status-cards">Status Cards</a>.
+          <strong>One scene shows a custom mod, which a plain install does not have:</strong>
+          <a href="https://github.com/Thurbeen/thurbox-mission-control">Mission Control</a>, added
+          by asking an agent. Everything else is thurbox as you install it.
         </p>
         <p class="showcase__note">
           Real agents, one run, in order. The clock shows real time, and it jumps where time is
-          skipped. The starting game was made for this video, and its rules tell the agents to ask
-          about the number of lives. A script plays the finished game. Camera, titles and speed
-          were added afterwards.
+          skipped. The recording stopped once, after the agents had paused, and went on with the
+          same agents. The starting game was made for this video. Its rules tell the agents to ask
+          about the number of lives, and how to work together through Fleet. An idle agent pauses
+          after 2 minutes here, instead of the usual 30. A script plays the finished game. Camera,
+          titles and speed were added afterwards, and account notices of Claude Code are hidden.
+          The pull requests are in
+          <a href="https://github.com/Thurbeen/starfall/pulls?q=is%3Apr">Thurbeen/starfall</a>.
         </p>
       </div>
     </section>
