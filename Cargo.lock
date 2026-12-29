@@ -630,9 +630,9 @@ checksum = "790eea4361631c5e7d22598ecd5723ff611904e3344ce8720784c93e3d83d40b"
 
 [[package]]
 name = "croner"
-version = "5.1.0"
+version = "5.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1ce2669da8c43cfc155b0dd009b7e179e9b38ced20406300f5fe109e7f62d0c1"
+checksum = "4b4433a7d26c27ea90f2314a2086bee02498f918365739d13d29dbb903534bb9"
 dependencies = [
  "chrono",
  "jiff",

@@ -34,9 +34,9 @@ slash matches by basename at any depth.
   `website/assets`: the tutorial stills that `scripts/demo/record-tutorial.sh`
   copies from `media/tutorial/`, and the committed video frames, which are
   rasters carrying no reviewable diff (`record-doom.sh`, `record-hero.sh` and
-  `render-trailer.sh` produce them). Everything else there — `favicon.svg`,
-  `logo*.svg`, `og-image.*`, the fonts — is hand-authored source and stays under
-  review; an SVG is text and can carry a script element or an external
+  `render-trailer.sh` produce them). Everything else there — `og-image.*`,
+  the fonts — and the logo set in `brand/` is hand-authored source and stays
+  under review; an SVG is text and can carry a script element or an external
   reference.
 
 ## House rules by path
