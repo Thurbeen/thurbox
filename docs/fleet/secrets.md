@@ -16,6 +16,7 @@ that holds a known token shape.
 | `fleet amend` | The text, the reason and the outputs |
 | `fleet declare` | The whole declaration, or the change's URL |
 | `fleet result` | The summary, the artifacts and the outputs |
+| `fleet signal doing` | The line on what the worker does now |
 
 A refused command exits 1 and does not write the text. The error names the field and
 the kind of token. It never repeats the value:
@@ -30,6 +31,10 @@ A worker that needs access asks for it with a
 
 Only new text is checked. A resource that already holds a token can still
 change: `fleet apply` skips a token that the stored resource holds too.
+
+A worker can write to its signal file without the command. So
+TaskController checks the line of `fleet signal doing` again, and does not
+write a refused line to `status.doing`.
 
 ## Where the shapes come from
 

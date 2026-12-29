@@ -251,6 +251,12 @@ pub static SESSION: Class = Class {
         leaf("activity", "string")
             .opt()
             .doc("What the agent said about itself."),
+        leaf("doing", "string")
+            .opt()
+            .doc("What a Fleet session's worker does now: the line it last gave `fleet signal doing`."),
+        leaf("doing_since_ms", "integer")
+            .opt()
+            .doc("When Fleet first read that line, in ms since the epoch."),
         leaf("notification", "string").opt(),
         leaf("meta", "table<string, string>").opt().doc(
             "The session's `ui.*` meta keys, by full key (`meta[\"ui.note\"]`). Untrusted text anyone with the CLI can write: one line, control and invisible characters stripped, at most 256 characters, 32 keys. Absent when it has none.",

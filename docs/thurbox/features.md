@@ -90,7 +90,9 @@ where it sits (see *Session list hierarchy* below). The agent's current action �
 the OSC `0`/`1`/`2` title the agent sets on its own terminal, with a leading
 `✳` or `*` activity prefix dropped — stays after the session name at every panel
 width, truncated to the remaining space. At 100 columns and above, it uses a
-column aligned just past the longest title.
+column aligned just past the longest title. A line that the worker gave
+[`fleet signal doing`](../fleet/resources/session.md#what-the-worker-does-now)
+takes the place of the terminal title there, with its age.
 What explains the dot — a blocked agent's question, why a host is unreachable,
 a failed command, a driver's `ui.note` — is kept at every width. A session
 waiting for you (`blocked`) has its whole row tinted in the status colour and

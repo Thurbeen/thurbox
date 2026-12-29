@@ -6,7 +6,9 @@ use crate::harness::Payload;
 use crate::meta::Millis;
 use crate::observation::Observation;
 use crate::runtime::Activity;
+use crate::secret_text::{SecretText, refuse_new};
 use crate::session::SessionRef;
+use crate::store::StoreError;
 
 pub const SIGNAL_FILE_ENV: &str = "FLEET_SIGNAL_FILE";
 
@@ -19,6 +21,8 @@ pub fn acts_for_a_task() -> (String, String) {
 }
 
 pub const MAX_LINE: usize = 4096;
+
+pub const MAX_DOING_CHARS: usize = 120;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -160,6 +164,44 @@ pub struct LoginFailed {
     pub at: Millis,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Doing {
+    pub text: String,
+    pub at: Millis,
+    pub seq: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DoingLine {
+    pub doing: String,
+    pub seq: u64,
+}
+
+pub fn doing_text(said: &str) -> Result<String, StoreError> {
+    let text = said.split_whitespace().collect::<Vec<_>>().join(" ");
+    let refused = |why: &str| Err(StoreError::Invalid(format!("the line {why}")));
+    if text.is_empty() {
+        return refused("is empty");
+    }
+    if text.chars().any(|c| c.is_control() || reorders_text(c)) {
+        return refused("holds a control character");
+    }
+    if text.chars().count() > MAX_DOING_CHARS {
+        return refused(&format!(
+            "is too long: use at most {MAX_DOING_CHARS} characters"
+        ));
+    }
+    let checked = serde_json::Value::String(text.clone());
+    refuse_new(SecretText::Refuse, "the line", &checked, None)?;
+    Ok(text)
+}
+
+fn reorders_text(c: char) -> bool {
+    matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Reported {
     pub state: Option<State>,
@@ -168,6 +210,7 @@ pub struct Reported {
     pub conversation: Option<String>,
     pub inbox: Option<String>,
     pub login: Option<LoginFailed>,
+    pub doing: Option<DoingLine>,
 }
 
 impl Reported {
@@ -181,6 +224,9 @@ impl Reported {
         let r = self;
         for line in text.lines() {
             let Ok(s) = serde_json::from_str::<Signal>(line) else {
+                if let Ok(said) = serde_json::from_str::<DoingLine>(line) {
+                    r.doing = Some(said);
+                }
                 continue;
             };
             r.state = Some(s.state);

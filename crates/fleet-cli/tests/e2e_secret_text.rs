@@ -3,7 +3,7 @@ mod support;
 use std::fs;
 
 use serde_json::{Value, json};
-use support::{Env, FORGE_HOST, Run, change_request, object, task};
+use support::{Env, FORGE_HOST, Run, change_request, object, task, wait};
 
 const ALLOW: &str = "--allow-secret-shape";
 
@@ -203,4 +203,25 @@ fn hashes_ids_and_code_are_not_taken_for_tokens() {
                  or AKIAIOSFODNN7EXAMPLE as the placeholder.";
     env.apply(with(task("t", true), "/spec/brief", json!(brief)))
         .ok();
+}
+
+#[test]
+fn the_line_on_what_a_worker_does_never_holds_a_known_token_shape() {
+    let env = Env::new("secret-doing");
+    briefed(&env, "t");
+    let session = env.host().session(&env.session_key("t")).unwrap().unwrap();
+    let file = session.env["FLEET_SIGNAL_FILE"].clone();
+    let line = format!("Pushing with {}", made_up_token());
+
+    let mut cmd = env.command(&["signal", "doing", &line]);
+    cmd.env("FLEET_SIGNAL_FILE", &file);
+    let run = wait(cmd.spawn().expect("fleet signal"));
+    refused(&env, &run, "the line");
+
+    let written_by_hand = json!({"doing": line, "seq": 1}).to_string();
+    fs::write(&file, format!("{written_by_hand}\n")).expect("signal file");
+    env.reconcile().ok();
+    let task = env.get("t");
+    assert!(task["status"]["doing"].is_null(), "{task:#}");
+    assert!(!task.to_string().contains(&made_up_token()));
 }

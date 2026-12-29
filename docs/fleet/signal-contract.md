@@ -59,6 +59,17 @@ Use these rules:
 - Until the agent sends a state, Fleet shows `unknown`. Fleet never guesses
   `idle`.
 
+## What the worker does now
+
+`fleet signal doing "TEXT"` is for the worker, not for a hook. The worker
+runs it when its step changes. It appends one line that holds the text and no
+state, so the last state stays. An older Fleet ignores that line. See
+[Session](resources/session.md#what-the-worker-does-now) for its rules.
+
+Unlike a hook, this command reads nothing from its standard input. It exits 1
+when the text is empty, too long, or holds a control character or a known
+token shape.
+
 ## Payload
 
 The payload is the hook's JSON object. Fleet reads two kinds of field from

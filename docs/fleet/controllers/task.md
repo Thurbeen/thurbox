@@ -606,7 +606,10 @@ reports its state. Each spawn gets `FLEET_SIGNAL_FILE` in its environment:
 `<data dir>/signals/<session key>.jsonl` for a session on this machine. The
 agent's [harness profile](#harness-profiles) installs hooks that run
 `fleet signal <state>`, which appends one JSON line to that file and does
-nothing when the variable is unset:
+nothing when the variable is unset. The worker itself runs
+`fleet signal doing "TEXT"`
+([what the worker does now](../resources/session.md#what-the-worker-does-now)).
+The hooks report these states:
 
 | State | Claude Code hook | Codex | Means |
 | --- | --- | --- | --- |

@@ -1,6 +1,8 @@
 use fleet_api::condition::ConditionStatus;
-use fleet_api::plan::{Action, EffectOutcome, Observations, Plan, Probe, Receipt};
+use fleet_api::plan::{Action, EffectOutcome, Intent, Observations, Plan, Probe, Receipt};
+use fleet_api::result::{Outcome, TaskResult};
 use fleet_api::runtime::{Activity, TrustGap, WorkspaceTrust};
+use fleet_api::signal::{Doing, DoingLine, Reported, State};
 use fleet_api::task::{Phase, SessionRef, SessionState, TaskStatus};
 use fleet_api::{Object, Observation};
 use fleet_controllers::{
@@ -3147,4 +3149,130 @@ fn a_restart_of_a_harness_no_profile_names_is_held() {
     assert_eq!(cond(&st, "NeedsAttention").reason, "HarnessUnknown");
     assert_eq!(st.restarts, 0);
     assert_eq!(st.restart_request_answered, None);
+}
+
+fn says(seq: u64, text: &str) -> Observations {
+    Observations {
+        find: live(),
+        signals: Some(Observation::Known(Reported {
+            state: Some(State::Working),
+            doing: Some(DoingLine {
+                doing: text.into(),
+                seq,
+            }),
+            ..Reported::default()
+        })),
+        ..Observations::default()
+    }
+}
+
+fn doing(seq: u64, text: &str) -> Option<Doing> {
+    Some(Doing {
+        text: text.into(),
+        at: NOW,
+        seq,
+    })
+}
+
+fn on_generation(brief: u64, result: Option<u64>) -> impl FnOnce(&mut TaskStatus) {
+    move |st| {
+        st.brief = Some(fleet_api::task::BriefRecord {
+            key: "task/t/u7/brief".into(),
+            generation: brief,
+            recovered: false,
+        });
+        st.result = result.map(|generation| TaskResult {
+            outcome: Outcome::Shipped,
+            generation,
+            summary: String::new(),
+            artifacts: Vec::new(),
+            outputs: Default::default(),
+        });
+    }
+}
+
+#[test]
+fn a_line_keeps_the_time_fleet_first_read_it() {
+    let obj = briefed_with(&[], on_generation(1, None));
+    let (_, st) = run(&obj, says(5, "Writing the docs"));
+    assert_eq!(st.doing, doing(5, "Writing the docs"));
+    let again = task(true, Some(st));
+    let (_, st) = run_at(&again, says(5, "Writing the docs"), NOW + 60_000);
+    assert_eq!(st.doing, doing(5, "Writing the docs"));
+}
+
+#[test]
+fn a_line_no_pass_read_before_the_result_does_not_come_back_after_an_amendment() {
+    let key = "task/t/u7/amend/2";
+    let mut obj = briefed_with(&[key], |st| {
+        on_generation(1, Some(1))(st);
+        st.doing = doing(5, "Testing");
+    });
+    let (_, st) = run(&obj, Observations::default());
+    assert_eq!((st.doing.clone(), st.retired_doing), (None, 5));
+    obj.status = serde_json::to_value(&st).unwrap();
+    let (plan, st) = run(
+        &obj,
+        Observations {
+            lost: Some(Observation::Known(false)),
+            ready: Some(Observation::Known(true)),
+            paused: Some(Observation::Known(false)),
+            ..says(9, "Opening the change")
+        },
+    );
+    assert_eq!(plan.effects.len(), 1, "this pass sends: {plan:#?}");
+    assert_eq!((st.doing.clone(), st.retired_doing), (None, 9));
+
+    let amended = briefed_with(&[], |amended| {
+        on_generation(2, Some(1))(amended);
+        amended.retired_doing = st.retired_doing;
+    });
+    let (_, st) = run(&amended, says(9, "Opening the change"));
+    assert_eq!(st.doing, None);
+    let (_, st) = run(&amended, says(12, "Writing the docs"));
+    assert_eq!(st.doing, doing(12, "Writing the docs"));
+}
+
+#[test]
+fn a_line_written_while_the_amendment_waits_for_its_proof_is_not_retired() {
+    let key = "task/t/u7/amend/2";
+    let obj = briefed_with(&[key], |st| {
+        on_generation(1, Some(1))(st);
+        st.doing = doing(9, "Opening the change");
+        st.intents.insert(
+            key.into(),
+            Intent {
+                action: "send".into(),
+                at: NOW,
+                generation: 2,
+            },
+        );
+    });
+    let (_, st) = run(&obj, says(12, "Writing the docs"));
+    assert_eq!((st.doing, st.retired_doing), (None, 9));
+}
+
+#[test]
+fn only_a_fresh_restart_ends_the_line() {
+    for (fresh, want) in [(true, None), (false, doing(9, "Testing"))] {
+        let obj = briefed_with(&[], |st| {
+            on_generation(1, None)(st);
+            st.conversation = Some("c1".into());
+            st.doing = doing(5, "Reading");
+            st.restart_requested = Some(fleet_api::task::RestartRequest { at: NOW - 5, fresh });
+        });
+        let (_, st) = run(
+            &obj,
+            Observations {
+                lost: Some(Observation::Known(false)),
+                paused: Some(Observation::Known(false)),
+                ..says(9, "Testing")
+            },
+        );
+        assert_eq!(st.restarts, 1);
+        assert_eq!(st.doing, want, "fresh {fresh}");
+        let restarted = task(true, Some(st));
+        let (_, st) = run(&restarted, says(9, "Testing"));
+        assert_eq!(st.doing, want, "fresh {fresh}");
+    }
 }

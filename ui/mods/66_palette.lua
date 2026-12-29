@@ -885,12 +885,13 @@ local function session_preview(session, width)
     rows[#rows + 1] = line({ { text = "Context", style = { fg = theme.muted } } })
     rows[#rows + 1] = gauge(reported.context_used_percent, width)
   end
-  if session.activity or session.notification then
+  local now = session.notification or session.doing or session.activity
+  if now then
     rows[#rows + 1] = line({})
     rows[#rows + 1] = line({ { text = "Now", style = { fg = theme.muted } } })
     rows[#rows + 1] = line({
       {
-        text = widgets.truncate(session.notification or session.activity, width),
+        text = widgets.truncate(now, width),
         style = { fg = theme.text },
       },
     })

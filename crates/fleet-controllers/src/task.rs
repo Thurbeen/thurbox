@@ -8,6 +8,7 @@ use fleet_api::plan::{
     effect_key,
 };
 use fleet_api::runtime::{Activity, TrustGap, WorkspaceTrust};
+use fleet_api::signal::{Doing, DoingLine, doing_text};
 use fleet_api::store::FieldManager;
 use fleet_api::task::{
     self, BriefRecord, Phase, RestartRequest, SessionRef, SessionState, TaskSpec, TaskStatus,
@@ -242,6 +243,7 @@ impl TaskController {
         };
         r.st.observed_generation = r.generation;
         r.record_login();
+        r.record_doing();
         if input.task.is_deleting() {
             r.release();
         } else {
@@ -297,6 +299,41 @@ impl Pass<'_, '_> {
             generation,
             now,
         );
+    }
+
+    fn record_doing(&mut self) {
+        if result_current(&self.st) {
+            let sent = next_entry(&self.st).is_some_and(|e| self.st.intents.contains_key(&e.key));
+            self.retire_doing_through(self.reported_doing().filter(|_| !sent));
+            return;
+        }
+        let Some(said) = self.reported_doing() else {
+            return;
+        };
+        let known = self.st.doing.as_ref().map_or(0, |d| d.seq);
+        if said.seq <= known.max(self.st.retired_doing) {
+            return;
+        }
+        if let Ok(text) = doing_text(&said.doing) {
+            self.st.doing = Some(Doing {
+                text,
+                seq: said.seq,
+                at: self.now(),
+            });
+        }
+    }
+
+    fn reported_doing(&self) -> Option<DoingLine> {
+        match &self.input.observations.signals {
+            Some(Observation::Known(reported)) => reported.doing.clone(),
+            _ => None,
+        }
+    }
+
+    fn retire_doing_through(&mut self, reported: Option<DoingLine>) {
+        let stored = self.st.doing.take().map_or(0, |d| d.seq);
+        let reported = reported.map_or(0, |d| d.seq);
+        self.st.retired_doing = self.st.retired_doing.max(stored).max(reported);
     }
 
     fn observe_session(&mut self) {
@@ -1505,6 +1542,7 @@ impl Pass<'_, '_> {
                     );
                     self.needs_attention(CANNOT_RESUME, why);
                     self.st.retired_conversation = self.st.conversation.take();
+                    self.retire_doing_through(self.reported_doing());
                     self.st.revive_attempts = 0;
                     self.restarted(true);
                 } else if self.started_revives_left_lost() {
@@ -1770,6 +1808,7 @@ impl Pass<'_, '_> {
         self.st.idle_since = None;
         self.st.restart_retired = false;
         let conversation = if request.fresh {
+            self.retire_doing_through(self.reported_doing());
             if let Some(old) = self.st.conversation.take() {
                 self.st.retired_conversation = Some(old);
                 self.st.restart_retired = true;
