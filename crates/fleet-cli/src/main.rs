@@ -18,15 +18,16 @@ use fleet_api::forge::Forge;
 use fleet_api::gateway::Gateway;
 use fleet_api::result::{Outcome, TaskResult};
 use fleet_api::runtime::Runtime;
+use fleet_api::secret_text::SecretText;
 use fleet_api::workflow::{WorkflowSpec, WorkflowStatus};
 use fleet_api::{API_VERSION, Object, Observation, Store, StoreError};
 use fleet_forge::{ForgeHosts, HostConfig, HostKind};
 use fleet_gateway::{GatewayAccounts, Platform, account_digest, listener_account};
 use fleet_manager::{
-    AmendRequest, Amended, DeclareOutcome, GatewaySide, Manager, Resolution, RunOptions, Sent,
-    amend, apply, apply_change_request, apply_conversation, beat, declare, declare_change_request,
-    delete, delete_task_now, keep_alive, label, list_events, pause, publish_event, receive,
-    record_result, resolve_inbox, restart, send, wake,
+    AmendRequest, Amended, DeclareOutcome, GatewaySide, Manager, Message, Resolution, RunOptions,
+    Sent, amend, apply, apply_change_request, apply_conversation, beat, declare,
+    declare_change_request, delete, delete_task_now, keep_alive, label, list_events, pause,
+    publish_event, receive, record_result, refuse_new_secrets, resolve_inbox, restart, send, wake,
 };
 use fleet_runtime::{ExecProgram, ExecRuntime, FakeHost, FakeRuntime, FileSignals};
 use fleet_store::manager::{ManagerLock, ManagerRecord, ManagerState};
@@ -52,6 +53,15 @@ struct Cli {
     data_dir: Option<PathBuf>,
     #[command(subcommand)]
     command: Command,
+}
+
+#[derive(Debug, clap::Args)]
+struct SecretFlag {
+    #[arg(
+        help = "Store text that looks like a known token: you read it and it is no secret. Refused inside a Task"
+    )]
+    #[arg(long)]
+    allow_secret_shape: bool,
 }
 
 #[derive(Debug, Subcommand)]
@@ -93,6 +103,8 @@ enum Command {
         )]
         #[arg(long)]
         create_only: bool,
+        #[command(flatten)]
+        secrets: SecretFlag,
     },
     #[command(about = "Print one resource as JSON")]
     Get { kind: String, name: String },
@@ -128,6 +140,8 @@ enum Command {
         #[arg(help = "The whole result as a JSON file instead of the flags above")]
         #[arg(long, conflicts_with_all = ["generation", "outcome", "summary", "artifacts", "outputs"])]
         file: Option<PathBuf>,
+        #[command(flatten)]
+        secrets: SecretFlag,
     },
     #[command(
         about = "The worker's declaration: the change it opened, or any fact as a JSON object with a `kind`"
@@ -142,6 +156,8 @@ enum Command {
         #[arg(help = "Any JSON object with a string `kind`, appended as is")]
         #[arg(long, value_name = "OBJECT")]
         json: Option<String>,
+        #[command(flatten)]
+        secrets: SecretFlag,
     },
     #[command(
         about = "Queue a message for a Task's session; the controller delivers it on its next pass"
@@ -175,6 +191,8 @@ enum Command {
         #[arg(help = "A thread this message continues, by id; it opens the thread again")]
         #[arg(long, value_name = "THREAD", conflicts_with_all = ["answers", "retry", "drop"])]
         thread: Option<String>,
+        #[command(flatten)]
+        secrets: SecretFlag,
         #[arg(help = "Print the appended inbox entry, or the amendment an answer became, as JSON")]
         #[arg(long)]
         json: bool,
@@ -228,6 +246,8 @@ enum Command {
         #[arg(help = "Refuse unless the Task is at this generation")]
         #[arg(long, value_name = "N")]
         if_generation: Option<u64>,
+        #[command(flatten)]
+        secrets: SecretFlag,
         #[arg(help = "Print what was appended as JSON")]
         #[arg(long)]
         json: bool,
@@ -851,6 +871,12 @@ impl From<StoreError> for Failure {
                 exit::ERROR,
                 Some("see docs/fleet/contracts.md for what this build serves"),
             ),
+            StoreError::SecretText { .. } => (
+                exit::ERROR,
+                Some(
+                    "leave the secret out and ask a person for access. A person who sees that it is no secret can run the command again with --allow-secret-shape",
+                ),
+            ),
             StoreError::Full(_) => (
                 exit::ERROR,
                 Some("nothing was written; free space on that disk and run the command again"),
@@ -861,6 +887,22 @@ impl From<StoreError> for Failure {
             code,
             message: e.to_string(),
             hint: hint.map(str::to_string),
+        }
+    }
+}
+
+impl SecretFlag {
+    fn policy(&self) -> Result<SecretText, Failure> {
+        let inside_a_task =
+            std::env::var_os(fleet_api::signal::TASK_ENV).is_some_and(|task| !task.is_empty());
+        match (self.allow_secret_shape, inside_a_task) {
+            (false, _) => Ok(SecretText::Refuse),
+            (true, false) => Ok(SecretText::AllowedByAPerson),
+            (true, true) => Err(Failure {
+                code: exit::ERROR,
+                message: "--allow-secret-shape is refused inside a Task".into(),
+                hint: Some("reword the text, or ask a person to run the command".into()),
+            }),
         }
     }
 }
@@ -1397,7 +1439,11 @@ fn run(cli: Cli) -> Result<(), Failure> {
             file,
             json,
             create_only,
-        } => cmd_apply(store, &config, &file, json, create_only),
+            secrets,
+        } => {
+            let secrets = secrets.policy()?;
+            cmd_apply(store, &config, &file, json, create_only, secrets)
+        }
         Command::Get { kind, name } => {
             let obj = get(store, &served_kind(store, &kind)?, &name)?;
             print_json(&serde_json::to_value(&obj).map_err(|e| fail(e.to_string()))?);
@@ -1422,7 +1468,9 @@ fn run(cli: Cli) -> Result<(), Failure> {
             artifacts,
             outputs,
             file,
+            secrets,
         } => {
+            let secrets = secrets.policy()?;
             let result = match file {
                 Some(f) => {
                     let what = f.display().to_string();
@@ -1432,7 +1480,7 @@ fn run(cli: Cli) -> Result<(), Failure> {
                 }
                 None => result_from_flags(generation, outcome, summary, artifacts, outputs)?,
             };
-            let outcome = record_result(store, &task, result)?;
+            let outcome = record_result(store, &task, result, secrets)?;
             println!(
                 "Task/{task} result {}",
                 if outcome == fleet_manager::ResultOutcome::Recorded {
@@ -1447,7 +1495,11 @@ fn run(cli: Cli) -> Result<(), Failure> {
             task,
             change_request,
             json,
-        } => cmd_declare(store, &config, &task, change_request, json),
+            secrets,
+        } => {
+            let secrets = secrets.policy()?;
+            cmd_declare(store, &config, &task, change_request, json, secrets)
+        }
         Command::Send {
             task,
             text,
@@ -1457,8 +1509,10 @@ fn run(cli: Cli) -> Result<(), Failure> {
             about,
             anchor,
             thread,
+            secrets,
             json,
         } => {
+            let secrets = secrets.policy()?;
             let target = match (about, thread) {
                 (Some(spec), _) => Some(ThreadTarget::about(&spec, anchor).map_err(fail)?),
                 (None, Some(id)) => Some(ThreadTarget::Thread(id)),
@@ -1483,9 +1537,12 @@ fn run(cli: Cli) -> Result<(), Failure> {
                     &SystemClock,
                     &task,
                     &current_user(),
-                    &text,
-                    &answers,
-                    target.as_ref(),
+                    &Message {
+                        text: &text,
+                        answers: &answers,
+                        thread: target.as_ref(),
+                        secrets,
+                    },
                 )?,
                 (None, None, None) => return Err(fail("give a message, --retry or --drop")),
             };
@@ -1533,6 +1590,7 @@ fn run(cli: Cli) -> Result<(), Failure> {
             reason,
             outputs,
             if_generation,
+            secrets,
             json,
         } => {
             let text = match (text, file) {
@@ -1556,6 +1614,7 @@ fn run(cli: Cli) -> Result<(), Failure> {
                     .map(|(i, o)| parse_output_decl(i + 1, o))
                     .collect::<Result<_, _>>()?,
                 if_generation,
+                secrets: secrets.policy()?,
                 ..AmendRequest::default()
             };
             let done = amend(store, &SystemClock, &task, &current_user(), &request)?;
@@ -3458,7 +3517,7 @@ fn default_task_config(store: &dyn Store) -> Result<(), Failure> {
         "spec": {"pauseAfterMs": DEFAULT_PAUSE_AFTER_MS},
     }))
     .map_err(|e| fail(e.to_string()))?;
-    match fleet_manager::verbs::apply(store, obj, &BTreeSet::new(), true) {
+    match fleet_manager::verbs::apply(store, obj, &BTreeSet::new(), true, SecretText::Refuse) {
         Ok(_) | Err(StoreError::AlreadyExists(_)) => Ok(()),
         Err(e) => Err(e.into()),
     }
@@ -3740,6 +3799,7 @@ fn cmd_declare(
     task: &str,
     change_request: Option<String>,
     json: Option<String>,
+    secrets: SecretText,
 ) -> Result<(), Failure> {
     match (change_request, json) {
         (Some(url), None) => {
@@ -3748,7 +3808,7 @@ fn cmd_declare(
                 message: "a change needs a [forge] section naming its host".into(),
                 hint: Some("add [forge.hosts] with the change's host to the config file".into()),
             })?;
-            let declared = declare_change_request(store, &forge, task, &url)?;
+            let declared = declare_change_request(store, &forge, task, &url, secrets)?;
             println!(
                 "Task/{task} declared ChangeRequest/{} ({}; {})",
                 declared.change_request,
@@ -3773,7 +3833,7 @@ fn cmd_declare(
                 .and_then(Value::as_str)
                 .unwrap_or("?")
                 .to_string();
-            let outcome = declare(store, task, item)?;
+            let outcome = declare(store, task, item, secrets)?;
             println!(
                 "Task/{task} declared {kind} ({})",
                 if outcome == DeclareOutcome::Declared {
@@ -3876,6 +3936,7 @@ fn cmd_apply(
     file: &Path,
     json_out: bool,
     create_only: bool,
+    secrets: SecretText,
 ) -> Result<(), Failure> {
     let bytes = read_input(file)?;
     let doc: Value = serde_json::from_slice(&bytes)
@@ -3894,6 +3955,15 @@ fn cmd_apply(
     for (i, item) in items.into_iter().enumerate() {
         let obj: Object = fleet_api::validate::parse(&format!("item {i}"), &item).map_err(fail)?;
         objs.push(obj);
+    }
+    let named_by_its_adapter = [
+        fleet_api::change_request::KIND,
+        fleet_api::conversation::KIND,
+    ];
+    for obj in &objs {
+        if !named_by_its_adapter.contains(&obj.kind.as_str()) {
+            refuse_new_secrets(store, obj, &obj.metadata.name, secrets)?;
+        }
     }
     let task_config = |obj: &Object| {
         let name = obj.spec["configRef"]["name"]
@@ -3984,6 +4054,7 @@ fn cmd_apply(
                 section,
                 obj,
                 create_only,
+                secrets,
             )
             .map_err(refused)?
         } else if obj.kind == fleet_api::change_request::KIND {
@@ -3996,10 +4067,16 @@ fn cmd_apply(
                     ),
                 })?);
             }
-            apply_change_request(store, forge.as_ref().expect("opened"), obj, create_only)
-                .map_err(refused)?
+            apply_change_request(
+                store,
+                forge.as_ref().expect("opened"),
+                obj,
+                create_only,
+                secrets,
+            )
+            .map_err(refused)?
         } else {
-            apply(store, obj, &policies, create_only).map_err(refused)?
+            apply(store, obj, &policies, create_only, secrets).map_err(refused)?
         };
         let key = stored.key();
         if json_out {

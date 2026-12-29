@@ -98,6 +98,8 @@ pub enum StoreError {
     Precondition(String),
     #[error("could not tell: {0}")]
     Unknown(String),
+    #[error("{at} holds a {shape} token; it was not written")]
+    SecretText { at: String, shape: String },
     #[error("disk full at {0}")]
     Full(String),
 }

@@ -455,7 +455,13 @@ impl Migration {
                 .unwrap_or_default();
         for obj in std::mem::take(&mut self.objects) {
             let key = obj.key();
-            match fleet_manager::verbs::apply(&store, obj, &policies, true) {
+            match fleet_manager::verbs::apply(
+                &store,
+                obj,
+                &policies,
+                true,
+                fleet_api::secret_text::SecretText::AllowedByAPerson,
+            ) {
                 Ok(_) => {}
                 Err(StoreError::Invalid(why)) => {
                     let named = format!("{key}:");

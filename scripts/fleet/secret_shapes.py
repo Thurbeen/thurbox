@@ -1,0 +1,165 @@
+import json
+import re
+import sys
+import tomllib
+
+NAMED_WITHOUT_A_MARKED_PREFIX = {
+    "atlassian-api-token",
+    "aws-amazon-bedrock-api-key-long-lived",
+    "aws-access-token",
+    "cloudflare-api-key.2",
+    "cloudflare-origin-ca-key",
+    "databricks-api-token",
+    "doppler-api-token",
+    "dynatrace-api-token",
+    "gcp-api-key",
+    "gcp-gemini-api",
+    "github-app-token",
+    "gitlab-pat",
+    "hashicorp-tf-api-token",
+    "heroku-api-key-v2",
+    "jwt",
+    "mailersend-api-token",
+    "sendgrid-api-token",
+    "slack-legacy-token",
+    "slack-legacy-workspace-token",
+    "slack-user-token",
+    "slack-webhook-url",
+    "stripe-access-token",
+    "tavily-api-key",
+    "twilio-api-key",
+    "vault-batch-token",
+    "vault-service-token",
+}
+NOT_IN_BETTERLEAKS_YET = [
+    {
+        "id": "github-app-stateless-token",
+        "regex": r"ghs_[0-9]+_ey[A-Za-z0-9_-]{17,}\.ey[A-Za-z0-9_-]{17,}\.[A-Za-z0-9_-]{10,}",
+        "keywords": ["ghs_"],
+        "confidence": "high",
+        "filter": 'entropy(finding["secret"]) <= 3.0',
+    },
+]
+QUOTED_END = r"""(?:\\?['"\x60]|[\s;)]|\\[nr]|$)"""
+PROSE_END = r"(?:[^A-Za-z0-9_-]|$)"
+
+
+def fixed_prefix(regex):
+    body = re.sub(r"^(\(\?i\))?(\\b)?(\((\?:|\?i:)?)?", "", regex)
+    return re.match(r"(?:[A-Za-z0-9_\-:/]|\\\.)*", body).group(0)
+
+
+def is_known_shape(rule):
+    if re.search(r"(-id|public-key)(\.\d+)?$", rule["id"]):
+        return False
+    if rule.get("confidence") != "high" or "path" in rule or "regex" not in rule:
+        return False
+    prefix = fixed_prefix(rule["regex"])
+    marked = len(prefix) >= 3 and re.search(r"[_\-:/]", prefix) and not prefix.startswith("http")
+    return bool(marked) or rule["id"] in NAMED_WITHOUT_A_MARKED_PREFIX
+
+
+def keywords(rule):
+    words = [word.lower() for word in rule.get("keywords", [])]
+    prefix = fixed_prefix(rule["regex"]).replace("\\", "").lower()
+    if len(prefix) >= 2 and not any(word in prefix for word in words):
+        words.append(prefix)
+    return words
+
+
+STRING = r'`[^`]*`|"(?:[^"\\]|\\.)*"'
+STRINGS = rf"\[\s*(?:(?:{STRING})\s*,?\s*)*\]"
+ENTROPY = r'entropy\(finding\["secret"\]\) <=? ([\d.]+)'
+MATCHES = rf'(!?)matchesAny\(finding\["secret"\], ({STRINGS})\)'
+CONTAINS = rf'containsAny\(finding\["secret"\], ({STRINGS})\)'
+NOT_FOR_TEXT = rf'tokenRatio\(finding\["secret"\]\) >= [\d.]+|matchesAny\(attributes\["path"\], {STRINGS}\)'
+
+
+def strings(listed):
+    return [s[1:-1] if s[0] == "`" else json.loads(s) for s in re.findall(STRING, listed)]
+
+
+def read_filter(rule_id, text):
+    entropy, placeholders, required = 0.0, [], []
+    rest = text.strip()
+    while rest.startswith("(") and rest.endswith(")"):
+        rest = rest[1:-1].strip()
+    while rest:
+        if found := re.match(ENTROPY, rest):
+            entropy = float(found.group(1))
+        elif found := re.match(MATCHES, rest):
+            (required if found.group(1) else placeholders).extend(strings(found.group(2)))
+        elif found := re.match(CONTAINS, rest):
+            placeholders.extend(f"(?i){re.escape(t)}" for t in strings(found.group(1)))
+        elif not (found := re.match(NOT_FOR_TEXT, rest)):
+            sys.exit(f"{rule_id}: a filter this script cannot read: {rest[:120]}")
+        rest = rest[found.end() :].strip()
+        if rest and not rest.startswith("||"):
+            sys.exit(f"{rule_id}: a filter this script cannot read: {rest[:120]}")
+        rest = rest[2:].strip()
+    return entropy, placeholders, required
+
+
+def as_go_reads_it(regex):
+    out, in_class, i = [], False, 0
+    while i < len(regex):
+        pair = regex[i : i + 2]
+        if pair == r"\b" and not in_class:
+            out.append(r"(?-u:\b)")
+            i += 2
+            continue
+        if pair[0] == "{" and not in_class and not re.match(r"\{\d+(,\d*)?\}", regex[i:]):
+            out.append(r"\{")
+            i += 1
+            continue
+        ascii_class = {r"\w": "0-9A-Za-z_", r"\d": "0-9"}.get(pair)
+        if ascii_class:
+            out.append(ascii_class if in_class else f"[{ascii_class}]")
+        elif pair[0] == "\\":
+            out.append(pair)
+        else:
+            in_class = {"[": True, "]": False}.get(pair[0], in_class)
+            out.append(pair[0])
+            i -= 1
+        i += 2
+    return "".join(out)
+
+
+def literal(text):
+    return "'''" + text + "'''" if "'''" not in text else json.dumps(text)
+
+
+def print_patterns(name, patterns):
+    if patterns:
+        print(f"{name} = [")
+        for pattern in patterns:
+            print(f"  {literal(as_go_reads_it(pattern))},")
+        print("]")
+
+
+def main(version, config_path, license_path):
+    with open(config_path, "rb") as handle:
+        config = tomllib.load(handle)
+    with open(license_path, encoding="utf-8") as handle:
+        notice = handle.read().strip()
+    print('pub(super) const SHAPES: &str = r####"')
+    print(f"# Generated by scripts/fleet/update-secret-shapes.sh from Betterleaks {version}.")
+    print("# https://github.com/betterleaks/betterleaks")
+    print("#")
+    for line in notice.splitlines():
+        print(f"# {line}".rstrip())
+    print(f'\nversion = "{version}"')
+    print_patterns("placeholders", read_filter("the global filter", config["filter"])[1])
+    for rule in filter(is_known_shape, config["rules"] + NOT_IN_BETTERLEAKS_YET):
+        entropy, placeholders, required = read_filter(rule["id"], rule.get("filter", ""))
+        print("\n[[shapes]]")
+        print(f'id = "{rule["id"]}"')
+        print(f"regex = {literal(as_go_reads_it(rule['regex'].replace(QUOTED_END, PROSE_END)))}")
+        print(f"keywords = {json.dumps(keywords(rule))}")
+        print(f"entropy = {entropy}")
+        print_patterns("placeholders", placeholders)
+        print_patterns("required", required)
+    print('"####;')
+
+
+main(*sys.argv[1:])

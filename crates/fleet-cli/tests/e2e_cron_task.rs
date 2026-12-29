@@ -73,7 +73,14 @@ impl World {
 
     fn apply(&self, doc: Value) {
         let obj = serde_json::from_value(doc).expect("an object");
-        fleet_manager::apply(&self.store, obj, &Default::default(), false).expect("applied");
+        fleet_manager::apply(
+            &self.store,
+            obj,
+            &Default::default(),
+            false,
+            Default::default(),
+        )
+        .expect("applied");
     }
 
     fn cron_task(&self, name: &str) -> Value {

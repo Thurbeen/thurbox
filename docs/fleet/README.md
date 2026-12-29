@@ -223,6 +223,7 @@ running:
 | [architecture.md](architecture.md) | The crates, their boundaries and ports, persistence, workspaces, views |
 | [contracts.md](contracts.md) | What each part guarantees, and which tests hold it to that |
 | [artifact.md](artifact.md) | Artifacts and threads: a plan, design, doc or report a worker declares, and the feedback on it |
+| [secrets.md](secrets.md) | Secrets in text: what Fleet refuses, how to get past a wrong alarm, how to remove a stored secret |
 | [attention.md](attention.md) | `fleet attention`: the list of places where a person must act |
 | [configuration.md](configuration.md) | `fleet init`, `fleet up`, every `config.toml` field, the environment file |
 | [integration.md](integration.md) | `fleet integration`: the hooks Fleet installs for an agent that takes none at launch |
