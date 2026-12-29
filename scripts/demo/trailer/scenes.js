@@ -318,7 +318,7 @@ window.setup = async () => {
     const [name, second] = line.split(' ');
     M[name] = Number(second);
   }
-  mark = (await (await fetch('logo-mark.svg')).text()).replace(
+  mark = (await (await fetch('mark-dark.svg')).text()).replace(
     '<svg',
     '<svg style="width:100%;height:100%"',
   );

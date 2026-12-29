@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'website/**'
+      - 'brand/**'
       - 'eleventy.config.js'
       - 'package.json'
       - 'package-lock.json'

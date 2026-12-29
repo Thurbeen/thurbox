@@ -2,8 +2,10 @@
 
 <div align="center">
   <picture>
-    <source media="(prefers-reduced-motion: reduce)" srcset="./website/assets/logo-mark.svg">
-    <img src="./website/assets/logo-mark-boot.svg" alt="thurbox" width="128" height="128">
+    <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="brand/mark-dark.svg">
+    <source media="(prefers-reduced-motion: reduce)" srcset="brand/mark-light.svg">
+    <source media="(prefers-color-scheme: dark)" srcset="brand/mark-animated-dark.svg">
+    <img src="brand/mark-animated-light.svg" alt="thurbox" width="128" height="128">
   </picture>
 </div>
 

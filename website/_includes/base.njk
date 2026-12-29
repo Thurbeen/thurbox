@@ -45,7 +45,7 @@ hasOwnMain: false
       }
     </script>
 
-    <link rel="icon" href="{{ root }}/assets/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="{{ root }}/assets/brand/icon.svg" type="image/svg+xml" />
     <link
       rel="preload"
       href="{{ root }}/assets/fonts/press-start-2p-400.woff2"
@@ -69,7 +69,7 @@ hasOwnMain: false
     <a class="skip-link" href="#main-content">Skip to content</a>
     <nav class="nav{% if navScrolled %} scrolled{% endif %}" id="nav">
       <!-- prettier-ignore -->
-      <a href="{{ root }}/index.html" class="nav-brand"><img src="{{ root }}/assets/logo-mark.svg" alt="" class="nav-brand-mark" width="26" height="26" /><span>thur<span class="nav-brand-accent">box</span></span></a>
+      <a href="{{ root }}/index.html" class="nav-brand"><picture><source media="(prefers-color-scheme: dark)" srcset="{{ root }}/assets/brand/mark-dark.svg" /><img src="{{ root }}/assets/brand/mark-light.svg" alt="" class="nav-brand-mark" width="26" height="26" /></picture><span>thur<span class="nav-brand-accent">box</span></span></a>
       <button
         class="hamburger"
         id="hamburger"
