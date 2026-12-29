@@ -43,7 +43,7 @@ impl Terminal {
     }
 }
 
-const MARK_OF_FLEETS_OWN_CALLS: &str = "FLEET_TASK";
+pub const MARK_OF_FLEETS_OWN_CALLS: &str = "FLEET_TASK";
 
 impl Core {
     pub fn connect(session: Option<&str>) -> Result<Core, Failure> {

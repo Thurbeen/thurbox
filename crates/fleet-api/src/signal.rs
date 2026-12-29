@@ -14,6 +14,10 @@ pub const TASK_ENV: &str = "FLEET_TASK";
 
 pub const TASK_UID_ENV: &str = "FLEET_TASK_UID";
 
+pub fn acts_for_a_task() -> (String, String) {
+    (TASK_ENV.into(), "fleet".into())
+}
+
 pub const MAX_LINE: usize = 4096;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

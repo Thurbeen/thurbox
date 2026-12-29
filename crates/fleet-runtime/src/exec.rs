@@ -203,7 +203,7 @@ impl ExecProgram {
             .stdin(request);
         spec.output_limit = Some(ANSWER_CAP);
         if verb != VERB_THAT_LEAVES_A_SERVER_RUNNING {
-            spec.env.push(crate::acts_for_a_task());
+            spec.env.push(fleet_api::signal::acts_for_a_task());
         }
         crate::telemetry::carry(&mut spec);
         let out = fleet_exec::run(&spec);

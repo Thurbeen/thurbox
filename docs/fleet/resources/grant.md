@@ -71,9 +71,9 @@ A Task cannot answer a Grant: not its own, not a child's, not another
 Task's. Inside a Task, Fleet refuses `allow`, `refuse`, `end`, and the
 delete of a Grant. It refuses them in what a Task can make the manager run
 too: an EnvProvider's command, the git hooks and setup steps of a workspace,
-and the agent program that Fleet starts to check a login. This is a guard
-rail and not a wall: a program that runs as your user can clear `FLEET_TASK`
-or change your own tools.
+the agent program that Fleet starts to check a login, and a plugin. This is a
+guard rail and not a wall: a program that runs as your user can clear
+`FLEET_TASK` or change your own tools.
 
 Ended and refused Grants stay in the store. A Task name can have 100 Grants
 for one service. After that, `fleet grant ask` fails until a person deletes

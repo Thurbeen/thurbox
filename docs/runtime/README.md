@@ -63,6 +63,10 @@ process per call: `<program> <verb>`, a JSON request on stdin, and on stdout
 | `browse` | no | a directory's subdirectories on the place, each marked when it is a git checkout ([browse and branches](#browse-and-branches)) |
 | `branches` | no | a repository's branches on the place and its default ([browse and branches](#browse-and-branches)) |
 
+Fleet sets `FLEET_TASK` for every verb but `start`. It tells `fleet` that the
+call acts for a Task, so a command that only a person runs is refused. A
+runtime removes it before it starts a server that outlives the call.
+
 Every verb is idempotent by key. The runtime knows no harness, Task or
 journal: pause is `pause`, resume and revive are `start` with the harness's
 resume argv, a restart is `pause` and then `start`, idle comes from agent

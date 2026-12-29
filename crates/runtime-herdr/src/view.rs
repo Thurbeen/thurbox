@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::{Value, json};
 use term_stream::{Capability, Down, Exit, Hello, Size, Up};
 
-use crate::core::PROGRAM;
+use crate::core::{MARK_OF_FLEETS_OWN_CALLS, PROGRAM};
 
 const HISTORY_LINES: u64 = 2000;
 const CONTROL: u32 = 0;
@@ -55,6 +55,7 @@ fn stream(args: &[String]) -> Result<(), String> {
         }
     };
     let mut command = Command::new(PROGRAM);
+    command.env_remove(MARK_OF_FLEETS_OWN_CALLS);
     if let Some(session) = session {
         command.env("HC_SESSION", session);
     }
