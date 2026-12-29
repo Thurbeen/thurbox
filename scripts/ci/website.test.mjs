@@ -187,26 +187,94 @@ test('the site looks for gallery changes every 10 minutes and skips a scheduled 
     assert.match(text(built(page)), /can take up to a day to appear/, page);
 });
 
-test('the README and the hero play the animated mark once, in reserved space', () => {
-  const file = 'website/assets/logo-mark-boot.svg';
+const BRAND = [
+  'icon.png',
+  'icon.svg',
+  'logo-animated-dark.svg',
+  'logo-animated-light.svg',
+  'logo-dark.svg',
+  'logo-light.svg',
+  'mark-animated-dark.svg',
+  'mark-animated-light.svg',
+  'mark-dark.svg',
+  'mark-light.svg',
+  'mark-mono.svg',
+];
+const MOVING = /@media \(prefers-reduced-motion:no-preference\)\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/;
+
+test('the brand set is whole, moves only for a reader who allows motion, and loads nothing', () => {
+  assert.deepEqual(readdirSync('brand').sort(), [...BRAND, 'README.md'].sort());
+  for (const name of BRAND.filter((file) => file.endsWith('.svg'))) {
+    const svg = readFileSync(`brand/${name}`, 'utf8');
+    assert.doesNotMatch(svg, /href|url\(|@import|<script|<foreignObject/i, `${name} loads nothing`);
+    assert.doesNotMatch(svg, /<animate|<set\b/i, `${name} moves by CSS only`);
+    const animated = name.includes('-animated-');
+    assert.equal(MOVING.test(svg), animated, `${name} ${animated ? 'moves' : 'is still'}`);
+    assert.doesNotMatch(svg.replace(MOVING, ''), /animation|transition/, `${name} is still under reduced motion`);
+  }
+  const png = readFileSync('brand/icon.png');
+  assert.equal(png.subarray(1, 4).toString(), 'PNG');
+  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [256, 256]);
+  assert.match(readFileSync('brand/README.md', 'utf8'), /github\.com\/Thurbeen\/thurbeen\.github\.io\/blob\/main\/brand\/README\.md/);
+});
+
+test('the site serves the brand set as it is in the repository, and redeploys when it changes', () => {
+  for (const name of BRAND)
+    assert.ok(readFileSync(`_site/assets/brand/${name}`).equals(readFileSync(`brand/${name}`)), `${name} is served unchanged`);
+  for (const old of ['favicon.svg', 'logo.svg', 'logo-mark.svg', 'logo-mark-boot.svg', 'logo-mark.png'])
+    assert.ok(!existsSync(`website/assets/${old}`), `${old} is gone`);
+  for (const workflow of ['pages.yml', 'ci.yml'])
+    assert.match(readFileSync(`.github/workflows/${workflow}`, 'utf8'), /^\s+- 'brand\/\*\*'$/m, `${workflow} watches brand/`);
+  const drawing = (name) => readFileSync(`brand/${name}`, 'utf8').split('\n')[1];
+  const card = readFileSync('website/assets/og-image.svg', 'utf8');
+  assert.ok(card.includes(drawing('mark-dark.svg')), 'the social card embeds the dark mark');
+  for (const outline of drawing('logo-dark.svg').replace(drawing('mark-dark.svg'), '').match(/<path [^>]*\/>/g))
+    assert.ok(card.includes(outline), 'the social card embeds the outlines of the name');
+  assert.match(
+    readFileSync('packaging/chocolatey/thurbox.nuspec', 'utf8'),
+    /<iconUrl>https:\/\/cdn\.jsdelivr\.net\/gh\/Thurbeen\/thurbox@main\/brand\/icon\.png<\/iconUrl>/,
+  );
+});
+
+const sources = (img) => [
+  ...img.parentNode.querySelectorAll('source').map((source) => [source.getAttribute('media'), source.getAttribute('srcset')]),
+  [null, img.getAttribute('src')],
+];
+
+test('the README and the hero show the animated mark on the ground of the reader, and the still one under reduced motion', () => {
   const readme = parse(readFileSync('README.md', 'utf8')).querySelector('img');
-  assert.equal(readme.getAttribute('src'), `./${file}`);
   const hero = built('index.html').querySelector('.hero img');
-  assert.equal(hero?.getAttribute('src'), 'assets/logo-mark-boot.svg');
-  for (const img of [readme, hero]) {
+  for (const [img, dir] of [
+    [readme, 'brand'],
+    [hero, 'assets/brand'],
+  ]) {
     assert.ok(img.getAttribute('width'), 'the image reserves its width');
     assert.equal(img.getAttribute('height'), img.getAttribute('width'), 'the image reserves its height');
-    const still = img.parentNode.querySelector('source[media="(prefers-reduced-motion: reduce)"]');
-    assert.match(still?.getAttribute('srcset') ?? '', /assets\/logo-mark\.svg$/, 'reduced motion gets the still mark');
+    assert.deepEqual(sources(img), [
+      ['(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)', `${dir}/mark-dark.svg`],
+      ['(prefers-reduced-motion: reduce)', `${dir}/mark-light.svg`],
+      ['(prefers-color-scheme: dark)', `${dir}/mark-animated-dark.svg`],
+      [null, `${dir}/mark-animated-light.svg`],
+    ]);
   }
+});
 
-  const svg = readFileSync(file, 'utf8');
-  assert.match(svg, /@media \(prefers-reduced-motion:reduce\)\{\[data-a\]\{animation:none\}\}/);
-  assert.doesNotMatch(svg, /infinite/, 'the animation ends');
-  assert.doesNotMatch(svg, /<script|href=|@import|url\(/i, 'the file loads nothing');
-
-  const brand = built('index.html').querySelector('.nav-brand-mark');
-  assert.match(brand?.getAttribute('src') ?? '', /\/logo-mark\.svg$/, 'the header mark is still');
+test('every page has a still mark in its header on the ground of the reader, and the brand icon in its tab', () => {
+  for (const [page, root] of [
+    ['index.html', '.'],
+    ['docs/architecture.html', '..'],
+  ]) {
+    const document = built(page);
+    assert.deepEqual(
+      sources(document.querySelector('.nav-brand-mark')),
+      [
+        ['(prefers-color-scheme: dark)', `${root}/assets/brand/mark-dark.svg`],
+        [null, `${root}/assets/brand/mark-light.svg`],
+      ],
+      page,
+    );
+    assert.equal(document.querySelector('link[rel="icon"]')?.getAttribute('href'), `${root}/assets/brand/icon.svg`, page);
+  }
 });
 
 test('homepage presents Fleet and thurbox apart, links each official mod, and stays light on commands', () => {
@@ -511,7 +579,7 @@ test('the Fleet loop diagrams are what their generator draws', () => {
 
 test('every page shows the overview in the theme of its reader', () => {
   for (const page of ['docs/architecture.html', 'docs/configuration.html', 'docs/fleet-places.html']) {
-    const picture = built(page).querySelector('picture');
+    const picture = built(page).querySelector('main picture');
     assert.equal(
       picture?.querySelector('source[media="(prefers-color-scheme: dark)"]')?.getAttribute('srcset'),
       '../assets/overview-dark.svg',

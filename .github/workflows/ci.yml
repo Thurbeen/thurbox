@@ -86,6 +86,7 @@ jobs:
               - '.github/workflows/ci.yml'
             website:
               - 'website/**'
+              - 'brand/**'
               - 'eleventy.config.js'
               - 'scripts/ci/*mods*.mjs'
               - 'scripts/ci/*gallery*.mjs'

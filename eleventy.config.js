@@ -297,6 +297,7 @@ export default function (eleventyConfig) {
   eleventyConfig.addPassthroughCopy('website/js');
   eleventyConfig.addPassthroughCopy('website/mods.schema.json');
   eleventyConfig.addPassthroughCopy('website/assets');
+  eleventyConfig.addPassthroughCopy({ 'brand/*.{svg,png}': 'assets/brand' });
   eleventyConfig.addPassthroughCopy('website/robots.txt');
   eleventyConfig.addPassthroughCopy('website/CNAME');
   eleventyConfig.addPassthroughCopy('website/llms.txt');
