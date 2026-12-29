@@ -3276,3 +3276,134 @@ fn only_a_fresh_restart_ends_the_line() {
         assert_eq!(st.doing, want, "fresh {fresh}");
     }
 }
+
+#[test]
+fn a_fresh_restart_that_started_nothing_keeps_the_line() {
+    let failures = [
+        EffectOutcome::RestartUnsupported {
+            why: "runtime r declares no pause".into(),
+        },
+        EffectOutcome::Failed {
+            why: "no process holds the session's key".into(),
+        },
+    ];
+    let seen = |seq, text| Observations {
+        lost: Some(Observation::Known(false)),
+        paused: Some(Observation::Known(false)),
+        ..says(seq, text)
+    };
+    for outcome in failures {
+        for conversation in [Some("conv-1".to_string()), None] {
+            let obj = restart_requested(true, |st| {
+                on_generation(1, None)(st);
+                st.conversation = conversation.clone();
+            });
+            let (_, mut st) = run(&obj, seen(9, "Testing"));
+            assert_eq!((st.restarts, st.doing.clone()), (1, None));
+            restart_receipt(&mut st, Observation::Known(outcome.clone()));
+            let failed = with_status(&obj, &st);
+
+            let (_, st) = run_at(&failed, seen(9, "Testing"), NOW + 1);
+            assert_eq!(cond(&st, "Restarted").status, ConditionStatus::False);
+            assert_eq!(st.doing, doing(9, "Testing"), "{outcome:?}");
+            let (_, st) = run_at(&with_status(&obj, &st), seen(9, "Testing"), NOW + 2);
+            assert_eq!(st.doing, doing(9, "Testing"), "{outcome:?}");
+
+            let (_, st) = run_at(&failed, seen(12, "Pushing"), NOW + 1);
+            assert_eq!(st.doing.map(|d| d.seq), Some(12), "{outcome:?}");
+        }
+    }
+}
+
+#[test]
+fn a_failed_fresh_restart_does_not_bring_back_a_line_a_result_ended() {
+    let obj = restart_requested(true, on_generation(1, None));
+    let seen = || Observations {
+        lost: Some(Observation::Known(false)),
+        paused: Some(Observation::Known(false)),
+        ..says(9, "Testing")
+    };
+    let (_, mut st) = run(&obj, seen());
+    assert_eq!(st.restarts, 1);
+    on_generation(1, Some(1))(&mut st);
+    restart_receipt(
+        &mut st,
+        Observation::Known(EffectOutcome::Failed {
+            why: "no process holds the session's key".into(),
+        }),
+    );
+    let (_, st) = run_at(&with_status(&obj, &st), seen(), NOW + 1);
+    assert_eq!((st.doing.clone(), st.retired_doing), (None, 9));
+    let (_, st) = run_at(&with_status(&obj, &st), seen(), NOW + 2);
+    assert_eq!(cond(&st, "Restarted").reason, "RestartFailed");
+    assert_eq!((st.doing, st.retired_doing), (None, 9));
+}
+
+#[test]
+fn a_restart_of_a_concluded_task_records_whether_its_session_runs() {
+    let cases = [
+        (
+            false,
+            Observation::Known(EffectOutcome::Restarted),
+            false,
+            (ConditionStatus::False, "Resumed"),
+        ),
+        (
+            true,
+            Observation::unknown("the answer was lost"),
+            true,
+            (ConditionStatus::True, "External"),
+        ),
+    ];
+    for (fresh, outcome, stopped, (status, reason)) in cases {
+        let obj = restart_requested(fresh, |st| {
+            on_generation(1, Some(1))(st);
+            st.phase = Phase::Concluded;
+            if !fresh {
+                set_paused(st, "Idle");
+            }
+        });
+        let (plan, mut st) = run(&obj, pause_obs(not_asked(), Observation::Known(!fresh)));
+        assert_eq!(plan.effects.len(), 1, "fresh {fresh}: {plan:#?}");
+        assert_eq!(plan.effects[0].action.name(), "restart");
+        restart_receipt(&mut st, outcome);
+        let (_, st) = run_at(
+            &with_status(&obj, &st),
+            pause_obs(not_asked(), Observation::Known(stopped)),
+            NOW + 1,
+        );
+        assert_eq!(cond(&st, "Paused").status, status, "fresh {fresh}");
+        assert_eq!(cond(&st, "Paused").reason, reason, "fresh {fresh}");
+    }
+}
+
+#[test]
+fn a_session_lost_in_a_failed_fresh_restart_is_revived_on_its_conversation_with_its_line() {
+    let obj = restart_requested(true, on_generation(1, None));
+    let seen = |lost| Observations {
+        lost: Some(Observation::Known(lost)),
+        paused: Some(Observation::Known(false)),
+        ..says(9, "Testing")
+    };
+    let (_, mut st) = run(&obj, seen(false));
+    assert_eq!((st.restarts, st.conversation.clone()), (1, None));
+    restart_receipt(
+        &mut st,
+        Observation::Known(EffectOutcome::Failed {
+            why: "no process holds the session's key".into(),
+        }),
+    );
+    let (plan, st) = run_at(&with_status(&obj, &st), seen(true), NOW + 1);
+    assert!(
+        matches!(
+            &plan.effects[..],
+            [effect] if matches!(
+                &effect.action,
+                Action::Revive { conversation: Some(c), .. } if c == "conv-1"
+            )
+        ),
+        "{plan:#?}"
+    );
+    assert_eq!(cond(&st, "Restarted").reason, "RestartFailed");
+    assert_eq!(st.doing, doing(9, "Testing"));
+}

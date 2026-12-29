@@ -124,6 +124,8 @@ fleet signal doing "Waiting for the nightly release"
   starts a new conversation. `status.retiredDoing` keeps its `seq`, and only a
   later line shows again. So an old line does not come back after an
   amendment.
+- A fresh restart that started no new conversation (`Unsupported` or
+  `RestartFailed`) gives the line back.
 - The line stays when the session is `Lost` or `Gone`. It then says what the
   worker did last.
 

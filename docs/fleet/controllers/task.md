@@ -588,7 +588,10 @@ The controller acts on a request once:
 - After `Unsupported` or `RestartFailed`, a fresh restart gives back the
   conversation it moved to `status.retiredConversation`
   (`status.restartRetired`): no new conversation started. A conversation
-  that an earlier restart retired stays retired.
+  that an earlier restart retired stays retired. It also gives back the line
+  on what the worker does now (`status.restartRetiredDoing`), unless the
+  worker wrote a later one. The controller does this before it revives a
+  lost session, so the revive resumes that conversation.
 - A lost answer sets `Restarted=Unknown/RestartUnconfirmed`. The agent may
   run, or may be stopped. A stopped session reads `Paused=True/External`,
   and the next inbox entry or wake resumes it. After a fresh restart, the

@@ -331,6 +331,7 @@ impl Pass<'_, '_> {
     }
 
     fn retire_doing_through(&mut self, reported: Option<DoingLine>) {
+        self.st.restart_retired_doing = None;
         let stored = self.st.doing.take().map_or(0, |d| d.seq);
         let reported = reported.map_or(0, |d| d.seq);
         self.st.retired_doing = self.st.retired_doing.max(stored).max(reported);
@@ -834,6 +835,7 @@ impl Pass<'_, '_> {
             self.st.phase = Phase::Pending;
             return;
         };
+        self.settle_restart();
         if self.worker_gone() || self.lost(&session, true) {
             return;
         }
@@ -1082,6 +1084,7 @@ impl Pass<'_, '_> {
         let Some(session) = self.st.session.clone() else {
             return;
         };
+        self.settle_restart();
         if self.worker_gone()
             || self.lost(&session, true)
             || self.restart_step(&session)
@@ -1095,6 +1098,7 @@ impl Pass<'_, '_> {
     }
 
     fn concluded(&mut self) {
+        let restart_settled = self.settle_restart();
         if next_entry(&self.st).is_some() {
             self.st.idle_since = None;
         }
@@ -1114,7 +1118,9 @@ impl Pass<'_, '_> {
                 return;
             }
             match self.st.session.clone() {
-                Some(session) if watched(self.input.task, self.spec, &self.st) => {
+                Some(session)
+                    if restart_settled || watched(self.input.task, self.spec, &self.st) =>
+                {
                     if !self.restart_step(&session) && !self.pause_state(&session) {
                         self.pause_step(session);
                     }
@@ -1749,22 +1755,26 @@ impl Pass<'_, '_> {
         )
     }
 
-    fn restart_step(&mut self, session: &SessionRef) -> bool {
+    fn settle_restart(&mut self) -> bool {
         let key = self.key(RESTART, Some(self.st.restarts));
-        if effect_in_flight(&self.st, &key, RESTART) {
+        let in_flight = effect_in_flight(&self.st, &key, RESTART);
+        if in_flight {
             let outcome = self.st.receipts.get(&key).map(|r| r.outcome.clone());
             self.st.intents.remove(&key);
             self.st.receipts.remove(&key);
             let fresh = self.st.restart_request_answered.is_some_and(|r| r.fresh);
+            let line = self.st.restart_retired_doing.take();
             let failed = ConditionStatus::False;
             match outcome {
                 Some(Observation::Known(EffectOutcome::Restarted)) => self.restarted(fresh),
                 Some(Observation::Known(EffectOutcome::RestartUnsupported { why })) => {
                     self.keep_the_conversation();
+                    self.keep_the_line(line);
                     self.cond(RESTARTED, failed, "Unsupported", why);
                 }
                 Some(Observation::Known(EffectOutcome::Failed { why })) => {
                     self.keep_the_conversation();
+                    self.keep_the_line(line);
                     self.cond(RESTARTED, failed, "RestartFailed", why);
                 }
                 Some(Observation::Known(other)) => {
@@ -1786,8 +1796,11 @@ impl Pass<'_, '_> {
                     "the restart's answer was never recorded",
                 ),
             }
-            return false;
         }
+        in_flight
+    }
+
+    fn restart_step(&mut self, session: &SessionRef) -> bool {
         let Some(request) = restart_requested(&self.st) else {
             return false;
         };
@@ -1808,7 +1821,9 @@ impl Pass<'_, '_> {
         self.st.idle_since = None;
         self.st.restart_retired = false;
         let conversation = if request.fresh {
+            let line = self.st.doing.clone();
             self.retire_doing_through(self.reported_doing());
+            self.st.restart_retired_doing = line;
             if let Some(old) = self.st.conversation.take() {
                 self.st.retired_conversation = Some(old);
                 self.st.restart_retired = true;
@@ -1849,6 +1864,12 @@ impl Pass<'_, '_> {
     fn keep_the_conversation(&mut self) {
         if std::mem::take(&mut self.st.restart_retired) {
             self.st.conversation = self.st.retired_conversation.take();
+        }
+    }
+
+    fn keep_the_line(&mut self, line: Option<Doing>) {
+        if self.st.doing.is_none() {
+            self.st.doing = line;
         }
     }
 

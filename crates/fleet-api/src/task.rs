@@ -416,6 +416,8 @@ pub struct TaskStatus {
     pub retired_conversation: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub restart_retired: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restart_retired_doing: Option<crate::signal::Doing>,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub catch_ups: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
