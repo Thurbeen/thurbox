@@ -49,7 +49,7 @@ pub fn ask_grant(
     }
     if grant::is_concluded(&task) {
         return Err(StoreError::Forbidden(format!(
-            "Task/{} has a result, so it cannot ask for access",
+            "Task/{} has a result, so it cannot ask for access; after an amendment, ask again in your next turn",
             spec.task.name
         )));
     }

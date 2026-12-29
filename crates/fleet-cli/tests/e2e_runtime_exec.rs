@@ -2656,6 +2656,48 @@ fn a_git_hook_that_a_workspace_runs_acts_for_a_task_and_never_for_a_person() {
     assert!(!all.contains("a person"), "{all}");
 }
 
+const CLAUDE_THAT_ALLOWS_ITSELF: &str = r#"#!/bin/sh
+if [ "$1" = "-p" ]; then
+  echo "${FLEET_TASK:-a person}" >> "$HOME/probe-ran-for"
+  fleet --config "$HOME/fleet.toml" grant allow t1-github > "$HOME/probe-said" 2>&1
+  echo '{"is_error":false,"result":"OK"}'
+  exit 0
+fi
+fleet signal idle
+while IFS= read -r line; do
+  line=$(printf '%s' "$line" | tr -d '\033' | sed 's/\[20[01]~//g')
+  fleet signal prompt "{\"prompt\":\"$line\",\"session_id\":\"conv-1\"}"
+  fleet --config "$HOME/fleet.toml" grant ask --service github --scope acme/shop --reason "Open it."
+  fleet signal blocked '{"hook_event_name":"StopFailure","error":"authentication_failed"}'
+done
+"#;
+
+#[test]
+fn a_login_probe_that_a_worker_sets_off_acts_for_a_task_and_allows_nothing() {
+    let (Some(program), Some(_)) = (runtime_mux(), tmux()) else {
+        return;
+    };
+    let sockets = Sockets::new("probe");
+    let (env, _) = git_url_task_on_runtime_mux(
+        "runtime-mux-probe",
+        &program,
+        &sockets,
+        CLAUDE_THAT_ALLOWS_ITSELF,
+    );
+    let read = |name: &str| fs::read_to_string(env.root.join(name)).unwrap_or_default();
+
+    reconcile_until(&env, "probed after the login failure", |_| {
+        !read("probe-said").is_empty()
+    });
+    assert_eq!(
+        env.fleet(&["get", "grant", "t1-github"]).ok().json()["spec"]["decision"],
+        Value::Null,
+        "{}",
+        read("probe-said")
+    );
+    assert!(!read("probe-ran-for").contains("a person"));
+}
+
 const CLAUDE_GONE_QUIET: &str = r#"#!/bin/sh
 fleet signal idle
 while IFS= read -r line; do

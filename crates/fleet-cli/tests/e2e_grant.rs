@@ -133,12 +133,17 @@ fn no_task_answers_for_itself_or_for_another_task() {
     std::fs::write(&path, secret.to_string()).unwrap();
     let manifest = path.to_string_lossy().into_owned();
 
+    let mut stored = secret.clone();
+    stored["metadata"]["name"] = json!("stored");
+    env.apply(stored).ok();
+
     for (name, uid) in [("exporter", &uid), ("parent", &parent)] {
         for args in [
             vec!["grant", "allow", GRANT],
             vec!["grant", "refuse", GRANT],
             vec!["grant", "end", GRANT],
             vec!["delete", "grant", GRANT],
+            vec!["delete", "secret", "stored"],
             vec!["apply", "-f", &manifest],
         ] {
             inside(&env, name, uid, &args)
@@ -149,6 +154,7 @@ fn no_task_answers_for_itself_or_for_another_task() {
     }
     assert_eq!(grant(&env)["spec"]["decision"], Value::Null);
     env.fleet(&["get", "secret", "shop"]).code(3);
+    env.fleet(&["get", "secret", "stored"]).ok();
 
     let mut forged = grant(&env);
     forged["status"] = Value::Null;
