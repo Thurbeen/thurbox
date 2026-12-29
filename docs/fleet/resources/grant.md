@@ -51,8 +51,8 @@ asks.
 - Do not add `.git`. `Acme/Shop` and `acme/shop` are the same repository.
 - It covers the repository's contents and pull requests, read and write,
   merging included. A Grant cannot make this narrower.
-- It needs no Secret. The broker cannot sign in to GitHub yet, so the Grant
-  waits with `SetupNeeded`.
+- It needs no Secret. The broker cannot sign in to GitHub yet, so `Ready` is
+  `False` with `CannotBeUsed`.
 
 ### A Grant for another service
 
@@ -142,11 +142,12 @@ so, and the phase stays `Allowed`:
 | `False` | `SourceLocked` | The password manager or the keyring is locked. |
 | `False` | `SignInNeeded` | GitHub or the password manager needs a sign-in. |
 | `False` | `SetupNeeded` | The service is not in the config, or the keyring has no such item. The message says which. |
+| `False` | `CannotBeUsed` | Nothing can make this Grant ready as it is: it is for GitHub, or a person allowed it without a Secret. End it and ask again. |
 | `False` | `BrokerDown` | The broker does not run. `fleet up` starts it. |
 | `Unknown` | `NotReported` | The broker did not answer. A `False` value stays until it does. |
 
 A `False` value raises the attention item
-[Unlock](../attention.md#items). When it becomes `True`, Fleet sends the
+[Unlock](../attention.md#items), except with `CannotBeUsed`. When it becomes `True`, Fleet sends the
 worker a message. Nothing has to be allowed again.
 
 ## Lifecycle

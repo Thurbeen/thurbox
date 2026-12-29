@@ -58,10 +58,17 @@ impl UseLog {
         line.push('\n');
         let mut file = self.file.lock().unwrap_or_else(|e| e.into_inner());
         if file.metadata()?.len() >= LARGEST {
-            fs::rename(self.dir.join(FILE), self.dir.join(OLDER))?;
+            match fs::rename(self.dir.join(FILE), self.dir.join(OLDER)) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+                _ => {}
+            }
             *file = append_to(&self.dir)?;
         }
-        file.write_all(line.as_bytes())
+        let whole_lines = file.metadata()?.len();
+        file.write_all(line.as_bytes()).or_else(|e| {
+            file.set_len(whole_lines)?;
+            Err(e)
+        })
     }
 
     pub fn read(dir: &Path) -> io::Result<Vec<Use>> {
@@ -84,4 +91,34 @@ fn append_to(dir: &Path) -> io::Result<File> {
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     options.open(dir.join(FILE))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_log_that_was_only_half_put_aside_goes_on() {
+        let dir = std::env::temp_dir().join(format!("fleet-uses-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let log = UseLog::open(&dir).unwrap();
+        log.file.lock().unwrap().set_len(LARGEST).unwrap();
+        fs::rename(dir.join(FILE), dir.join(OLDER)).unwrap();
+        let used = Use {
+            at: 1,
+            grant: "exporter-shop".into(),
+            grant_uid: None,
+            task: None,
+            caller_uid: None,
+            method: None,
+            host: None,
+            path: None,
+            outcome: UseOutcome::Allowed,
+            why: None,
+        };
+        log.write(&used).unwrap();
+        let read = UseLog::read(&dir).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(read, [used]);
+    }
 }

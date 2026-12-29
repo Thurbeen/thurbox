@@ -100,7 +100,7 @@ fn a_command_that_runs_loses_access_when_the_grant_ends() {
     rig.allowed();
     let gate = rig.env.root.join("gate");
     let script = format!(
-        "curl -sS \"$SHOP_URL/one\"; touch {0}.1; while [ ! -e {0}.2 ]; do sleep 0.05; done; curl -sS -w '%{{http_code}}' \"$SHOP_URL/two\"",
+        "curl -sS \"$SHOP_URL/one\"; touch {0}.1; while [ ! -e {0}.2 ]; do sleep 0.05; done; curl -sS -w '%{{http_code}}' \"$SHOP_URL/two\"; touch {0}.3; while [ ! -e {0}.4 ]; do sleep 0.05; done; curl -sS -w '%{{http_code}}' \"$SHOP_URL/later\"",
         gate.display()
     );
     std::thread::scope(|scope| {
@@ -108,13 +108,18 @@ fn a_command_that_runs_loses_access_when_the_grant_ends() {
         let first = gate.with_extension("1");
         eventually("the first request", || first.exists().then_some(()));
         rig.person(&["grant", "end", GRANT]).ok();
-        std::thread::sleep(LONGER_THAN_THE_LOOK_FOR_ENDED_GRANTS);
         fs::write(gate.with_extension("2"), "").unwrap();
+        let second = gate.with_extension("3");
+        eventually("the second request", || second.exists().then_some(()));
+        std::thread::sleep(LONGER_THAN_THE_LOOK_FOR_ENDED_GRANTS);
+        fs::write(gate.with_extension("4"), "").unwrap();
         let run = run.join().unwrap();
-        run.ok().stdout_has("ended").stdout_has("403");
+        run.ok().stdout_has("ended");
+        assert_eq!(run.stdout.matches("403").count(), 2, "{}", run.stdout);
     });
     assert_eq!(rig.shop.seen().len(), 1);
-    assert_eq!(rig.uses().pop().unwrap()["outcome"], "refused");
+    let outcomes: Vec<_> = rig.uses().iter().map(|u| u["outcome"].clone()).collect();
+    assert_eq!(outcomes, ["allowed", "refused", "refused"]);
     rig.fetch("/three").code(1).stderr_has("ended");
     assert_eq!(rig.shop.seen().len(), 1);
 }
@@ -262,9 +267,20 @@ fn what_the_broker_cannot_use_it_refuses_and_says_why() {
 
     ask("github", "acme/shop");
     rig.person(&["grant", "allow", "exporter-github"]).ok();
-    rig.worker(&["grant", "use", "exporter-github", "--", "true"])
-        .code(1)
-        .stderr_has("GitHub");
+    rig.reason_becomes("exporter-github", "CannotBeUsed");
+    let github = rig.worker(&["grant", "use", "exporter-github", "--", "true"]);
+    github.code(1).stderr_has("GitHub");
+    assert!(
+        !github.stderr.contains("End your turn"),
+        "{}",
+        github.stderr
+    );
+    let attention = rig.person(&["attention"]);
+    assert!(
+        !attention.stdout.contains("Unlock/exporter-github"),
+        "{}",
+        attention.stdout
+    );
 
     ask("shop", "orders");
     rig.person(&["grant", "allow", GRANT])
@@ -287,6 +303,34 @@ fn what_the_broker_cannot_use_it_refuses_and_says_why() {
         (rig.fetch("/two").code == Some(0)).then_some(())
     });
     assert_eq!(rig.shop.seen().len(), 1);
+}
+
+#[test]
+fn a_grant_that_was_allowed_without_a_secret_says_how_to_go_on() {
+    let Some(mut rig) = Rig::new("broker-bare") else {
+        return;
+    };
+    rig.allowed();
+    rig.stop();
+    let file = files_that_hold(&rig.env.data.join("objects"), "\"Read orders.\"")
+        .into_iter()
+        .next()
+        .expect("the Grant's file");
+    let mut grant: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    let decision = grant["spec"]["decision"].as_object_mut().unwrap();
+    decision.remove("secret").expect("the Secret");
+    fs::write(&file, grant.to_string()).unwrap();
+    rig.start();
+    rig.ready_becomes("CannotBeUsed");
+    let refused = rig.fetch("/one");
+    refused.code(1).stderr_has("fleet grant end exporter-shop");
+    assert!(
+        !refused.stderr.contains("End your turn"),
+        "{}",
+        refused.stderr
+    );
+    rig.person(&["grant", "end", GRANT]).ok();
+    rig.ask();
 }
 
 #[test]
@@ -356,9 +400,12 @@ fn a_pass_ends_with_its_command_and_the_exit_code_comes_back() {
     let old = format!("{}/one", run.stdout.trim());
     let late = std::process::Command::new("curl")
         .args(["-sS", "-i", &old])
+        .env("FLEET_TASK_UID", &rig.uid)
         .output()
         .unwrap();
-    assert!(String::from_utf8_lossy(&late.stdout).contains("403 Forbidden"));
+    let late = String::from_utf8_lossy(&late.stdout).into_owned();
+    assert!(late.contains("403 Forbidden"), "{late}");
+    assert!(late.contains("no longer good"), "{late}");
     assert_eq!(rig.shop.seen().len(), 0);
 }
 
@@ -435,17 +482,30 @@ fn a_request_that_runs_is_cut_with_its_command_and_with_its_grant() {
         let seen = rig.shop.seen();
         seen.iter().filter(|s| s.line.contains("was cut")).count()
     };
-    let left_behind = "curl -sSN \"$SHOP_URL/stream\" >/dev/null 2>&1 & sleep 1";
-    rig.worker(&["grant", "use", GRANT, "--", "sh", "-c", left_behind])
-        .ok();
-    eventually("the first stream to be cut", || (cuts() == 1).then_some(()));
-    std::thread::scope(|scope| {
-        let run = scope.spawn(|| rig.fetch("/stream"));
-        eventually("the second stream", || {
+    let streams = |n: usize| {
+        eventually(&format!("stream {n}"), || {
             let seen = rig.shop.seen();
             let started = seen.iter().filter(|s| s.line.contains("/stream"));
-            (started.count() == 2).then_some(())
+            (started.count() == n).then_some(())
         });
+    };
+    let go = rig.env.root.join("go");
+    let stream = "curl -sSN -m 60 \"$SHOP_URL/stream\" >/dev/null 2>&1";
+    let left_behind = format!(
+        "{stream} & while [ ! -e {} ]; do sleep 0.05; done",
+        go.display()
+    );
+    let run = |script: &str| rig.worker(&["grant", "use", GRANT, "--", "sh", "-c", script]);
+    std::thread::scope(|scope| {
+        let first = scope.spawn(|| run(&left_behind));
+        streams(1);
+        fs::write(&go, "").unwrap();
+        first.join().unwrap().ok();
+    });
+    eventually("the first stream to be cut", || (cuts() == 1).then_some(()));
+    std::thread::scope(|scope| {
+        let run = scope.spawn(|| run(stream));
+        streams(2);
         rig.person(&["grant", "end", GRANT]).ok();
         eventually("the second stream to be cut", || {
             (cuts() == 2).then_some(())
@@ -500,6 +560,9 @@ fn a_short_lease_is_enough_with_and_without_a_service() {
     let services = config.split("\n[broker").nth(1).unwrap();
     let own = fs::read_to_string(&env.config).unwrap();
     fs::write(&env.config, format!("{own}\n[broker{services}")).unwrap();
+    env.fleet(&["reconcile", "--lease-ttl-ms", "2999"])
+        .code(1)
+        .stderr_has("lease");
     env.fleet(&["reconcile", "--lease-ttl-ms", "3000"]).ok();
 }
 

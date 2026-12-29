@@ -172,8 +172,8 @@ fn unexpected(reply: &Reply) -> BrokerError {
 impl Broker for Client {
     fn readiness(&self, grant: &Object) -> Observation<Readiness> {
         let service = grant.spec["service"].as_str().unwrap_or_default();
-        if let Err(why) = self.services.find(service) {
-            return Observation::Known(Readiness::SetupNeeded(why));
+        if let Some(missing) = self.services.what_misses(service) {
+            return Observation::Known(missing);
         }
         match self.readiness_within(&grant.metadata.name, PATIENCE_OF_A_SWEEP_MS, SWEEP_MS) {
             Ok(readiness) => Observation::Known(readiness),

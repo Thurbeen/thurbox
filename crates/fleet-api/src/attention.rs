@@ -269,7 +269,9 @@ impl Facts<'_> {
             let rest = format!("Access/{name}");
             return self.raise(&rest, ItemKind::Access, summary, act, None);
         }
-        let Some(ready) = condition(&st.conditions, grant::READY) else {
+        let Some(ready) = condition(&st.conditions, grant::READY)
+            .filter(|ready| ready.reason != grant::CANNOT_BE_USED)
+        else {
             return;
         };
         let rest = format!("Unlock/{name}");

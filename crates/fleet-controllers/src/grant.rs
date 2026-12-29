@@ -92,6 +92,7 @@ fn condition_of(seen: &Observation<Readiness>) -> (ConditionStatus, &'static str
             ),
         ),
         Observation::Known(Readiness::SetupNeeded(why)) => waits("SetupNeeded", why),
+        Observation::Known(Readiness::CannotBeUsed(why)) => waits(grant::CANNOT_BE_USED, why),
         Observation::Known(Readiness::SignInNeeded) => waits(
             "SignInNeeded",
             "Sign in to the place that holds the secret. Nothing has to be allowed again.",

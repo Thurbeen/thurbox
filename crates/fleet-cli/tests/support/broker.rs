@@ -438,8 +438,8 @@ impl Rig {
             .ok();
     }
 
-    pub fn ready(&self) -> Value {
-        let grant = self.env.fleet(&["get", "grant", GRANT]).ok().json();
+    pub fn ready_of(&self, grant: &str) -> Value {
+        let grant = self.env.fleet(&["get", "grant", grant]).ok().json();
         grant["status"]["conditions"]
             .as_array()
             .into_iter()
@@ -449,9 +449,17 @@ impl Rig {
             .unwrap_or_default()
     }
 
+    pub fn ready(&self) -> Value {
+        self.ready_of(GRANT)
+    }
+
     pub fn ready_becomes(&self, reason: &str) {
-        eventually(&format!("Ready reason {reason}"), || {
-            (self.ready()["reason"] == reason).then_some(())
+        self.reason_becomes(GRANT, reason);
+    }
+
+    pub fn reason_becomes(&self, grant: &str, reason: &str) {
+        eventually(&format!("{grant}: Ready reason {reason}"), || {
+            (self.ready_of(grant)["reason"] == reason).then_some(())
         });
     }
 

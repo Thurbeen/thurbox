@@ -7,6 +7,7 @@ use crate::config::Config;
 use crate::{Failure, fail};
 
 const START_BOUND: Duration = Duration::from_secs(5);
+const START_BOUND_UNDER_THE_LEASE: Duration = Duration::from_millis(500);
 const BETWEEN_STARTS: Duration = Duration::from_secs(5);
 
 pub struct Kept {
@@ -27,7 +28,7 @@ impl Kept {
             last_start: Instant::now(),
         };
         if cfg!(target_os = "linux") {
-            kept.start();
+            kept.start(START_BOUND);
         }
         kept
     }
@@ -36,11 +37,11 @@ impl Kept {
         let gone = self.process.as_mut().is_none_or(|p| p.has_exited());
         if cfg!(target_os = "linux") && gone && self.last_start.elapsed() >= BETWEEN_STARTS {
             eprintln!("the broker stopped; starting it again");
-            self.start();
+            self.start(START_BOUND_UNDER_THE_LEASE);
         }
     }
 
-    fn start(&mut self) {
+    fn start(&mut self, bound: Duration) {
         self.process = None;
         self.last_start = Instant::now();
         match self.launch() {
@@ -50,7 +51,7 @@ impl Kept {
                 return;
             }
         }
-        while !self.client.is_up() && self.last_start.elapsed() < START_BOUND {
+        while !self.client.is_up() && self.last_start.elapsed() < bound {
             if self.process.as_mut().is_none_or(|p| p.has_exited()) {
                 return;
             }

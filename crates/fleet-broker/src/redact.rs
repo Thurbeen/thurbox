@@ -112,20 +112,27 @@ fn written_forms(value: &str) -> Vec<String> {
         go_json,
     ];
     for bytes_before in 0..BYTES_OF_A_BASE64_GROUP {
-        forms.push(inside_base64(&STANDARD, bytes_before, value));
-        forms.push(inside_base64(&URL_SAFE, bytes_before, value));
+        for engine in [&STANDARD, &URL_SAFE] {
+            forms.extend(inside_base64(engine, bytes_before, value));
+        }
     }
     forms
 }
 
-fn inside_base64(engine: &impl Engine, bytes_before: usize, value: &str) -> String {
+fn inside_base64(engine: &impl Engine, bytes_before: usize, value: &str) -> [String; 3] {
     let mut bytes = Zeroizing::new(vec![0; bytes_before]);
     bytes.extend_from_slice(value.as_bytes());
     let whole_groups = bytes.len() - bytes.len() % BYTES_OF_A_BASE64_GROUP;
     let shared_with_the_text_before = [0, 2, 3][bytes_before];
-    engine
-        .encode(&bytes[..whole_groups])
-        .split_off(shared_with_the_text_before)
+    let without_the_start =
+        |bytes: &[u8]| engine.encode(bytes).split_off(shared_with_the_text_before);
+    let at_the_end = without_the_start(&bytes);
+    let unpadded = at_the_end.trim_end_matches('=').to_string();
+    [
+        without_the_start(&bytes[..whole_groups]),
+        unpadded,
+        at_the_end,
+    ]
 }
 
 pub struct Redactor {
@@ -222,6 +229,20 @@ mod tests {
             let shown = through(value, &[&packed[..9], &packed[9..]]);
             let masked = shown.matches('*').count();
             assert!(masked >= value.len(), "{before:?}: {packed} {shown}");
+        }
+    }
+
+    #[test]
+    fn the_end_of_a_base64_text_shows_nothing_of_the_value() {
+        for value in ["made-up-", "made-up-p", "made-up-pa"] {
+            for packed in [STANDARD.encode(value), STANDARD_NO_PAD.encode(value)] {
+                assert_eq!(through(value, &[&packed]), "*".repeat(packed.len()));
+            }
+            for (before, shared) in [("u", 2), ("us", 3), ("user:", 7)] {
+                let packed = STANDARD.encode(format!("{before}{value}"));
+                let shown = through(value, &[&packed]);
+                assert_eq!(shown[shared..], "*".repeat(packed.len() - shared));
+            }
         }
     }
 

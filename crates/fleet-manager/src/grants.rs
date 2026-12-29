@@ -52,7 +52,7 @@ impl Manager<'_> {
             if let Some(since) = stopped_waiting(&obj.status, &status)
                 && let Err(e) = self.tell_that_it_can_be_used(obj, since, lease)
             {
-                report.errors.push(format!("{}: {e}", obj.key()));
+                self.tally(Err(e), &obj.key(), report)?;
                 continue;
             }
             let step = telemetry::reconcile(

@@ -100,6 +100,7 @@ fn how_it_stands(broker: &Client, grant: &str) -> String {
         Ok(Readiness::SetupNeeded(why)) => {
             format!("it cannot be used yet: {why}. Nothing has to be allowed again")
         }
+        Ok(Readiness::CannotBeUsed(why)) => format!("it cannot be used: {why}"),
         Ok(Readiness::BrokerDown) | Err(BrokerError::Down) => {
             "it waits for the broker, which `fleet up` starts".into()
         }
@@ -134,7 +135,9 @@ fn a_message_comes(grant: &Object) -> bool {
     let ready = condition(&status.conditions, grant::READY);
     match status.phase {
         Phase::Asked => !answered,
-        Phase::Allowed => ready.is_some_and(|c| c.status == ConditionStatus::False),
+        Phase::Allowed => ready.is_some_and(|c| {
+            c.status == ConditionStatus::False && c.reason != grant::CANNOT_BE_USED
+        }),
         Phase::Refused | Phase::Ended => false,
     }
 }

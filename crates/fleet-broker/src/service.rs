@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use fleet_api::grant::GITHUB;
+use fleet_api::grant::{GITHUB, Readiness};
 use serde::Deserialize;
 use url::{Host, Url};
 
@@ -44,6 +44,15 @@ impl BrokerConfig {
                 .map_err(|e| format!("broker.services.{name}: {e}"))?;
         }
         Ok(())
+    }
+
+    pub fn what_misses(&self, service: &str) -> Option<Readiness> {
+        let why = self.find(service).err()?;
+        Some(if service == GITHUB {
+            Readiness::CannotBeUsed(why)
+        } else {
+            Readiness::SetupNeeded(why)
+        })
     }
 
     pub fn find(&self, service: &str) -> Result<&ServiceConfig, String> {

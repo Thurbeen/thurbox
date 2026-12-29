@@ -52,8 +52,14 @@ pub fn listen(dir: &Path) -> io::Result<UnixListener> {
 }
 
 pub fn connect(dir: &Path) -> io::Result<UnixStream> {
+    use rustix::net::{AddressFamily, SocketAddrUnix, SocketFlags, SocketType};
     let opened = File::open(dir)?;
-    UnixStream::connect(short_path_to(&opened))
+    let flags = SocketFlags::CLOEXEC | SocketFlags::NONBLOCK;
+    let socket = rustix::net::socket_with(AddressFamily::UNIX, SocketType::STREAM, flags, None)?;
+    rustix::net::connect(&socket, &SocketAddrUnix::new(short_path_to(&opened))?)?;
+    let stream = UnixStream::from(socket);
+    stream.set_nonblocking(false)?;
+    Ok(stream)
 }
 
 pub fn ask(stream: &UnixStream, request: &Request, bound: Duration) -> io::Result<Reply> {
@@ -90,4 +96,21 @@ pub fn wait_for_hang_up(mut stream: &UnixStream) {
     let _ = stream.set_read_timeout(None);
     let mut rest = [0; 64];
     while stream.read(&mut rest).is_ok_and(|n| n > 0) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_broker_that_takes_no_connection_does_not_hold_the_caller() {
+        let dir = std::env::temp_dir().join(format!("fleet-socket-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let listener = listen(&dir).unwrap();
+        rustix::net::listen(&listener, 0).unwrap();
+        let waiting: Vec<_> = (0..4).map(|_| connect(&dir)).collect();
+        fs::remove_dir_all(&dir).unwrap();
+        let refused = waiting.into_iter().find_map(Result::err).unwrap();
+        assert_eq!(refused.kind(), io::ErrorKind::WouldBlock);
+    }
 }

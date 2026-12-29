@@ -124,6 +124,15 @@ fn stop_with_the_manager() {
     });
 }
 
+fn secret_of<'a>(name: &str, spec: &'a GrantSpec) -> Result<&'a String, String> {
+    let decision = spec.decision.as_ref();
+    decision.and_then(|d| d.secret.as_ref()).ok_or_else(|| {
+        format!(
+            "it was allowed without a Secret; a person ends it with `fleet grant end {name}`, then ask again"
+        )
+    })
+}
+
 impl Broker {
     fn answer(&self, stream: &UnixStream) -> io::Result<()> {
         let request: Request = match socket::first_line(stream) {
@@ -237,7 +246,7 @@ impl Broker {
         let task = self.store.get(task::KIND, &spec.task.name);
         grant::allows(&spec, &status, caller, &task, self.clock.now()).map_err(&refuse)?;
         let service = self.services.find(&spec.service).map_err(&refuse)?.clone();
-        let wanted = self.wanted(&spec).map_err(refuse)?;
+        let wanted = self.wanted(name, &spec).map_err(refuse)?;
         Ok(Allowed {
             service,
             grant_uid: object.metadata.uid,
@@ -246,12 +255,8 @@ impl Broker {
         })
     }
 
-    fn wanted(&self, spec: &GrantSpec) -> Result<Wanted, String> {
-        let name = spec
-            .decision
-            .as_ref()
-            .and_then(|d| d.secret.as_ref())
-            .ok_or("it was allowed without a Secret; the worker asks again")?;
+    fn wanted(&self, grant: &str, spec: &GrantSpec) -> Result<Wanted, String> {
+        let name = secret_of(grant, spec)?;
         let object = match self.store.get(secret::KIND, name) {
             Observation::Known(Some(object)) if !object.is_deleting() => object,
             Observation::Known(_) => {
@@ -297,10 +302,13 @@ impl Broker {
             Ok(spec) => spec,
             Err(e) => return unknown(e.to_string()),
         };
-        if let Err(why) = self.services.find(&spec.service) {
-            return Observation::Known(Readiness::SetupNeeded(why));
+        if let Some(missing) = self.services.what_misses(&spec.service) {
+            return Observation::Known(missing);
         }
-        if let Err(why) = self.wanted(&spec) {
+        if let Err(why) = secret_of(name, &spec) {
+            return Observation::Known(Readiness::CannotBeUsed(why));
+        }
+        if let Err(why) = self.wanted(name, &spec) {
             return Observation::Known(Readiness::SetupNeeded(why));
         }
         let allowed = match self.allowed(name, None, &spec.task.uid) {

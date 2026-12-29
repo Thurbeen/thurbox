@@ -9,6 +9,7 @@ use crate::validate::parse;
 
 pub const KIND: &str = "Grant";
 pub const READY: &str = "Ready";
+pub const CANNOT_BE_USED: &str = "CannotBeUsed";
 pub const GITHUB: &str = "github";
 pub const GRANT_SOURCE_PREFIX: &str = "grant/";
 
@@ -99,6 +100,7 @@ pub enum Readiness {
     SourceLocked(String),
     SignInNeeded,
     SetupNeeded(String),
+    CannotBeUsed(String),
     BrokerDown,
 }
 
