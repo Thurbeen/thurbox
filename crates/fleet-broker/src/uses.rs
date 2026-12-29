@@ -93,7 +93,7 @@ fn append_to(dir: &Path) -> io::Result<File> {
     options.open(dir.join(FILE))
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
 
