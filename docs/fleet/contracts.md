@@ -1605,9 +1605,10 @@ TASK FILE_ID [--out DIR]` downloads a file shared in the Task's tied thread
 and prints its path: 0 saved, 1 refused by the platform, 3 not shared in
 that thread, 4 Unknown.
 
-`apply`, `send`, `amend`, `declare`, `result` and `grant` refuse new text that holds a
-known token shape, with exit 1 and without repeating the value;
-`--allow-secret-shape` stores it, and is refused inside a Task.
+`apply`, `send`, `amend`, `declare`, `result`, `grant ask` and `grant refuse`
+refuse new text that holds a known token shape, with exit 1 and without
+repeating the value; `--allow-secret-shape` stores it, and is refused inside a
+Task. `grant ask` runs only inside a Task, so it has no such flag.
 [Secrets in text](secrets.md) owns the rule.
 `crates/fleet-cli/tests/e2e_secret_text.rs` holds the commands to it.
 
