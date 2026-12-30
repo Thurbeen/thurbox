@@ -826,7 +826,7 @@ function require(name) end
 ---@field toggle? boolean Return to the previous pane when it already has focus.
 
 ---@class (exact) thurbox.cmd.Open
----@field text string The url. `url` is not read.
+---@field text string The url: `https://`, `http://` or `mailto:`; any other is copied. `url` is not read.
 
 ---@class (exact) thurbox.cmd.Theme
 ---@field text string The theme's name.

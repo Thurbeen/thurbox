@@ -1059,7 +1059,9 @@ Four consequences worth knowing:
   moved, so a row shifted by one column stays shifted.
 
 `command("open", { text = url })` is the imperative half, for a link you open
-from a keypress rather than a click. The field is `text`, not `url`.
+from a keypress rather than a click. The field is `text`, not `url`. Only a
+`https://`, `http://` or `mailto:` link opens; any other is copied to the
+clipboard.
 
 Everything else — a list row, most often — is offered to the mod that painted
 it:

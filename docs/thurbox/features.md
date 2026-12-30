@@ -1991,6 +1991,12 @@ a cell (`Terminals::url_at` in `kernel::terminal::links`):
   Display-width column offsets keep positioning correct on rows with
   wide (CJK/emoji) glyphs.
 
+Only `https://`, `http://` and `mailto:` links open. A link of any other
+kind, such as `file://` or `vscode://`, is copied to the clipboard instead,
+and a toast says so. A link with a control character is copied too. The link
+is one argument of the system's opener
+(`open`, `xdg-open`, or `rundll32 url.dll,FileProtocolHandler` on Windows).
+
 ### Handing links back to the outer terminal
 
 thurbox re-renders the agent's screen through ratatui, which has no
@@ -2124,7 +2130,7 @@ couldn't be acted on is never indistinguishable from a click on plain
 text.
 
 `coordinator::chrome::open_url` hands the URL to the platform opener — `open` on
-macOS, `cmd /C start` on Windows, `xdg-open` elsewhere. On Linux/BSD it
+macOS, `rundll32 url.dll,FileProtocolHandler` on Windows, `xdg-open` elsewhere. On Linux/BSD it
 first checks there is something to open *into* (`DISPLAY`,
 `WAYLAND_DISPLAY`, or a `BROWSER` the user set): a thurbox running on a
 headless or SSH host has none, where spawning `xdg-open` either fails or
