@@ -1285,11 +1285,13 @@ impl Pass<'_, '_> {
         }
         let what = format!("inbox entry {} from {}", entry.key, entry.from);
         let Some(generation) = entry.amends else {
+            let profile = fleet_api::harness::profile(&self.spec.harness);
+            let text = entry.message(profile.may_be_command(&entry.text));
             if let Sent::Delivered {
                 recovered,
                 via,
                 may_hold,
-            } = self.keyed_send(session, &entry.key, entry.text.clone(), &what)
+            } = self.keyed_send(session, &entry.key, text, &what)
             {
                 self.record_delivery(&entry, recovered, via, may_hold);
             }

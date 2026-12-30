@@ -536,13 +536,18 @@ fn with_settled_threads(kind: &str, status: Value) -> Result<Value, StoreError> 
 }
 
 fn check_source(by: FieldManager, entry: &InboxEntry) -> Result<(), StoreError> {
-    let Some(prefix) = kinds::inbox_source_prefix(by.clone()) else {
-        return Ok(());
+    let prefixes = kinds::inbox_source_prefixes(by.clone());
+    let named = |prefix: &&str| {
+        entry
+            .from
+            .strip_prefix(*prefix)
+            .is_some_and(|name| !name.is_empty())
     };
-    if !entry.from.starts_with(prefix) || entry.from.len() == prefix.len() {
+    if !prefixes.is_empty() && !prefixes.iter().any(named) {
         return Err(StoreError::Invalid(format!(
-            "an entry {} appends names its source as {prefix}<name>, not {:?}",
+            "an entry {} appends names its source as {}<name>, not {:?}",
             by.name(),
+            prefixes.join("<name> or "),
             entry.from
         )));
     }

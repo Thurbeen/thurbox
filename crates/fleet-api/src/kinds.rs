@@ -147,14 +147,17 @@ pub fn relay_field(by: &FieldManager) -> Option<&'static str> {
     }
 }
 
-pub fn inbox_source_prefix(by: FieldManager) -> Option<&'static str> {
+pub fn inbox_source_prefixes(by: FieldManager) -> &'static [&'static str] {
     match by {
-        FieldManager::Cli => Some(crate::inbox::CLI_SOURCE_PREFIX),
-        FieldManager::ForgeController => Some(crate::inbox::FORGE_SOURCE_PREFIX),
-        FieldManager::GatewayController => Some(crate::talk::GATEWAY_SOURCE_PREFIX),
-        FieldManager::GrantController => Some(grant::GRANT_SOURCE_PREFIX),
-        FieldManager::TaskController => Some(crate::subscription::BOARD_SOURCE_PREFIX),
-        _ => None,
+        FieldManager::Cli => &[
+            crate::inbox::CLI_SOURCE_PREFIX,
+            crate::event::TASK_SOURCE_PREFIX,
+        ],
+        FieldManager::ForgeController => &[crate::inbox::FORGE_SOURCE_PREFIX],
+        FieldManager::GatewayController => &[crate::talk::GATEWAY_SOURCE_PREFIX],
+        FieldManager::GrantController => &[grant::GRANT_SOURCE_PREFIX],
+        FieldManager::TaskController => &[crate::subscription::BOARD_SOURCE_PREFIX],
+        _ => &[],
     }
 }
 

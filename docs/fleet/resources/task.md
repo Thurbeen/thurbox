@@ -240,8 +240,8 @@ fleet amend design-305 --file more.md --output notesUrl=string! --if-generation 
 One compare-and-swap write does three things:
 
 1. It appends `{text, reason, outputs, from, at, generation}` to
-   `spec.amendments`. `from` is `cli/<user>`, or `plugin/<name>` for a
-   plugin's amend.
+   `spec.amendments`. `from` is `cli/<user>`, `task/<name>` when a
+   Task's session amends, or `plugin/<name>` for a plugin's amend.
 2. It increments `metadata.generation` to the amendment's `generation`.
 3. It queues an inbox entry under `task/<name>/<uid>/amend/<generation>` with
    `amends` set to that generation.
@@ -290,16 +290,16 @@ new Task.
 ## Inbox
 
 `fleet send TASK TEXT` queues a message for the Task's session. It appends
-one entry to `status.inbox` as `cli/<user>` under the key
-`task/<name>/<uid>/send/<n>`, where `n` is the resourceVersion the append
-was made against, so a key never repeats for the life of the Task. `--json`
-prints the entry as appended.
+one entry to `status.inbox` as `cli/<user>`, or as `task/<name>` when a Task's
+session sends it. The key is `task/<name>/<uid>/send/<n>`, where `n` is the
+resourceVersion the append was made against, so a key never repeats for the
+life of the Task. `--json` prints the entry as appended.
 
 | Field | Meaning |
 | --- | --- |
 | `key` | Deterministic and unique across `inbox` and `deliveries`; also the runtime intent key the delivery is journaled under. |
-| `from` | `cli/<user>` for `fleet send` and `fleet amend`; `forge/<change>` for a relay, the ChangeRequest's name; `plugin/<name>` for a plugin's append or amend; `board/<board>` for a subscription's notice; `grant/<name>` for the answer to a Grant, and for news of it. |
-| `text` | The message. The runtime can put its own header before it. For an amendment, the amendment's text; TaskController composes the delivered message from the spec. |
+| `from` | For `fleet send` and `fleet amend`: `task/<name>` inside a Task's session, which `FLEET_TASK` names, and `cli/<user>` elsewhere; `forge/<change>` for a relay, the ChangeRequest's name; `plugin/<name>` for a plugin's append or amend; `board/<board>` for a subscription's notice; `grant/<name>` for the answer to a Grant, and for news of it. |
+| `text` | The message. For an entry from `task/<name>`, TaskController puts the line `From Task <name>:` before it, unless the text is an agent command such as `/compact`. The runtime can put its own header before it. For an amendment, the amendment's text; TaskController composes the delivered message from the spec. |
 | `about` | For a relay: the mirror's `uid`, `revision` and `head`. Absent for `fleet send`. |
 | `answers` | The declared Question ids this entry answers: `fleet send --answers ID`, or a plugin append's `answers`. Absent when empty. The store refuses an id that names no declared Question. |
 | `amends` | For an amendment: the spec generation it created. Absent otherwise. |

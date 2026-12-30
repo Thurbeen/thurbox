@@ -81,6 +81,89 @@ fn briefs(env: &Env) -> Vec<String> {
         .briefs
 }
 
+fn from_task(env: &Env, task: &str, args: &[&str]) {
+    let out = env
+        .command(args)
+        .env("FLEET_TASK", task)
+        .env("FLEET_TASK_UID", format!("u-{task}"))
+        .output()
+        .expect("fleet");
+    assert!(out.status.success(), "{args:?}: {out:?}");
+}
+
+fn texts(env: &Env) -> Vec<String> {
+    env.host()
+        .session(&env.session_key("t1"))
+        .unwrap()
+        .expect("a session")
+        .texts
+}
+
+#[test]
+fn a_message_from_a_task_names_that_task_and_one_from_a_person_arrives_as_written() {
+    let env = briefed("inbox-from-task");
+    let after_brief = texts(&env).len();
+    let delivered = |text: &str| {
+        env.reconcile().ok();
+        let texts = texts(&env);
+        assert_eq!(texts.last().map(String::as_str), Some(text), "{texts:#?}");
+    };
+    send(&env, "Take the second option.");
+    delivered("Take the second option.");
+    from_task(&env, "lead", &["send", "t1", "Take the second option."]);
+    assert_eq!(full_status(&env)["inbox"][0]["from"], "task/lead");
+    assert_eq!(
+        full_status(&env)["inbox"][0]["text"],
+        "Take the second option."
+    );
+    delivered("From Task lead:\nTake the second option.");
+    from_task(&env, "lead", &["send", "t1", "/compact keep the plan"]);
+    delivered("/compact keep the plan");
+    from_task(&env, "lead", &["send", "t1", "/tmp/plan.md is ready"]);
+    delivered("From Task lead:\n/tmp/plan.md is ready");
+    assert_eq!(texts(&env).len(), after_brief + 4);
+}
+
+#[test]
+fn a_helper_that_fleet_starts_is_not_a_task() {
+    let env = briefed("inbox-from-helper");
+    let out = env
+        .command(&["send", "t1", "The build is green."])
+        .env("FLEET_TASK", "fleet")
+        .env_remove("FLEET_TASK_UID")
+        .output()
+        .expect("fleet");
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(full_status(&env)["inbox"][0]["from"], "cli/tester");
+}
+
+#[test]
+fn an_answer_and_an_amendment_from_a_task_are_recorded_under_its_name() {
+    let env = briefed("inbox-task-answers");
+    let ask = |id: &str| {
+        let question = json!({"kind": "Question", "id": id, "text": "Which one?"});
+        env.fleet(&["declare", "t1", "--json", &question.to_string()])
+            .ok();
+    };
+    ask("q1");
+    ask("q2");
+    from_task(&env, "t1", &["send", "t1", "--answers", "q1", "the first"]);
+    env.fleet(&["send", "t1", "--answers", "q2", "the second"])
+        .ok();
+    let answered = full_status(&env)["answered"].clone();
+    assert_eq!(answered["q1"]["from"], "task/t1", "{answered:#}");
+    assert_eq!(answered["q2"]["from"], "cli/tester", "{answered:#}");
+
+    from_task(&env, "lead", &["amend", "t1", "--text", "Also the docs."]);
+    assert_eq!(env.get("t1")["spec"]["amendments"][0]["from"], "task/lead");
+    env.reconcile().ok();
+    let last = texts(&env).pop().expect("the amendment");
+    assert!(
+        last.starts_with("Fleet: an amendment to your brief (generation 2) from task/lead."),
+        "{last}"
+    );
+}
+
 #[test]
 fn a_message_to_a_briefed_task_is_delivered_once_under_its_key() {
     let env = briefed("inbox-briefed");

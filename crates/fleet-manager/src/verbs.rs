@@ -12,7 +12,7 @@ use fleet_api::gateway::{
     AuthorKind, ConversationRef, Envelope, Event, Fetched, Gateway, GatewayConfig, admit,
     earns_refusal, starts_task,
 };
-use fleet_api::inbox::{CLI_SOURCE_PREFIX, InboxEntry, Retry, amend_key, send_key};
+use fleet_api::inbox::{InboxEntry, Retry, Sender, amend_key, send_key};
 use fleet_api::listener::{self, Beat, Heartbeat, listener_name};
 use fleet_api::meta::API_VERSION;
 use fleet_api::plan::EffectOutcome;
@@ -567,7 +567,7 @@ pub fn send(
     store: &dyn Store,
     clock: &dyn Clock,
     name: &str,
-    user: &str,
+    sender: &Sender,
     message: &Message<'_>,
 ) -> Result<Sent, StoreError> {
     let Message {
@@ -585,12 +585,7 @@ pub fn send(
     {
         refuse_new(secrets, "the message's quote", &json!(quote), None)?;
     }
-    let user = user.trim();
-    if user.is_empty() || user.contains(['/', '\0']) {
-        return Err(StoreError::Invalid(format!(
-            "sender {user:?}: a user name without '/'"
-        )));
-    }
+    let from = sender.source().map_err(StoreError::Invalid)?;
     if types_nothing(text) {
         return Err(StoreError::Invalid(
             "nothing to send: the text is empty".into(),
@@ -621,7 +616,7 @@ pub fn send(
                 secrets,
                 ..AmendRequest::default()
             };
-            match amend(store, clock, name, user, &request) {
+            match amend(store, clock, name, sender, &request) {
                 Ok(done) => return Ok(Sent::Amended(done)),
                 Err(StoreError::Precondition(_)) => continue,
                 Err(e) => return Err(e),
@@ -632,7 +627,7 @@ pub fn send(
             .transpose()?;
         let entry = InboxEntry {
             key: send_key(&m.name, &m.uid, m.resource_version),
-            from: format!("{CLI_SOURCE_PREFIX}{user}"),
+            from: from.clone(),
             text: note
                 .as_ref()
                 .map_or_else(|| text.to_string(), |n| thread_text(&m.name, n)),
@@ -1332,10 +1327,10 @@ pub fn amend(
     store: &dyn Store,
     clock: &dyn Clock,
     name: &str,
-    user: &str,
+    sender: &Sender,
     request: &AmendRequest,
 ) -> Result<Amended, StoreError> {
-    let outcome = amend_once(store, clock, name, user, request);
+    let outcome = amend_once(store, clock, name, sender, request);
     crate::telemetry::amendment(match &outcome {
         Ok(_) => "appended",
         Err(StoreError::Precondition(_)) => "precondition",
@@ -1352,15 +1347,10 @@ fn amend_once(
     store: &dyn Store,
     clock: &dyn Clock,
     name: &str,
-    user: &str,
+    sender: &Sender,
     request: &AmendRequest,
 ) -> Result<Amended, StoreError> {
-    let user = user.trim();
-    if user.is_empty() || user.contains(['/', '\0']) {
-        return Err(StoreError::Invalid(format!(
-            "sender {user:?}: a user name without '/'"
-        )));
-    }
+    let from = sender.source().map_err(StoreError::Invalid)?;
     refuse_new(request.secrets, "the amendment", &json!(request.text), None)?;
     refuse_new(
         request.secrets,
@@ -1429,7 +1419,6 @@ fn amend_once(
             )));
         }
         let generation = m.generation + 1;
-        let from = format!("{CLI_SOURCE_PREFIX}{user}");
         let at = clock.now();
         let amendment = Amendment {
             text: request.text.clone(),

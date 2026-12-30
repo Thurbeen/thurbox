@@ -575,6 +575,13 @@ pub fn unknown(harness: &str) -> String {
     )
 }
 
+fn names_a_command(text: &str, prefix: &str) -> bool {
+    crate::signal::typed_text(text)
+        .strip_prefix(prefix)
+        .and_then(|rest| rest.split(char::is_whitespace).next())
+        .is_some_and(|name| !name.is_empty() && !name.contains(prefix))
+}
+
 impl Profile {
     pub fn prompt_hook(&self) -> bool {
         matches!(self.authority, Authority::Full | Authority::Partial)
@@ -582,13 +589,14 @@ impl Profile {
     }
 
     pub fn is_command(&self, text: &str) -> bool {
-        let Some(prefix) = self.payload.command_prefix.as_deref() else {
-            return false;
-        };
-        crate::signal::typed_text(text)
-            .strip_prefix(prefix)
-            .and_then(|rest| rest.split(char::is_whitespace).next())
-            .is_some_and(|name| !name.is_empty() && !name.contains(prefix))
+        self.payload
+            .command_prefix
+            .as_deref()
+            .is_some_and(|prefix| names_a_command(text, prefix))
+    }
+
+    pub fn may_be_command(&self, text: &str) -> bool {
+        names_a_command(text, self.payload.command_prefix.as_deref().unwrap_or("/"))
     }
 
     pub fn trust(&self) -> Trust {
@@ -1017,7 +1025,10 @@ mod tests {
             assert!(!claude.is_command(message), "{message:?}");
         }
         assert!(claude.is_command("\x07/compact"), "as a runtime types it");
-        assert!(!Profiles::bundled().get("codex").is_command("/compact"));
+        let codex = Profiles::bundled().get("codex");
+        assert!(!codex.is_command("/compact"));
+        assert!(codex.may_be_command("/compact"));
+        assert!(!codex.may_be_command("/tmp/plan.md is ready"));
     }
 
     #[test]
