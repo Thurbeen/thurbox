@@ -11,7 +11,10 @@ const MASK: u8 = b'*';
 const BYTES_OF_A_BASE64_GROUP: usize = 3;
 
 #[derive(Clone)]
-pub struct Forms(Arc<Vec<Zeroizing<Vec<u8>>>>);
+pub struct Forms {
+    all: Arc<Vec<Zeroizing<Vec<u8>>>>,
+    first_bytes: [bool; 256],
+}
 
 impl Forms {
     pub fn of(value: &str) -> Forms {
@@ -22,13 +25,28 @@ impl Forms {
         }
         forms.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
         forms.dedup();
-        Forms(Arc::new(forms))
+        let mut first_bytes = [false; 256];
+        for form in &forms {
+            first_bytes[usize::from(form[0])] = true;
+        }
+        Forms {
+            all: Arc::new(forms),
+            first_bytes,
+        }
+    }
+
+    fn starts(&self, byte: u8) -> bool {
+        self.first_bytes[usize::from(byte)]
     }
 
     pub fn mask(&self, text: &mut [u8]) {
         let mut at = 0;
         while at < text.len() {
-            let found = self.0.iter().find(|form| text[at..].starts_with(form));
+            if !self.starts(text[at]) {
+                at += 1;
+                continue;
+            }
+            let found = self.all.iter().find(|form| text[at..].starts_with(form));
             let length = found.map_or(0, |form| form.len());
             text[at..at + length].fill(MASK);
             at += length.max(1);
@@ -44,13 +62,17 @@ impl Forms {
     fn mask_what_is_whole(&self, text: &mut [u8]) -> usize {
         let mut at = 0;
         while at < text.len() {
+            if !self.starts(text[at]) {
+                at += 1;
+                continue;
+            }
             let left = &text[at..];
             let may_go_on =
                 |form: &Zeroizing<Vec<u8>>| form.len() > left.len() && form.starts_with(left);
-            if self.0.iter().any(may_go_on) {
+            if self.all.iter().any(may_go_on) {
                 break;
             }
-            let found = self.0.iter().find(|form| left.starts_with(form));
+            let found = self.all.iter().find(|form| left.starts_with(form));
             let length = found.map_or(0, |form| form.len());
             text[at..at + length].fill(MASK);
             at += length.max(1);
@@ -255,6 +277,16 @@ mod tests {
                 "*".repeat(value.len()),
                 "split at {at}"
             );
+        }
+    }
+
+    #[test]
+    fn a_byte_that_starts_no_form_is_compared_with_none() {
+        let forms = Forms::of(&STANDARD.encode("shop-user:made-up-password"));
+        let started = (0..=u8::MAX).filter(|b| forms.starts(*b)).count();
+        assert!((1..=20).contains(&started), "{started}");
+        for form in forms.all.iter() {
+            assert!(forms.starts(form[0]));
         }
     }
 }

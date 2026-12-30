@@ -43,6 +43,8 @@ fn add(
         Observation::Known(stored) => stored,
         Observation::Unknown { why } => return Err(StoreError::Unknown(why).into()),
     };
+    let labels = stored.as_ref().map(|s| s.metadata.labels.clone());
+    let owners = stored.as_ref().map(|s| s.metadata.owner_references.clone());
     let before: Option<SecretSpec> = stored.map(|s| typed(secret::KIND, &s.spec)).transpose()?;
     if let Some(before) = before.as_ref().filter(|s| s.source != KEYRING) {
         return Err(fail(format!(
@@ -56,13 +58,15 @@ fn add(
     let label = label
         .or(before.map(|s| s.label))
         .unwrap_or_else(|| name.to_string());
-    let made: Object = serde_json::from_value(json!({
+    let mut made: Object = serde_json::from_value(json!({
         "apiVersion": API_VERSION,
         "kind": secret::KIND,
         "metadata": {"name": name},
         "spec": {"label": label, "source": KEYRING, "item": item},
     }))
     .map_err(|e| fail(e.to_string()))?;
+    made.metadata.labels = labels.unwrap_or_default();
+    made.metadata.owner_references = owners.unwrap_or_default();
     refuse_new_secrets(store, &made, name, SecretText::Refuse)?;
     store.validate(&made)?;
     let value = typed_value(name)?;

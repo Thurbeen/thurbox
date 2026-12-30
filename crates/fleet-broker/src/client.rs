@@ -27,7 +27,7 @@ pub enum BrokerError {
 impl std::fmt::Display for BrokerError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            BrokerError::Down => f.write_str("the broker does not run; `fleet up` starts it"),
+            BrokerError::Down => f.write_str("the broker does not run on this machine; `fleet up` starts it, and a Grant works only on the machine of `fleet up`"),
             BrokerError::NotOnThisSystem => {
                 f.write_str("Fleet has a broker on Linux only, WSL included")
             }

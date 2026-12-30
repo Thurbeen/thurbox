@@ -7,7 +7,8 @@ out. The access ends with the Task.
 
 ![You save the token in your keyring and allow the Grant. The worker sends a request without the token to the broker. The broker checks the Grant, adds the token and sends the request to the service](agent-access.svg)
 
-The broker runs on Linux, WSL included. It cannot sign in to GitHub yet.
+The broker runs on Linux, WSL included. The Task must run on the same machine
+as `fleet up`: a Task on an ssh place cannot reach the broker. It cannot sign in to GitHub yet.
 
 ## 1. Name the service
 

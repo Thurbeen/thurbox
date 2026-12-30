@@ -425,6 +425,16 @@ fn a_new_value_replaces_the_old_one_at_once() {
         sent.header("authorization"),
         Some(format!("Bearer {next}").as_str())
     );
+    let secret = || {
+        let shown = rig.person(&["get", "secret", "shop-token"]);
+        shown.ok();
+        serde_json::from_str::<serde_json::Value>(&shown.stdout).unwrap()
+    };
+    let mut labelled = secret();
+    labelled["metadata"]["labels"] = json!({"team": "orders"});
+    rig.env.apply(labelled).ok();
+    rig.types(&["secret", "add", "shop-token"], MARKED).ok();
+    assert_eq!(secret()["metadata"]["labels"]["team"], "orders");
     rig.types(&["secret", "add", "tiny", "--label", "Tiny"], "short")
         .code(1)
         .stderr_has("8 characters");
