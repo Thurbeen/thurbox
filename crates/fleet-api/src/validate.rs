@@ -172,7 +172,7 @@ pub fn validate_spec(kind: &str, spec: &Value) -> Result<(), StoreError> {
     if s.host.trim().is_empty() {
         return Err(StoreError::Invalid("spec.host must not be empty".into()));
     }
-    if !s.brief.is_empty() && s.brief.trim().is_empty() {
+    if !s.brief.is_empty() && crate::signal::types_nothing(&s.brief) {
         return Err(StoreError::Invalid(
             "spec.brief is blank: leave it out for an interactive Task".into(),
         ));
@@ -208,7 +208,7 @@ pub fn validate_amendments(s: &TaskSpec) -> Result<(), StoreError> {
     let mut generation = 1;
     for (i, a) in s.amendments.iter().enumerate() {
         let at = format!("spec.amendments[{i}]");
-        if a.text.trim().is_empty() {
+        if crate::signal::types_nothing(&a.text) {
             return Err(StoreError::Invalid(format!("{at}.text must not be empty")));
         }
         if a.from.trim().is_empty() {

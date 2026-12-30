@@ -555,3 +555,17 @@ fn after_a_drop_the_attention_names_an_entry_still_given_up_on() {
     assert!(message.contains(&first), "{attention:#}");
     assert!(!message.contains(&second), "{attention:#}");
 }
+
+#[test]
+fn a_text_that_a_runtime_types_nothing_of_is_refused() {
+    let env = briefed("inbox-types-nothing");
+    env.fleet(&["send", "t1", "\u{7} \u{1b}"])
+        .code(1)
+        .stderr_has("nothing to send: the text is empty");
+    env.fleet(&["amend", "t1", "--text", "\u{7}"])
+        .code(1)
+        .stderr_has("nothing to amend: the text is empty");
+    let mut blank = task("t2", true);
+    blank["spec"]["brief"] = json!("\u{7}");
+    env.apply(blank).code(1).stderr_has("spec.brief is blank");
+}

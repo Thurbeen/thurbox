@@ -288,7 +288,7 @@ impl Config {
                     route.brief.display()
                 )
             })?;
-            if brief.trim().is_empty() {
+            if fleet_api::signal::types_nothing(&brief) {
                 return Err(format!(
                     "config {}: gateway.routes.{name}: brief {} is empty",
                     path.display(),

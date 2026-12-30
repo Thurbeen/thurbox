@@ -380,7 +380,7 @@ fn input(place: &Place, key: &str, request: &Value) -> Result<Value, String> {
     };
     core.expect(
         "terminal.send",
-        json!({ "terminal": terminal.address, "text": text, "force": true }),
+        json!({ "terminal": terminal.address, "text": term_stream::paste_text(text), "force": true }),
     )?;
     Ok(json!("sent"))
 }

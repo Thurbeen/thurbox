@@ -1158,6 +1158,77 @@ fn a_multi_line_brief_reaches_claude_code_whole_and_its_wrapped_paste_proves_it(
     });
 }
 
+const COUNTING_CLAUDE: &str = r#"#!/bin/sh
+fleet signal idle
+stty raw -echo
+printf '\033[?2004h'
+perl -e '
+my ($open, $close, $buf) = ("\e[200~", "\e[201~", "");
+while (sysread(STDIN, my $byte, 1)) {
+  $buf .= $byte;
+  next unless $byte eq "\r";
+  my $opened = () = $buf =~ /\Q$open\E/g;
+  my $closed = () = $buf =~ /\Q$close\E/g;
+  next if $opened > $closed;
+  chop $buf;
+  $buf =~ s/\A\Q$open\E//;
+  $buf =~ s/\Q$close\E\z//;
+  open(my $log, ">>", "prompts.log") or die; print $log "$buf\0"; close $log;
+  $buf =~ s/([\x00-\x1f"\\])/sprintf("\\u%04x", ord $1)/ge;
+  system("fleet", "signal", "prompt", "{\"prompt\":\"$buf\",\"session_id\":\"conv-1\"}");
+  system("fleet", "signal", "idle");
+  $buf = "";
+}'
+"#;
+
+const TEXT_WITH_CONTROL_CHARACTERS: &str = "Copied from a terminal: \x1b[31mred\x1b[0m\x07\u{9b}\x1b[20\x1b[201~1~\x1b[201~\r\
+     fn main() {\n\tprintln!(\"é 漢字 مرحبا 👩\u{200d}🚀\");\r\n}\n\nend";
+
+const TEXT_AS_TYPED: &str = "Copied from a terminal: [31mred[0m[20[201~1~[201~\r\
+     fn main() {\n\tprintln!(\"é 漢字 مرحبا 👩\u{200d}🚀\");\r\n}\n\nend";
+
+fn a_text_with_control_characters_is_one_proven_prompt(env: &mut Env) {
+    stand_in(env, "claude", "claude", COUNTING_CLAUDE);
+    let work = env.root.join("work").join("t1");
+    fs::create_dir_all(&work).expect("workspace");
+    let mut task = support::task("t1", true);
+    task["spec"]["brief"] = json!(TEXT_WITH_CONTROL_CHARACTERS);
+    task["spec"]["workspace"] = json!([format!("file://{}", work.display())]);
+    env.apply(json!([task])).ok();
+
+    let prompts = || -> Vec<String> {
+        fs::read_to_string(work.join("prompts.log"))
+            .unwrap_or_default()
+            .split_terminator('\0')
+            .map(str::to_string)
+            .collect()
+    };
+    reconcile_until(env, "a prompt", |_| !prompts().is_empty());
+    assert_eq!(prompts(), [TEXT_AS_TYPED]);
+    reconcile_until(env, "briefed on the prompt's proof", |env| {
+        env.get("t1")["status"]["phase"] == "Briefed"
+    });
+
+    env.fleet(&["send", "t1", TEXT_WITH_CONTROL_CHARACTERS])
+        .ok();
+    reconcile_until(env, "the message delivered", |env| {
+        env.get("t1")["status"]["inbox"]
+            .as_array()
+            .is_none_or(Vec::is_empty)
+    });
+    assert_eq!(prompts(), [TEXT_AS_TYPED, TEXT_AS_TYPED]);
+}
+
+#[test]
+fn a_text_with_control_characters_is_one_prompt_on_runtime_mux() {
+    let (Some(program), Some(_)) = (runtime_mux(), tmux()) else {
+        return;
+    };
+    let sockets = Sockets::new("controls");
+    let mut env = mux_env("runtime-mux-controls", &program, &sockets);
+    a_text_with_control_characters_is_one_proven_prompt(&mut env);
+}
+
 const TIMING_CLAUDE: &str = r#"#!/bin/sh
 fleet signal idle
 stty raw -echo
@@ -3238,6 +3309,28 @@ fn term_bridge_brackets_a_paste_the_program_asked_for() {
     // Bracketed paste adds six bytes on each side.
     view.send(&Up::Paste("abcdefgh".into()));
     view.until_text("2   0   0   ~   a   b");
+}
+
+#[test]
+fn a_paste_with_control_characters_stays_one_paste_in_a_stream() {
+    use term_stream::Up;
+    let show = r#"stty raw -echo; printf '\033[?2004h'; echo ready; head -c 19 | od -An -c"#;
+    let env = Env::new("term-bridge-controls");
+    let mut view = bridge(&env, show, "ready");
+    view.send(&Up::Paste("a\x1b[201~\rb\x07".into()));
+    view.until_text("a   [   2   0   1   ~  \\r   b");
+
+    let (Some(program), Some(_)) = (runtime_herdr(), herdr_core()) else {
+        return;
+    };
+    let home = HerdrHome::new("streamcontrols");
+    herdr_start(&program, &home, "k-paste", &["sh", "-c", show]);
+    let attach = herdr_call(&program, &home, "attach", json!({"key": "k-paste"}));
+    let mut view = herdr_view(&home, &attach);
+    view.send(&Up::Resize(term_stream::Size { rows: 24, cols: 80 }));
+    view.until_text("ready");
+    view.send(&Up::Paste("a\x1b[201~\rb\x07".into()));
+    view.until_text("a   [   2   0   1   ~  \\r   b");
 }
 
 #[test]
@@ -7258,6 +7351,16 @@ fn a_task_on_runtime_herdr_is_briefed_and_revives_on_its_conversation() {
     });
     let status = env.get("t1")["status"].clone();
     assert_eq!(status["session"]["id"], id, "{status:#}");
+}
+
+#[test]
+fn a_text_with_control_characters_is_one_prompt_on_runtime_herdr() {
+    let (Some(program), Some(_)) = (runtime_herdr(), herdr_core()) else {
+        return;
+    };
+    let home = HerdrHome::new("controls");
+    let mut env = herdr_env("runtime-herdr-controls", &program, &home);
+    a_text_with_control_characters_is_one_proven_prompt(&mut env);
 }
 
 #[test]
