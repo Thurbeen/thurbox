@@ -53,7 +53,7 @@ fn a_signal_that_a_program_sends_goes_on_to_the_foreground_command() {
         .chain(where_the_system_says_who_sent_it)
     {
         let script = format!(
-            "trap 'exit 7' {signal}; kill -{signal} $PPID; for _ in $(seq 100); do sleep 0.05; done"
+            "trap 'kill $! 2>/dev/null; exit 7' {signal}; kill -{signal} $PPID; sleep 5 & wait $!"
         );
         assert_eq!(in_the_foreground(&sh(&script)).unwrap(), 7, "{signal}");
     }
