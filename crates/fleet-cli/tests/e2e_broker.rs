@@ -306,6 +306,22 @@ fn what_the_broker_cannot_use_it_refuses_and_says_why() {
 }
 
 #[test]
+fn the_command_that_attention_shows_allows_the_grant() {
+    let Some(rig) = Rig::new("broker-shown") else {
+        return;
+    };
+    rig.secret();
+    rig.ask();
+    let shown = rig.person(&["attention", "--json"]);
+    let items: serde_json::Value = serde_json::from_str(&shown.ok().stdout).unwrap();
+    let command = items[0]["act"]["commands"][0].as_str().unwrap();
+    let with_a_secret = command.replace("NAME", "shop-token");
+    let words: Vec<&str> = with_a_secret.split(' ').skip(1).collect();
+    rig.person(&words).ok();
+    rig.ready_becomes("Ready");
+}
+
+#[test]
 fn a_grant_that_was_allowed_without_a_secret_says_how_to_go_on() {
     let Some(mut rig) = Rig::new("broker-bare") else {
         return;

@@ -117,7 +117,7 @@ pub fn allow_grant(
     }
     let done = change(store, clock, name, |spec, now| {
         match &spec.decision {
-            None if secret.is_none() && spec.service != grant::GITHUB => {
+            None if secret.is_none() && spec.needs_a_secret() => {
                 return Err(StoreError::Invalid(format!(
                     "name the secret to use: `fleet grant allow {name} --secret NAME`. `fleet list secrets` lists them, and `fleet secret add NAME` makes one"
                 )));

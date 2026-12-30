@@ -150,6 +150,10 @@ impl GrantSpec {
         Ok(())
     }
 
+    pub fn needs_a_secret(&self) -> bool {
+        self.service != GITHUB
+    }
+
     pub fn rights(&self) -> Option<&'static str> {
         (self.service == GITHUB).then_some(
             "It can read and write the repository's contents and pull requests, merging included.",

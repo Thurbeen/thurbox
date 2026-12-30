@@ -255,8 +255,13 @@ impl Facts<'_> {
             return;
         }
         if spec.decision.is_none() {
+            let which = if spec.needs_a_secret() {
+                " --secret NAME"
+            } else {
+                ""
+            };
             let act = self.commands(&[
-                &format!("fleet grant allow {name}"),
+                &format!("fleet grant allow {name}{which}"),
                 &format!("fleet grant refuse {name}"),
             ]);
             let mut summary = format!(
