@@ -275,11 +275,13 @@ the tree it names:
 - The top of the workflow grants read rights only. A job that needs more has
   its own `permissions`, and that block replaces the top one, so it also lists
   `contents: read` when the job checks out.
-- A checkout sets `persist-credentials: false`, except in a job with
-  `contents: write`. Only `create-tag` in `cd.yml` pushes with the checkout's
-  token.
-- Every action is pinned to a commit, with its version in a comment for
-  Renovate.
+- A job that writes is in the test's `JOBS_THAT_WRITE` list, with its scopes.
+- A checkout sets `persist-credentials: false`. Only `create-tag` in `cd.yml`
+  keeps them, because it pushes the tag.
+- Every action is pinned to a commit.
+
+Put the action's version in a comment beside the commit, because Renovate
+reads it. The test does not check the comment.
 
 ### CI jobs
 
