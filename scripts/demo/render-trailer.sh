@@ -18,7 +18,7 @@ LOOP_SECONDS=12
 
 [ -d "$ROOT/node_modules/@xterm/xterm" ] || { echo "run npm ci in $ROOT first" >&2; exit 1; }
 
-cp "$SRC"/*.{mjs,js,html} "$ROOT/website/assets/logo-mark.svg" "$WORK/"
+cp "$SRC"/*.{mjs,js,html} "$ROOT/brand/mark-dark.svg" "$WORK/"
 cd "$WORK"
 rm -rf node_modules frames
 ln -s "$ROOT/node_modules" node_modules

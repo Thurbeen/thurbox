@@ -2,8 +2,10 @@
 
 <div align="center">
   <picture>
-    <source media="(prefers-reduced-motion: reduce)" srcset="./website/assets/logo-mark.svg">
-    <img src="./website/assets/logo-mark-boot.svg" alt="thurbox" width="128" height="128">
+    <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="brand/mark-dark.svg">
+    <source media="(prefers-reduced-motion: reduce)" srcset="brand/mark-light.svg">
+    <source media="(prefers-color-scheme: dark)" srcset="brand/mark-animated-dark.svg">
+    <img src="brand/mark-animated-light.svg" alt="thurbox" width="128" height="128">
   </picture>
 </div>
 
@@ -58,7 +60,9 @@ is.
   Tasks share. A **ChangeRequest** mirrors a pull or merge request a worker
   declares. A **CronTask** creates Tasks on a schedule, like a CronJob. A
   **Workflow** runs a graph of Tasks, each started only when the Tasks it
-  needs have settled. Conversation, Listener, Login, Board and plugin kinds complete the set.
+  needs have settled. A **Grant** records access a worker asks for and a person
+  answers, and a **Secret** says where a secret is kept. Conversation, Listener,
+  Login, Board and plugin kinds complete the set.
 - **The store** keeps each resource as a file. Every write is compare-and-swap.
 - **Controllers reconcile.** `fleet up`, the manager, runs them in sweeps. Each
   compares a resource's spec with what it observes and plans effects: make the
