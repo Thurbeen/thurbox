@@ -1,3 +1,4 @@
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -15,6 +16,8 @@ const RECORD: &str = ".fleet-workspace.json";
 const KEY_SOURCES: &str = ".fleet-sources";
 
 const CHECKOUTS: &str = ".checkouts";
+
+const SET_ASIDE: &str = ".set-aside";
 
 const PRESERVED: &str = "refs/fleet/preserved";
 
@@ -101,15 +104,22 @@ pub fn make(cfg: &Config, key: &str, urls: &[String]) -> Result<Answer, String> 
     dedupe_names(&mut requests);
     let dir = cfg.root.join(key);
     if let Some(record) = read_record(&dir)? {
-        if record.urls == urls {
+        if record.urls != urls {
+            return Ok(Answer::Failed {
+                why: format!("key {key} already holds a workspace of other URLs"),
+            });
+        }
+        if record
+            .trees
+            .iter()
+            .all(|tree| Path::new(&tree.path).is_dir())
+        {
             return Ok(Answer::Made {
                 dirs: record.dirs,
                 adopted: true,
             });
         }
-        return Ok(Answer::Failed {
-            why: format!("key {key} already holds a workspace of other URLs"),
-        });
+        release_workspace(cfg, key)?;
     }
     rollback(cfg, key)?;
     prune(cfg);
@@ -172,20 +182,16 @@ pub fn make(cfg: &Config, key: &str, urls: &[String]) -> Result<Answer, String> 
 
 pub fn release(cfg: &Config, key: &str) -> Result<(), String> {
     check_key(key)?;
+    release_workspace(cfg, key)
+}
+
+fn release_workspace(cfg: &Config, key: &str) -> Result<(), String> {
     let dir = cfg.root.join(key);
-    let Some(record) = read_record(&dir)? else {
-        return rollback(cfg, key);
-    };
-    for tree in &record.trees {
-        let source = Path::new(&tree.source);
-        let _lock = lock_repository(cfg, source)?;
-        let path = Path::new(&tree.path);
-        if is_worktree(path)? {
-            preserve(path, key, &tree.name)?;
-        }
-        remove_worktree(source, path)?;
+    let mut sources = listed_paths(&dir.join(KEY_SOURCES));
+    for tree in read_record(&dir)?.into_iter().flat_map(|r| r.trees) {
+        sources.push(PathBuf::from(tree.source));
     }
-    remove_dir(&dir)
+    remove_workspace(cfg, key, sources, Work::Preserved)
 }
 
 pub fn discard(cfg: &Config, key: &str) -> Result<(), String> {
@@ -257,59 +263,183 @@ fn read_record(dir: &Path) -> Result<Option<Record>, String> {
 }
 
 fn rollback(cfg: &Config, key: &str) -> Result<(), String> {
+    let sources = listed_paths(&cfg.root.join(key).join(KEY_SOURCES));
+    remove_workspace(cfg, key, sources, Work::Dropped)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Work {
+    Preserved,
+    Dropped,
+}
+
+fn remove_workspace(
+    cfg: &Config,
+    key: &str,
+    mut sources: Vec<PathBuf>,
+    work: Work,
+) -> Result<(), String> {
     let dir = cfg.root.join(key);
     if !dir.exists() {
         return Ok(());
     }
-    for source in listed_paths(&dir.join(KEY_SOURCES)) {
-        if !source.is_dir() {
-            continue;
-        }
-        let _lock = lock_repository(cfg, &source)?;
-        let listed = git(&source, &["worktree", "list", "--porcelain"], &[]).unwrap_or_default();
-        for line in listed.lines() {
-            if let Some(path) = line.strip_prefix("worktree ")
-                && Path::new(path).starts_with(&dir)
-            {
-                remove_worktree(&source, Path::new(path))?;
+    sources.sort();
+    sources.dedup();
+    sources
+        .retain(|source| is_repository_folder(source) && git_answers_for(source).unwrap_or(true));
+    let mut locks = Vec::with_capacity(sources.len());
+    let mut worktrees = Vec::new();
+    for source in &sources {
+        locks.push(lock_repository(cfg, source)?);
+        let below = match worktrees_below(source, &dir) {
+            Err(_) if work == Work::Dropped => Vec::new(),
+            below => below?,
+        };
+        worktrees.extend(below.into_iter().map(|path| (source, path)));
+    }
+    match work {
+        Work::Dropped => {
+            for (source, path) in &worktrees {
+                remove_worktree(source, path)?;
+            }
+            for folder in folders_in(&dir)? {
+                remove_dir(&folder)?;
             }
         }
+        Work::Preserved => {
+            let kept = preserve(&dir, key, &sources)?;
+            for (source, path) in &worktrees {
+                if kept.contains(path) {
+                    let _ = remove_worktree(source, path);
+                }
+            }
+            for folder in folders_in(&dir)? {
+                let is_removed = kept.contains(&folder) && remove_dir(&folder).is_ok();
+                if !is_removed && set_aside(cfg, key, &folder).is_err() {
+                    set_aside(cfg, key, &dir)?;
+                    break;
+                }
+            }
+        }
+    }
+    for source in &sources {
+        let _ = git(source, &["worktree", "prune"], &[]);
     }
     remove_dir(&dir)
 }
 
-fn is_worktree(path: &Path) -> Result<bool, String> {
-    let dot_git = path.join(".git");
-    if dot_git.is_dir() {
-        return Ok(true);
+fn set_aside(cfg: &Config, key: &str, folder: &Path) -> Result<(), String> {
+    if fs::remove_dir(folder).is_ok() {
+        return Ok(());
     }
-    let gitfile = match fs::read_to_string(&dot_git) {
-        Ok(gitfile) => gitfile,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-        Err(e) => return Err(format!("cannot read {}: {e}", dot_git.display())),
-    };
-    let gitdir = gitfile
-        .trim_end()
-        .strip_prefix("gitdir: ")
-        .map(|gitdir| path.join(gitdir))
-        .ok_or_else(|| format!("{} names no git directory", dot_git.display()))?;
-    match fs::metadata(&gitdir) {
-        Ok(_) => Ok(true),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
-        Err(e) => Err(format!("cannot read {}: {e}", gitdir.display())),
+    let kept = cfg.root.join(SET_ASIDE).join(key);
+    fs::create_dir_all(&kept).map_err(|e| format!("cannot make {}: {e}", kept.display()))?;
+    let name = folder.file_name().unwrap_or_default().to_string_lossy();
+    let to = kept.join(format!("{name}.{}", unix_now()));
+    fs::rename(folder, &to)
+        .or_else(|_| {
+            grant_owner_write_without_following_links(folder);
+            fs::rename(folder, &to)
+        })
+        .map_err(|e| format!("cannot move {} to {}: {e}", folder.display(), to.display()))
+}
+
+fn prune_set_aside(cfg: &Config, now: u64, keep: u64) {
+    for key in folders_in(&cfg.root.join(SET_ASIDE)).unwrap_or_default() {
+        for folder in folders_in(&key).unwrap_or_default() {
+            let since = folder
+                .extension()
+                .and_then(|e| e.to_str()?.parse::<u64>().ok());
+            if since.is_some_and(|since| now.saturating_sub(since) >= keep) {
+                let _ = remove_dir(&folder);
+            }
+        }
+        let _ = fs::remove_dir(&key);
     }
 }
 
-fn remove_worktree(source: &Path, path: &Path) -> Result<(), String> {
-    if is_worktree(path)? {
-        if let Err(first) = git_remove_worktree(source, path) {
-            remove_dir(path)
-                .map_err(|second| format!("{first}; removing what is left: {second}"))?;
+fn unix_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn worktrees_below(repository: &Path, dir: &Path) -> Result<Vec<PathBuf>, String> {
+    let real = plain(
+        dir.canonicalize()
+            .map_err(|e| format!("cannot read {}: {e}", dir.display()))?,
+    );
+    let listed = git(
+        repository,
+        &["worktree", "list", "--porcelain"],
+        &[("LC_ALL", "C")],
+    )?;
+    let paths = listed
+        .lines()
+        .filter_map(|line| line.strip_prefix("worktree "))
+        .map(Path::new);
+    let below = paths.filter_map(|path| {
+        path.strip_prefix(&real)
+            .or_else(|_| path.strip_prefix(dir))
+            .ok()
+            .map(|below| dir.join(below))
+    });
+    Ok(below.filter(|path| !leads_out_of(&real, path)).collect())
+}
+
+fn leads_out_of(real_dir: &Path, path: &Path) -> bool {
+    path.canonicalize()
+        .is_ok_and(|real| !plain(real).starts_with(real_dir))
+}
+
+fn folders_in(dir: &Path) -> Result<Vec<PathBuf>, String> {
+    let unreadable = |e: std::io::Error| format!("cannot read {}: {e}", dir.display());
+    let mut folders = Vec::new();
+    for entry in fs::read_dir(dir).map_err(unreadable)? {
+        let path = entry.map_err(unreadable)?.path();
+        if is_folder(&path) {
+            folders.push(path);
         }
-    } else {
-        remove_dir(path)?;
     }
-    git(source, &["worktree", "prune"], &[]).map(|_| ())
+    Ok(folders)
+}
+
+fn is_worktree(path: &Path) -> bool {
+    named_git_folder(path).is_some()
+}
+
+fn named_git_folder(path: &Path) -> Option<PathBuf> {
+    let dot_git = path.join(".git");
+    if dot_git.is_dir() {
+        return Some(dot_git);
+    }
+    let gitfile = fs::read_to_string(&dot_git).ok()?;
+    let named = path.join(gitfile.trim_end().strip_prefix("gitdir: ")?);
+    named.exists().then_some(named)
+}
+
+fn git_answers_for(path: &Path) -> Result<bool, String> {
+    let named = named_git_folder(path).unwrap_or(path.to_path_buf());
+    let named = named
+        .canonicalize()
+        .map_err(|e| format!("cannot read {}: {e}", named.display()))?;
+    Ok(git_dir(path)? == named)
+}
+
+fn is_repository_folder(path: &Path) -> bool {
+    is_worktree(path) || path.join("HEAD").is_file()
+}
+
+fn remove_worktree(source: &Path, path: &Path) -> Result<(), String> {
+    if !is_worktree(path) {
+        return remove_dir(path);
+    }
+    git_remove_worktree(source, path)
+        .map(|_| ())
+        .or_else(|first| {
+            remove_dir(path).map_err(|second| format!("{first}; removing what is left: {second}"))
+        })
 }
 
 fn git_remove_worktree(source: &Path, path: &Path) -> Result<String, String> {
@@ -406,52 +536,598 @@ fn checkout(remote: &str) -> Result<Option<PathBuf>, String> {
         .map_err(|why| format!("cannot find the checkout {remote} belongs to: {why}"))
 }
 
-fn preserve(tree: &Path, key: &str, name: &str) -> Result<(), String> {
-    let status = git(
+fn preserve(dir: &Path, key: &str, sources: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
+    let Some(first) = sources.first() else {
+        return Ok(Vec::new());
+    };
+    let real = dir
+        .canonicalize()
+        .map_err(|e| format!("cannot read {}: {e}", dir.display()))?;
+    let mut search = Search {
+        dir,
+        found: Vec::new(),
+        not_kept: BTreeSet::new(),
+        removed: vec![real],
+    };
+    let mut linked = Vec::new();
+    for source in sources {
+        linked.extend(search.worktrees_of(source)?);
+    }
+    let mut roots = folders_in(dir)?;
+    roots.retain(|folder| folder.to_str().is_some() && is_repository(folder).unwrap_or(false));
+    roots.sort();
+    linked.retain(|path| !roots.contains(path));
+    roots.append(&mut linked);
+    for root in &roots {
+        let home = Home {
+            folder: root.clone(),
+            source: source_of(sources, root)
+                .ok()
+                .flatten()
+                .unwrap_or(first)
+                .clone(),
+        };
+        search.look_in(root, &home);
+    }
+    let Search {
+        found,
+        mut not_kept,
+        ..
+    } = search;
+    let mut nested: BTreeMap<&Path, usize> = BTreeMap::new();
+    for repository in &found {
+        let top = repository.home.folder.as_path();
+        let name = top.file_name().unwrap_or_default().to_string_lossy();
+        let mut kept_as = format!("{PRESERVED}/{key}/{}", ref_name(&name));
+        if repository.path != top {
+            let n = nested.entry(top).or_default();
+            *n += 1;
+            kept_as = format!("{kept_as}.nested/{n}");
+        }
+        match repository.keep(dir, key, sources, &kept_as) {
+            Ok(Files::Kept) => {}
+            Ok(Files::Missed) | Err(Failure::Reading) => {
+                not_kept.insert(top.to_path_buf());
+            }
+            Err(Failure::Writing(why)) => return Err(why),
+        }
+    }
+    roots.retain(|root| !not_kept.iter().any(|folder| root.starts_with(folder)));
+    Ok(roots)
+}
+
+fn ref_name(folder: &str) -> String {
+    let mut name = repo_name(folder);
+    while name.contains("..") {
+        name = name.replace("..", ".");
+    }
+    if name.ends_with('.') || name.ends_with(".lock") {
+        name.push('-');
+    }
+    name
+}
+
+#[derive(Clone)]
+struct Home {
+    folder: PathBuf,
+    source: PathBuf,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Files {
+    Kept,
+    Missed,
+}
+
+enum Failure {
+    Reading,
+    Writing(String),
+}
+
+impl From<String> for Failure {
+    fn from(_: String) -> Failure {
+        Failure::Reading
+    }
+}
+
+struct Repository {
+    path: PathBuf,
+    stays: bool,
+    home: Home,
+    is_changed: bool,
+    nested: Vec<String>,
+}
+
+fn source_of<'a>(sources: &'a [PathBuf], tree: &Path) -> Result<Option<&'a PathBuf>, String> {
+    let own = common_dir(tree)?;
+    for source in sources {
+        if common_dir(source)? == own {
+            return Ok(Some(source));
+        }
+    }
+    Ok(None)
+}
+
+struct Search<'a> {
+    dir: &'a Path,
+    found: Vec<Repository>,
+    not_kept: BTreeSet<PathBuf>,
+    removed: Vec<PathBuf>,
+}
+
+impl Search<'_> {
+    fn top_folder(&self, path: &Path) -> Option<PathBuf> {
+        let below = path.strip_prefix(self.dir).ok()?;
+        below.iter().next().map(|top| self.dir.join(top))
+    }
+
+    fn worktrees_of(&mut self, repository: &Path) -> Result<Vec<PathBuf>, String> {
+        let mut worktrees = worktrees_below(repository, self.dir)?;
+        let entries = common_dir(repository)?.join("worktrees");
+        worktrees.retain(|path| {
+            let is_connected = is_worktree(path) || reconnect(path, &entries, self.dir);
+            if !is_connected && is_folder(path) {
+                self.not_kept.extend(self.top_folder(path));
+            }
+            is_connected
+        });
+        Ok(worktrees)
+    }
+
+    fn look_in(&mut self, path: &Path, home: &Home) {
+        if self.found.iter().any(|known| known.path == path) {
+            return;
+        }
+        let mut home = home.clone();
+        if let Some(top) = self.top_folder(path) {
+            home.folder = top;
+        }
+        if self.read(path, &home).is_err() {
+            self.not_kept.insert(home.folder);
+        }
+    }
+
+    fn read(&mut self, path: &Path, home: &Home) -> Result<(), String> {
+        if !git_answers_for(path)? {
+            return Err(format!("{} holds no whole repository", path.display()));
+        }
+        let (own, common) = (git_dir(path)?, common_dir(path)?);
+        if own != common {
+            self.removed.push(own.clone());
+        }
+        let is_removed = |git_dir: &Path| self.removed.iter().any(|d| git_dir.starts_with(d));
+        let (own_goes, stays) = (is_removed(&own), !is_removed(&common));
+        let (is_changed, folders) = if has_working_files(path)? {
+            changes_and_folders(path).unwrap_or_else(|_| {
+                self.not_kept.insert(home.folder.clone());
+                (true, BTreeSet::new())
+            })
+        } else {
+            if path.join(".git").exists() {
+                self.not_kept.insert(home.folder.clone());
+            }
+            (false, BTreeSet::new())
+        };
+        let real = path.canonicalize().map(plain).unwrap_or(path.into());
+        let mut nested = Vec::new();
+        for name in folders {
+            let folder = path.join(&name);
+            if !is_folder(&folder) || !is_worktree(&folder) || leads_out_of(&real, &folder) {
+                continue;
+            }
+            if is_repository(&folder).unwrap_or(false) {
+                nested.push(name);
+            } else {
+                self.not_kept.insert(home.folder.clone());
+            }
+        }
+        let mut others: Vec<PathBuf> = nested.iter().map(|name| path.join(name)).collect();
+        self.found.push(Repository {
+            path: path.to_path_buf(),
+            stays,
+            home: home.clone(),
+            is_changed,
+            nested,
+        });
+        others.extend(self.worktrees_of(path)?);
+        if own_goes {
+            others.extend(submodule_repositories(path)?);
+        }
+        for repository in &others {
+            self.look_in(repository, home);
+        }
+        Ok(())
+    }
+}
+
+fn reconnect(worktree: &Path, entries: &Path, key_dir: &Path) -> bool {
+    let dot_git = worktree.join(".git");
+    let Ok(real) = worktree.canonicalize() else {
+        return false;
+    };
+    if fs::symlink_metadata(&dot_git).is_ok_and(|meta| !meta.is_file()) {
+        return false;
+    }
+    let names_the_worktree = |entry: &PathBuf| {
+        fs::read_to_string(entry.join("gitdir")).is_ok_and(|named| {
+            let named = entry.join(named.trim_end());
+            let folder = named.parent().and_then(|dir| dir.canonicalize().ok());
+            folder.is_some_and(|folder| folder == real)
+        })
+    };
+    let entries = folders_in(entries).unwrap_or_default();
+    let Some(entry) = entries.into_iter().find(names_the_worktree) else {
+        return false;
+    };
+    let gitfile = format!("gitdir: {}\n", plain(entry).display());
+    let unfinished = key_dir.join(".fleet-gitfile");
+    let _ = fs::remove_file(&unfinished);
+    let written = fs::write(&unfinished, gitfile).and_then(|()| fs::rename(&unfinished, &dot_git));
+    if written.is_err() {
+        let _ = fs::remove_file(&unfinished);
+    }
+    written.is_ok() && is_worktree(worktree)
+}
+
+fn is_folder(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir())
+}
+
+fn is_repository(path: &Path) -> Result<bool, String> {
+    Ok(is_worktree(path) && git(path, &["rev-parse", "--show-cdup"], &[])?.is_empty())
+}
+
+fn has_working_files(repository: &Path) -> Result<bool, String> {
+    git(repository, &["rev-parse", "--is-inside-work-tree"], &[]).map(|answer| answer == "true")
+}
+
+fn changes_and_folders(tree: &Path) -> Result<(bool, BTreeSet<String>), String> {
+    let status = git_bytes(
         tree,
-        &["status", "--porcelain", "--untracked-files=all"],
+        &[
+            "status",
+            "--porcelain",
+            "-z",
+            "--no-renames",
+            "--untracked-files=all",
+            "--ignore-submodules=none",
+        ],
         &[],
     )?;
-    if status.is_empty() {
-        return Ok(());
+    let index = git_bytes(
+        tree,
+        &["ls-files", "-v", "--stage", "-z", "--", ":(top)"],
+        &[],
+    )?;
+    let sparse = ["config", "--type=bool", "--get", "core.sparseCheckout"];
+    let is_sparse = git(tree, &sparse, &[]).is_ok_and(|answer| answer == "true");
+    let mut is_changed = !status.is_empty();
+    let mut folders: BTreeSet<&[u8]> = BTreeSet::new();
+    for entry in status.split(|byte| *byte == 0) {
+        let Some(path) = entry.get(3..) else {
+            continue;
+        };
+        let folder = path.strip_suffix(b"/");
+        folders.extend(folder);
+        add_parents(&mut folders, folder.unwrap_or(path));
     }
-    let index = tree
-        .parent()
-        .unwrap_or(tree)
-        .join(format!(".fleet-preserve-{name}.index"));
-    let index_s = index.display().to_string();
-    let env = [("GIT_INDEX_FILE", index_s.as_str())];
-    let result = (|| {
-        git(tree, &["read-tree", "HEAD"], &env)?;
-        git(tree, &["add", "-A"], &env)?;
-        let tree_id = git(tree, &["write-tree"], &env)?;
-        let commit = git(
-            tree,
+    for line in index.split(|byte| *byte == 0) {
+        let Some(tab) = line.iter().position(|byte| *byte == b'\t') else {
+            continue;
+        };
+        let path = &line[tab + 1..];
+        is_changed |= match line[0] {
+            b'h' | b's' => true,
+            b'S' => !is_sparse,
+            _ => false,
+        };
+        if line[2..].starts_with(b"160000 ") {
+            folders.insert(path);
+        }
+        add_parents(&mut folders, path);
+    }
+    let names = folders.into_iter().map(|name| {
+        String::from_utf8(name.to_vec())
+            .map_err(|e| format!("a folder in {} has no readable name: {e}", tree.display()))
+    });
+    Ok((is_changed, names.collect::<Result<_, _>>()?))
+}
+
+fn add_parents<'a>(folders: &mut BTreeSet<&'a [u8]>, mut path: &'a [u8]) {
+    while let Some(slash) = path.iter().rposition(|byte| *byte == b'/') {
+        path = &path[..slash];
+        if !folders.insert(path) {
+            break;
+        }
+    }
+}
+
+fn submodule_repositories(tree: &Path) -> Result<Vec<PathBuf>, String> {
+    let real = |path: &Path| path.canonicalize().map(plain).ok();
+    let modules = tree.join(git(tree, &["rev-parse", "--git-path", "modules"], &[])?);
+    let mut places = Vec::new();
+    for repository in repositories_in(&modules)? {
+        let config = repository.join("config").display().to_string();
+        let setting = |args: &[&str]| {
+            let in_file = [&["config", "--file", config.as_str()][..], args].concat();
+            git(tree, &in_file, &[])
+        };
+        let checkout = setting(&["core.worktree"])
+            .ok()
+            .map(|path| repository.join(path))
+            .filter(|checkout| checkout.join(".git").exists());
+        let inside = checkout.as_deref().and_then(|checkout| {
+            let below = real(checkout)?
+                .strip_prefix(real(tree)?)
+                .ok()?
+                .to_path_buf();
+            Some(tree.join(below))
+        });
+        if checkout.is_none() {
+            let _ = setting(&["--unset", "core.worktree"]);
+        }
+        places.push(inside.unwrap_or(repository));
+    }
+    Ok(places)
+}
+
+fn repositories_in(modules: &Path) -> Result<Vec<PathBuf>, String> {
+    if !is_folder(modules) {
+        return Ok(Vec::new());
+    }
+    let mut found = Vec::new();
+    for folder in folders_in(modules)? {
+        if folder.join("HEAD").is_file() {
+            found.push(folder);
+        } else {
+            found.extend(repositories_in(&folder)?);
+        }
+    }
+    Ok(found)
+}
+
+impl Repository {
+    fn keep(
+        &self,
+        dir: &Path,
+        key: &str,
+        sources: &[PathBuf],
+        kept_as: &str,
+    ) -> Result<Files, Failure> {
+        let tree = &self.path;
+        let shared = source_of(sources, tree)?;
+        let commits = unkept_commits(tree, self.stays)?;
+        if !self.is_changed && commits.is_empty() {
+            return Ok(Files::Kept);
+        }
+        let source = shared.unwrap_or(&self.home.source);
+        let message = format!(
+            "fleet: work preserved when {key} was released, from {}",
+            tree.strip_prefix(dir).unwrap_or(tree).display()
+        );
+        let unborn: Vec<&String> = self
+            .nested
+            .iter()
+            .filter(|path| verify(&tree.join(path), "HEAD").is_none())
+            .collect();
+        let index = dir.join(".fleet-preserve.index");
+        for left in [&index, &dir.join(".fleet-preserve.index.lock")] {
+            let _ = fs::remove_file(left);
+        }
+        let has_history = shared.is_some() || has_whole_history(tree)?;
+        let commit = commit_everything(tree, &index, &unborn, &commits, has_history, &message);
+        let _ = fs::remove_file(&index);
+        if shared.is_some() {
+            let (commit, files) = commit.map_err(Failure::Writing)?;
+            keep_commit(source, &commit, kept_as, &message).map_err(Failure::Writing)?;
+            return Ok(files);
+        }
+        let (commit, files) = commit?;
+        git(
+            source,
             &[
-                "commit-tree",
-                "--no-gpg-sign",
-                &tree_id,
-                "-p",
-                "HEAD",
-                "-m",
-                &format!("fleet: work preserved when {key} was released"),
+                "-c",
+                "protocol.version=2",
+                "fetch",
+                "-q",
+                "--no-tags",
+                "--no-write-fetch-head",
+                &tree.display().to_string(),
+                &commit,
             ],
-            &[
-                ("GIT_AUTHOR_NAME", "Fleet"),
-                ("GIT_AUTHOR_EMAIL", "fleet@localhost"),
-                ("GIT_COMMITTER_NAME", "Fleet"),
-                ("GIT_COMMITTER_EMAIL", "fleet@localhost"),
-            ],
+            &[("GIT_NO_LAZY_FETCH", "0")],
         )?;
+        keep_commit(source, &commit, kept_as, &message).map_err(Failure::Writing)?;
+        Ok(files)
+    }
+}
+
+fn keep_commit(source: &Path, commit: &str, kept_as: &str, message: &str) -> Result<(), String> {
+    let commit = match verify(source, kept_as) {
+        Some(earlier) if only_lacks_files_of(source, commit, &earlier) => return Ok(()),
+        Some(earlier) => commit_tree(
+            source,
+            &format!("{commit}^{{tree}}"),
+            &[commit.to_string(), earlier],
+            message,
+        )?,
+        None => commit.to_string(),
+    };
+    git(source, &["update-ref", kept_as, &commit], &[]).map(|_| ())
+}
+
+fn only_lacks_files_of(source: &Path, commit: &str, earlier: &str) -> bool {
+    let added_or_changed = ["diff-tree", "-r", "--diff-filter=d", "--quiet"];
+    let added_or_changed = [&added_or_changed[..], &[earlier, commit]].concat();
+    let new_commits = ["rev-list", "--max-count=2", commit, "--not", earlier];
+    git(source, &added_or_changed, &[]).is_ok()
+        && git(source, &new_commits, &[]).is_ok_and(|new| new == commit)
+}
+
+fn has_whole_history(tree: &Path) -> Result<bool, String> {
+    let is_shallow = git(tree, &["rev-parse", "--is-shallow-repository"], &[])? == "true";
+    let promised = ["config", "--get-regexp", r"^remote\..*\.promisor$"];
+    Ok(!is_shallow && git(tree, &promised, &[]).is_err())
+}
+
+fn common_dir(repository: &Path) -> Result<PathBuf, String> {
+    named_dir(repository, "--git-common-dir")
+}
+
+fn git_dir(repository: &Path) -> Result<PathBuf, String> {
+    named_dir(repository, "--git-dir")
+}
+
+fn named_dir(repository: &Path, name: &str) -> Result<PathBuf, String> {
+    let joined = repository.join(git(repository, &["rev-parse", name], &[])?);
+    joined
+        .canonicalize()
+        .map_err(|e| format!("cannot read {}: {e}", joined.display()))
+}
+
+fn unkept_commits(tree: &Path, stays: bool) -> Result<Vec<String>, String> {
+    let mut tips = put_away_changes(tree)?;
+    if stays {
+        if git(tree, &["symbolic-ref", "-q", "HEAD"], &[]).is_err() {
+            tips.extend(verify(tree, "HEAD"));
+        }
+    } else {
+        tips.extend(verify(tree, "HEAD"));
+        let branches = ["for-each-ref", "--format=%(objectname)", "refs/heads"];
+        let named = git(tree, &branches, &[])?;
+        let stashed = match verify(tree, "refs/stash") {
+            Some(_) => git(tree, &["log", "-g", "--format=%H", "refs/stash"], &[])?,
+            None => String::new(),
+        };
+        for tip in named.lines().chain(stashed.lines()) {
+            if !tips.iter().any(|known| known == tip) {
+                tips.push(tip.to_string());
+            }
+        }
+    }
+    let kept_by: &[&str] = if stays {
+        &["--branches", "--tags", "--remotes"]
+    } else {
+        &["--remotes"]
+    };
+    let mut unkept = Vec::new();
+    for tip in tips {
+        let mut args = vec!["rev-list", "--max-count=1", &tip, "--not"];
+        args.extend(kept_by);
+        if !git(tree, &args, &[])?.is_empty() {
+            unkept.push(tip);
+        }
+    }
+    if !stays {
+        for commit in tagged_here(tree)? {
+            if !unkept.contains(&commit) {
+                unkept.push(commit);
+            }
+        }
+    }
+    Ok(unkept)
+}
+
+fn put_away_changes(tree: &Path) -> Result<Vec<String>, String> {
+    let mut commits = Vec::new();
+    for name in [
+        "rebase-merge/autostash",
+        "rebase-apply/autostash",
+        "MERGE_AUTOSTASH",
+    ] {
+        let file = tree.join(git(tree, &["rev-parse", "--git-path", name], &[])?);
+        let commit = fs::read_to_string(file).unwrap_or(name.to_string());
+        commits.extend(verify(tree, commit.trim()));
+    }
+    Ok(commits)
+}
+
+fn tagged_here(tree: &Path) -> Result<Vec<String>, String> {
+    let tagged = [
+        "rev-list",
+        "--simplify-by-decoration",
+        "--tags",
+        "--not",
+        "--remotes",
+    ];
+    let mut tagged: Vec<String> = git(tree, &tagged, &[])?.lines().map(String::from).collect();
+    if let Ok(visited) = git(tree, &["rev-list", "--no-walk", "--reflog"], &[]) {
+        let visited: HashSet<&str> = visited.lines().collect();
+        tagged.retain(|commit| visited.contains(commit.as_str()));
+    }
+    Ok(tagged)
+}
+
+fn commit_everything(
+    tree: &Path,
+    index: &Path,
+    unborn: &[&String],
+    commits: &[String],
+    has_history: bool,
+    message: &str,
+) -> Result<(String, Files), String> {
+    let index = index.display().to_string();
+    let env = [("GIT_INDEX_FILE", index.as_str())];
+    let head = verify(tree, "HEAD");
+    let mut taken_in = Files::Kept;
+    let files = if has_working_files(tree)? {
         git(
             tree,
-            &["update-ref", &format!("{PRESERVED}/{key}/{name}"), &commit],
-            &[],
-        )
-        .map(|_| ())
-    })();
-    let _ = fs::remove_file(&index);
-    result
+            &["read-tree", head.as_deref().unwrap_or("--empty")],
+            &env,
+        )?;
+        let left_out: Vec<String> = unborn
+            .iter()
+            .map(|path| format!(":(top,exclude,literal){path}"))
+            .collect();
+        let mut add = vec!["add", "-A", "--ignore-errors", "--", ":(top)"];
+        add.extend(left_out.iter().map(String::as_str));
+        if git(tree, &add, &env).is_err() {
+            taken_in = Files::Missed;
+        }
+        git(tree, &["write-tree"], &env)?
+    } else {
+        let tip = commits.first().map_or("HEAD", String::as_str);
+        format!("{tip}^{{tree}}")
+    };
+    let mut parents: Vec<String> = Vec::new();
+    if has_history {
+        parents.extend(head);
+    }
+    for commit in commits {
+        let parent = if has_history {
+            commit.clone()
+        } else {
+            commit_tree(tree, &format!("{commit}^{{tree}}"), &[], message)?
+        };
+        if !parents.contains(&parent) {
+            parents.push(parent);
+        }
+    }
+    let commit = commit_tree(tree, &files, &parents, message)?;
+    Ok((commit, taken_in))
+}
+
+fn commit_tree(
+    repository: &Path,
+    files: &str,
+    parents: &[String],
+    message: &str,
+) -> Result<String, String> {
+    let mut args = vec!["commit-tree", "--no-gpg-sign", files, "-m", message];
+    for parent in parents {
+        args.extend(["-p", parent]);
+    }
+    git(
+        repository,
+        &args,
+        &[
+            ("GIT_AUTHOR_NAME", "Fleet"),
+            ("GIT_AUTHOR_EMAIL", "fleet@localhost"),
+            ("GIT_COMMITTER_NAME", "Fleet"),
+            ("GIT_COMMITTER_EMAIL", "fleet@localhost"),
+        ],
+    )
 }
 
 fn worktree(
@@ -691,11 +1367,9 @@ fn fill_source(dir: &Path, remote: &str) -> Result<(), String> {
 }
 
 fn prune(cfg: &Config) {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
+    let now = unix_now();
     let keep = cfg.preserve_days.saturating_mul(86_400);
+    prune_set_aside(cfg, now, keep);
     let prune_preserved = |repository: &Path| {
         let preserved = git(
             repository,
@@ -767,6 +1441,10 @@ fn prune(cfg: &Config) {
 }
 
 fn git(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Result<String, String> {
+    git_bytes(dir, args, env).map(|out| String::from_utf8_lossy(&out).trim().to_string())
+}
+
+fn git_bytes(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Result<Vec<u8>, String> {
     let mut cmd = Command::new("git");
     for var in GIT_LOCATION_ENV {
         cmd.env_remove(var);
@@ -793,7 +1471,7 @@ fn git(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Result<String, String
         .output()
         .map_err(|e| format!("cannot run git: {e}"))?;
     if out.status.success() {
-        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+        Ok(out.stdout)
     } else {
         Err(format!(
             "git {}: {}",
