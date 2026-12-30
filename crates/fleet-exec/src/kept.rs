@@ -85,20 +85,27 @@ pub fn in_the_foreground(spec: &Spec) -> io::Result<u8> {
 fn wait_through_signals(mut command: std::process::Command) -> io::Result<ExitStatus> {
     use rustix::process::{Pid, Signal, kill_process};
     use signal_hook::consts::{SIGHUP, SIGINT, SIGQUIT, SIGTERM};
+    use signal_hook::iterator::SignalsInfo;
+    use signal_hook::iterator::exfiltrator::WithOrigin;
+    use signal_hook::low_level::siginfo::Cause;
     let ignored = ignored_signals();
     let heard = [SIGHUP, SIGINT, SIGQUIT, SIGTERM]
         .into_iter()
         .filter(|signal| ignored >> (signal - 1) & 1 == 0);
-    let mut signals = signal_hook::iterator::Signals::new(heard)?;
+    let mut signals = SignalsInfo::<WithOrigin>::new(heard)?;
     let listening = signals.handle();
     let mut child = command.spawn()?;
     let pid = Pid::from_child(&child);
     let passing_on = std::thread::spawn(move || {
-        for signal in signals.forever() {
-            // A terminal sends SIGINT and SIGQUIT to the child as well.
-            let sent_to_this_process_only = match signal {
+        for origin in signals.forever() {
+            // A terminal sends SIGINT and SIGQUIT to the child as well. A program that signals the
+            // whole group looks the same as one that signals this process, so the child hears both.
+            let sent_by_a_program = matches!(origin.cause, Cause::Sent(_));
+            let sent_to_this_process_only = match origin.signal {
                 SIGHUP => Signal::HUP,
                 SIGTERM => Signal::TERM,
+                SIGINT if sent_by_a_program => Signal::INT,
+                SIGQUIT if sent_by_a_program => Signal::QUIT,
                 _ => continue,
             };
             let _ = kill_process(pid, sent_to_this_process_only);

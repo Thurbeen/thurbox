@@ -3768,6 +3768,7 @@ version = "0.4.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e172ce136889b21a5488cfe8601c0a2c97cff11816705e9ab91943b4778efb07"
 dependencies = [
+ "cc",
  "libc",
  "signal-hook-registry",
 ]

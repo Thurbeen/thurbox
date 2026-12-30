@@ -515,6 +515,48 @@ fn a_request_that_runs_is_cut_with_its_command_and_with_its_grant() {
 }
 
 #[test]
+fn a_request_that_runs_is_cut_when_its_access_cannot_be_checked_for_long() {
+    let Some(rig) = Rig::new("broker-unchecked") else {
+        return;
+    };
+    rig.allowed();
+    let seen = |what: &str| {
+        let seen = rig.shop.seen();
+        seen.iter().filter(|s| s.line.contains(what)).count()
+    };
+    let objects = rig.env.data.join("objects");
+    let stream = "curl -sSN -m 60 \"$SHOP_URL/stream\" >/dev/null 2>&1";
+    for (nth, text) in ["\"Read orders.\"", &rig.uid].into_iter().enumerate() {
+        let kind = ["Grant", "Task"][nth];
+        let file = files_that_hold(&objects, text)
+            .into_iter()
+            .find(|file| {
+                let object: serde_json::Value =
+                    serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+                object["kind"] == kind
+            })
+            .expect("its file");
+        std::thread::scope(|scope| {
+            let run =
+                scope.spawn(|| rig.worker(&["grant", "use", GRANT, "--", "sh", "-c", stream]));
+            eventually("the stream", || (seen("/stream") == nth + 1).then_some(()));
+            let whole = fs::read(&file).unwrap();
+            fs::write(&file, "{").unwrap();
+            std::thread::sleep(LONGER_THAN_THE_LOOK_FOR_ENDED_GRANTS);
+            fs::write(&file, &whole).unwrap();
+            std::thread::sleep(LONGER_THAN_THE_LOOK_FOR_ENDED_GRANTS);
+            assert_eq!(seen("was cut"), nth, "a short doubt cut the request");
+            fs::write(&file, "{").unwrap();
+            eventually("the stream to be cut", || {
+                (seen("was cut") == nth + 1).then_some(())
+            });
+            fs::write(&file, &whole).unwrap();
+            assert_ne!(run.join().unwrap().code, Some(0));
+        });
+    }
+}
+
+#[test]
 fn in_doubt_nothing_goes_out() {
     let Some(mut rig) = Rig::new("broker-doubt") else {
         return;

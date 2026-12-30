@@ -3,7 +3,7 @@ use std::io::{self, Read};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use fleet_api::grant::{self, GrantSpec, Readiness};
 use fleet_api::secret::{self, SecretSpec};
@@ -24,6 +24,7 @@ use crate::{caller, proxy, socket};
 
 const USE_PATIENCE: Duration = Duration::from_secs(60);
 const LOOK_FOR_ENDED_GRANTS: Duration = Duration::from_secs(2);
+const GOES_ON_UNCHECKED_FOR: Duration = Duration::from_secs(10);
 pub const AFTER_A_FAILED_ACCEPT: Duration = Duration::from_millis(100);
 const GRANT_URL_ENV: &str = "FLEET_GRANT_URL";
 
@@ -50,6 +51,7 @@ pub struct Pass {
 struct Lent {
     pass: Pass,
     closes_the_pass_on_drop: Option<watch::Sender<()>>,
+    checked: Instant,
 }
 
 pub struct Allowed {
@@ -199,6 +201,7 @@ impl Broker {
                 closed,
             },
             closes_the_pass_on_drop: Some(sender),
+            checked: Instant::now(),
         };
         self.passes().insert(pass.clone(), lent);
         Ok((pass, env))
@@ -219,7 +222,10 @@ impl Broker {
             return Err(now.refuse(&pass.grant, "its Secret changed; try again".into()));
         }
         if pass.is_closed() {
-            return Err(now.refuse(&pass.grant, "the command that had access is over".into()));
+            return Err(now.refuse(
+                &pass.grant,
+                "this access is over; run `fleet grant use` again".into(),
+            ));
         }
         Ok((now, value))
     }
@@ -341,32 +347,34 @@ impl Broker {
 
     fn forget_ended(&self) {
         self.held
-            .forget_ended(|name, uid| self.may_be_in_use(name, uid));
+            .forget_ended(|name, uid| self.is_in_use(name, uid) != Observation::Known(false));
         let lent: Vec<(String, Pass)> = self
             .passes()
             .iter()
             .map(|(key, lent)| (key.clone(), lent.pass.clone()))
             .collect();
         for (key, pass) in lent {
-            if !self.may_be_in_use(&pass.grant, &pass.grant_uid)
-                && let Some(lent) = self.passes().get_mut(&key)
-            {
-                lent.closes_the_pass_on_drop = None;
+            let in_use = self.is_in_use(&pass.grant, &pass.grant_uid);
+            if let Some(lent) = self.passes().get_mut(&key) {
+                lent.go_on_if(&in_use);
             }
         }
     }
 
-    fn may_be_in_use(&self, name: &str, uid: &str) -> bool {
+    fn is_in_use(&self, name: &str, uid: &str) -> Observation<bool> {
         let grant: Object = match self.store.get(grant::KIND, name) {
             Observation::Known(Some(grant)) if grant.metadata.uid == uid => grant,
-            Observation::Known(_) => return false,
-            Observation::Unknown { .. } => return true,
+            Observation::Known(_) => return Observation::Known(false),
+            Observation::Unknown { why } => return Observation::Unknown { why },
         };
         let task = match grant.spec["task"]["name"].as_str() {
             Some(task) => self.store.get(task::KIND, task),
-            None => return false,
+            None => return Observation::Known(false),
         };
-        grant::is_in_use(&grant, &task, self.clock.now())
+        match (grant::is_in_use(&grant, &task, self.clock.now()), task) {
+            (true, Observation::Unknown { why }) => Observation::Unknown { why },
+            (in_use, _) => Observation::Known(in_use),
+        }
     }
 
     pub fn note(&self, mut used: Use) -> io::Result<()> {
@@ -403,6 +411,18 @@ impl Broker {
 
     fn passes(&self) -> std::sync::MutexGuard<'_, HashMap<String, Lent>> {
         self.passes.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+impl Lent {
+    fn go_on_if(&mut self, in_use: &Observation<bool>) {
+        if *in_use == Observation::Known(true) {
+            self.checked = Instant::now();
+        }
+        let ended = *in_use == Observation::Known(false);
+        if ended || self.checked.elapsed() >= GOES_ON_UNCHECKED_FOR {
+            self.closes_the_pass_on_drop = None;
+        }
     }
 }
 
@@ -477,4 +497,43 @@ fn new_pass() -> Result<String, getrandom::Error> {
     let mut bytes = [0; 32];
     getrandom::fill(&mut bytes)?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lent_and_last_checked(ago: Duration) -> Lent {
+        let (sender, closed) = watch::channel(());
+        Lent {
+            pass: Pass {
+                grant: "g".into(),
+                grant_uid: "u".into(),
+                caller_uid: "c".into(),
+                closed,
+            },
+            closes_the_pass_on_drop: Some(sender),
+            checked: Instant::now().checked_sub(ago).expect("a time before"),
+        }
+    }
+
+    #[test]
+    fn a_good_check_lets_a_pass_go_on_and_starts_the_time_again() {
+        let too_long = GOES_ON_UNCHECKED_FOR + Duration::from_secs(1);
+        let unknown = Observation::Unknown {
+            why: "made up".into(),
+        };
+        let mut lent = lent_and_last_checked(too_long);
+        lent.go_on_if(&Observation::Known(true));
+        lent.go_on_if(&unknown);
+        assert!(!lent.pass.is_closed());
+
+        let mut lent = lent_and_last_checked(too_long);
+        lent.go_on_if(&unknown);
+        assert!(lent.pass.is_closed());
+
+        let mut lent = lent_and_last_checked(Duration::ZERO);
+        lent.go_on_if(&Observation::Known(false));
+        assert!(lent.pass.is_closed());
+    }
 }

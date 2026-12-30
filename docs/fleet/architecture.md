@@ -86,7 +86,10 @@ sequenceDiagram
   machine. It skips a parent that Linux hides, such as a login program.
 - **The pass.** It ends with the command of `fleet grant use`. A request that
   still runs is cut then. When the Grant ends, the broker refuses the next
-  request at once, and cuts one that runs within a few seconds.
+  request at once, and cuts one that runs within a few seconds. When it cannot
+  read the Grant or its Task, it refuses the next request at once, and cuts one
+  that runs after 10 seconds without a check. The pass ends then, so the
+  command must run `fleet grant use` again.
 - **The request.** It goes to the service's `url` only. The broker refuses
   `..` in a path, `CONNECT` and `TRACE`. It does not follow a redirect.
   When it had to wait for the keyring, it reads the Grant again before it
