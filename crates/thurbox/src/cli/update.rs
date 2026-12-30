@@ -32,7 +32,12 @@ pub fn run(
         );
     }
 
-    match crate::update::self_update::perform_update(args.force) {
+    let request = if args.force {
+        crate::update::self_update::UpdateRequest::Forced
+    } else {
+        crate::update::self_update::UpdateRequest::ByHand
+    };
+    match crate::update::self_update::perform_update(request) {
         Ok(crate::update::self_update::UpdateOutcome::Updated {
             from,
             to,

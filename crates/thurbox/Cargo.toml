@@ -25,6 +25,8 @@ vt100 = "0.18"
 
 regex = "1.13"
 
+chrono = { workspace = true }
+
 unicode-width = "0.2"
 
 base64 = "0.23"

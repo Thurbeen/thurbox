@@ -4,7 +4,7 @@ ignore = [
     { id = "RUSTSEC-2026-0370", reason = "zvariant: unmaintained, via notify-rust -> zbus 5; drop after https://github.com/hoodie/notify-rust/pull/294" },
     { id = "RUSTSEC-2026-0371", reason = "zbus_names: unmaintained, via notify-rust -> zbus 5; drop after https://github.com/hoodie/notify-rust/pull/294" },
     { id = "RUSTSEC-2026-0372", reason = "zvariant_derive: unmaintained, via notify-rust -> zbus 5; drop after https://github.com/hoodie/notify-rust/pull/294" },
-    { id = "RUSTSEC-2026-0543", reason = "chrono: unmaintained, no safe upgrade (https://github.com/chronotope/chrono/issues/1768); via fleet-api and croner" },
+    { id = "RUSTSEC-2026-0543", reason = "chrono: unmaintained, no safe upgrade (https://github.com/chronotope/chrono/issues/1768); via thurbox, fleet-api and croner" },
 ]
 
 [licenses]

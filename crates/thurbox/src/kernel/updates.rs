@@ -30,13 +30,18 @@ impl Updates {
             return updates;
         }
 
+        let auto_update = features.auto_update;
         if features.version_check {
-            updates.latest = crate::update::version_check::read_cached_status().map(|s| s.latest);
+            updates.latest =
+                crate::update::version_check::read_cached_status(auto_update).map(|s| s.latest);
             if crate::update::version_check::cache_is_stale() {
                 let tx = updates.sender();
                 std::thread::spawn(move || {
                     let latest = match crate::update::version_check::refresh_cache() {
-                        Ok((_, status)) => status.map(|s| s.latest),
+                        Ok((releases, _)) => {
+                            crate::update::version_check::announced_status(&releases, auto_update)
+                                .map(|s| s.latest)
+                        }
                         Err(e) => {
                             tracing::warn!("update check failed: {e}");
                             return;
@@ -49,8 +54,10 @@ impl Updates {
 
         if features.auto_update {
             let tx = updates.sender();
-            std::thread::spawn(
-                move || match crate::update::self_update::perform_update(false) {
+            std::thread::spawn(move || {
+                match crate::update::self_update::perform_update(
+                    crate::update::self_update::UpdateRequest::AtStartup,
+                ) {
                     Ok(crate::update::self_update::UpdateOutcome::Updated {
                         to,
                         next_major,
@@ -66,8 +73,8 @@ impl Updates {
                     }) => log_next_major(next_major.as_deref()),
                     Ok(_) => {}
                     Err(e) => tracing::warn!("auto-update failed: {e}"),
-                },
-            );
+                }
+            });
         }
         updates
     }
@@ -145,6 +152,19 @@ mod tests {
             offenders.is_empty(),
             "these install releases besides kernel::updates, which races it: {offenders:?}"
         );
+    }
+
+    #[test]
+    fn a_startup_asks_only_for_a_release_that_has_waited() {
+        let (code, _) = include_str!("updates.rs")
+            .split_once("#[cfg(test)]")
+            .expect("the tests follow the code");
+        let requests: Vec<&str> = code
+            .split("UpdateRequest::")
+            .skip(1)
+            .filter_map(|rest| rest.split(|c: char| !c.is_alphanumeric()).next())
+            .collect();
+        assert_eq!(requests, ["AtStartup"]);
     }
 
     use super::*;

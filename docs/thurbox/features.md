@@ -1110,11 +1110,12 @@ network — see *Feature Flags*) cover staying current:
   and the `thurbox-cli version --check` query. The latest release is
   fetched from GitHub and cached for 24 h, so it costs at most one
   request a day.
-- **`auto_update`** adds a silent self-update on TUI startup and the
-  `thurbox-cli update` command, which downloads, checksum-verifies, and
-  replaces every installed program the release ships with the latest release. `--force`
-  bypasses the up-to-date and dev-build guards. On Windows the artifact is
-  a zip, and a running `thurbox.exe` cannot be renamed over, so the swap
+- **`auto_update`** adds a silent self-update on TUI startup. It takes the
+  newest release that is 12 hours old or marked urgent. The
+  `thurbox-cli update` command takes the newest release at once. Both download
+  the release, verify its checksum and replace every installed program that it
+  ships. `--force` bypasses the up-to-date and dev-build guards. On Windows the
+  artifact is a zip, and a running `thurbox.exe` cannot be renamed over, so the swap
   there moves each old program aside (`.thurbox.exe.old`) first, and puts
   back every program already swapped if one fails — see `[features]` in
   `docs/thurbox/config.md`. Neither restarts a running `fleet up`: after an

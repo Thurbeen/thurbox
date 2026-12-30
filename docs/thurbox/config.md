@@ -504,8 +504,9 @@ makes a network call. On launch the TUI reads a cached result
 (`api.github.com/repos/Thurbeen/thurbox/releases?per_page=100`, via
 `curl`/`wget` — no new dependency) and takes the newest release **on the
 binary's own major line**; a newer one shows a `⬆ vX.Y.Z available` badge next
-to the version in the header. The fetch never runs
-on the render path and never blocks startup; failures are silent. Dev
+to the version in the header. With `auto_update` on, the badge instead
+names the newest release that a startup would install, as of the last check. The
+fetch never runs on the render path and never blocks startup; failures are silent. Dev
 builds (`0.0.0-dev`) never show the badge. The same flag enables
 `thurbox-cli version --check`, which fetches fresh on demand and reports
 current vs. latest, plus any newer major with a link to the migration notes
@@ -517,8 +518,9 @@ regardless of the flag).
 updates itself** on startup. On every
 launch (it does **not** reuse the `version_check` badge's 24 h cache, which
 the badge keeps fresh) it
-fetches the release list; if a newer release exists on the same major line it
-downloads that
+fetches the release list; if the same major line has a newer release that was
+published at least 12 hours ago, or that is marked urgent
+([Releasing](releasing.md#an-urgent-release)), it downloads that
 release's tarball + checksums from GitHub Releases (`curl`/`wget`, no new
 dependency), verifies the SHA256 **in process** (`sha2`, so the check does not
 depend on the local `PATH`), extracts it
@@ -575,7 +577,8 @@ for a launchd agent or a Task Scheduler task, otherwise to stop its
 named as not replaced instead: a restart would run the same binary. A Fleet
 on another machine keeps its own manager. `thurbox-cli update` performs the
 same update on demand (with `--force` to bypass the up-to-date and dev-build
-guards — never the major line); dev builds (`0.0.0-dev`) never auto-update. The default install
+guards — never the major line), and it does not wait: it takes the newest
+release of the line at once. Dev builds (`0.0.0-dev`) never auto-update. The default install
 location (`~/.local/bin`) is user-writable; a system-wide install in a
 root-owned directory will fail the replace (logged, non-fatal). `version_check`
 and `auto_update` are independent — enable either or both.
