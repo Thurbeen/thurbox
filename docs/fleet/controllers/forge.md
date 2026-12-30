@@ -209,7 +209,8 @@ GitHub gives it. A forge that gives no role has `role unknown`. A bot has no
 role. Notes from a `contributor` or an `outsider` come last, under a heading
 that says that the forge does not list their authors as members. They reach the
 worker like all other notes. GitHub answers by what Fleet's login can see: a
-member of an organization with a private membership can have a lower role.
+member of an organization with a private membership can have a lower role. A
+note that Fleet's own login wrote never comes under that heading.
 
 A marked note that Fleet's login wrote for another Fleet worker is labelled as
 such with that worker's Task name (its `uid`, when the manager has no Task
@@ -246,6 +247,15 @@ on them, because coverage tables and preview links are status, not review.
 A resolved thread is answered; a thread this Task already replied in is
 answered. An unmarked note from Fleet's login is a person's until it says
 otherwise.
+
+#### Size of a relay
+
+- A note's body has at most 4 000 bytes. A longer body is cut, and the line
+  after it gives the size and the note's URL.
+- The notes of one message have at most 64 KiB together. The newest notes stay.
+  Notes that do not come last under their own heading get their space first.
+- The message gives the number of notes that it leaves out. They remain on the
+  forge.
 
 #### Quoted text
 
@@ -379,7 +389,7 @@ every open reason, each naming its entry, in its message.
 | --- | --- |
 | Following | At least one entry is not settled. |
 | Settled | Every entry has settled. |
-| NeedsAttention | Reasons are `RelayGap`, `ChangeGone`, `MarkReadyFailed` (three attempts against one change failed; the last refusal is quoted) and `PolicyUnknown` (the selected policy is not in the config). The message holds one line per open reason, `<Reason> <entry> <text>`, and the reason is the one kind open or `Multiple`; an entry not observed on a pass keeps its lines. |
+| NeedsAttention | Reasons are `RelayGap`, `ChangeGone`, `ChangeUnreadable` (`Reachable` was Unknown for one hour, for a reason other than `Timeout` or `Throttled`, and no read is overdue; the next read that works clears it), `MarkReadyFailed` (three attempts against one change failed; the last refusal is quoted) and `PolicyUnknown` (the selected policy is not in the config). The message holds one line per open reason, `<Reason> <entry> <text>`, and the reason is the one kind open or `Multiple`; an entry not observed on a pass keeps its lines. |
 
 NeedsAttention does not stop the controller: other entries keep relaying, and
 a gap on one entry is reported, not acted on.

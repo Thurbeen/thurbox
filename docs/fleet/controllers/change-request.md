@@ -279,8 +279,9 @@ six bounded calls, each of `forge.callTimeoutMs`; the port's
   pagination, each author's `__typename` to tell an app from a person,
   `mergeable` and `mergeStateStatus`, and the check runs and statuses of the
   head. A `Retry-After` or rate-limit reset header becomes `retryAfter`. A
-  head with more than 100 checks or a thread with more than 100 comments is
-  Unknown, never a partial read. `mark_ready` reads `isDraft`, `state` and
+  head with more than 100 checks is Unknown, never a partial read. A review
+  thread gives its newest 100 comments. An older comment leaves the mirror
+  without a `RelayGap`. `mark_ready` reads `isDraft`, `state` and
   `headRefOid` afresh in one call, then runs `markPullRequestReadyForReview`
   with the intent key as `clientMutationId`; the forge answering that the
   pull request is no longer a draft is `MarkedReady { already: true }`.

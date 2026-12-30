@@ -28,7 +28,7 @@ const QUERY: &str = "query($owner: String!, $name: String!, $number: Int!, $with
       commits(last: 1) @include(if: $withCore) { nodes { commit { oid statusCheckRollup { contexts(first: 100) { pageInfo { hasNextPage } nodes { __typename ... on CheckRun { name status conclusion detailsUrl databaseId checkSuite { app { databaseId } workflowRun { workflow { databaseId } } } } ... on StatusContext { context state targetUrl } } } } } } }
       reviews(first: 100, after: $reviewsAfter) @include(if: $withReviews) { pageInfo { hasNextPage endCursor } nodes { id state body url createdAt lastEditedAt authorAssociation author { login __typename } commit { oid } } }
       comments(first: 100, after: $commentsAfter) @include(if: $withComments) { pageInfo { hasNextPage endCursor } nodes { id body url createdAt lastEditedAt authorAssociation author { login __typename } } }
-      reviewThreads(first: 100, after: $threadsAfter) @include(if: $withThreads) { pageInfo { hasNextPage endCursor } nodes { id isResolved comments(first: 100) { pageInfo { hasNextPage } nodes { id body url path line originalLine createdAt lastEditedAt authorAssociation author { login __typename } } } } }
+      reviewThreads(first: 100, after: $threadsAfter) @include(if: $withThreads) { pageInfo { hasNextPage endCursor } nodes { id isResolved comments(last: 100) { nodes { id body url path line originalLine createdAt lastEditedAt authorAssociation author { login __typename } } } } }
     }
   }
 }";
@@ -666,9 +666,6 @@ pub fn snapshot(
         if !resolved {
             unresolved += 1;
         }
-        if t["comments"]["pageInfo"]["hasNextPage"] == true {
-            return Err("a thread with more than 100 comments; the read is incomplete".into());
-        }
         for c in t["comments"]["nodes"].as_array().into_iter().flatten() {
             let (login, bot) = author(c);
             notes.push(Note {
@@ -950,6 +947,19 @@ mod tests {
             (NoteKind::Inline, Some("t1"), Some(false), Some(3))
         );
         assert_eq!(n.edited_at, Some(1_792_845_000_000));
+    }
+
+    #[test]
+    fn a_thread_past_one_page_gives_its_newest_comments() {
+        let threads = vec![
+            json!({"id": "t1", "isResolved": false, "comments": {"pageInfo": {"hasNextPage": true}, "nodes": [
+                {"id": "c101", "body": "newest", "url": "u", "path": "src/a.rs", "line": 3, "originalLine": 2, "createdAt": "2026-10-24T12:00:00Z", "lastEditedAt": null, "author": {"login": "ann", "__typename": "User"}}
+            ]}}),
+        ];
+        let s = snapshot(&core(json!({})), &[], &[], &threads).unwrap();
+        assert_eq!(s.threads.unresolved, 1);
+        assert_eq!(s.notes[0].id, "c101");
+        assert!(QUERY.contains("isResolved comments(last: 100) { nodes {"));
     }
 
     #[test]

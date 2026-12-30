@@ -581,8 +581,8 @@ ChangeRequest. Guarantees, each with its test in `forge_controller`,
   attempt. The effect is never repeated to find out.
 
 Conditions, under `status.forge.conditions`: `Following`, `Settled`,
-`NeedsAttention` (`RelayGap`, `ChangeGone`, `MarkReadyFailed`,
-`PolicyUnknown`; `Multiple` when more than one is open, with one line per
+`NeedsAttention` (`RelayGap`, `ChangeGone`, `ChangeUnreadable`,
+`MarkReadyFailed`, `PolicyUnknown`; `Multiple` when more than one is open, with one line per
 entry in the message; False with `Resolved` once all clear).
 
 ## ChangeRequest

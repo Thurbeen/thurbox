@@ -491,6 +491,7 @@ fn a_note_names_its_authors_role_and_people_outside_the_project_come_last() {
         with_role(note("n2", 5, 20, "sam", "before"), AuthorRole::Contributor),
         with_role(note("n3", 5, 30, "ann", "inside"), AuthorRole::Member),
         note("n4", 5, 40, "kim", "elsewhere"),
+        with_role(note("n5", 5, 50, ME, "mine"), AuthorRole::Contributor),
     ];
     for forge in [None, Some(following(4))] {
         let obj = task(declared(), forge, Value::Null);
@@ -500,6 +501,7 @@ fn a_note_names_its_authors_role_and_people_outside_the_project_come_last() {
         let order = [
             at("- ann (comment, member)"),
             at("- kim (comment, role unknown)"),
+            at(&format!("- {ME} (comment, contributor)")),
             at(OUTSIDE),
             at("- eve (comment, outsider)"),
             at("- sam (comment, contributor)"),
@@ -517,6 +519,124 @@ fn a_note_from_outside_the_project_still_reaches_the_worker_and_a_heading_needs_
     let inside = with_role(note("n1", 5, 10, "ann", "a bug"), AuthorRole::Owner);
     let (plan, _) = run(&obj, seen(&mirror(5, vec![inside])));
     assert!(!text(&plan).contains(OUTSIDE), "{}", text(&plan));
+}
+
+#[test]
+fn a_long_note_is_cut_and_names_where_the_rest_is() {
+    let obj = task(declared(), Some(following(4)), Value::Null);
+    let body = format!("{}漢 the end", "x".repeat(3_999));
+    let long = note("n1", 5, 10, "ann", &body);
+    let (plan, _) = run(&obj, seen(&mirror(5, vec![long])));
+    let t = text(&plan);
+    let cut = format!(
+        "> {}\nThe note is {} bytes and is cut here. Read the rest at {URL}#note-n1\n",
+        "x".repeat(3_999),
+        body.len()
+    );
+    assert!(t.ends_with(&cut), "{}", &t[t.len() - 200..]);
+
+    let fits = note("n1", 5, 10, "ann", &"x".repeat(4_000));
+    let (plan, _) = run(&obj, seen(&mirror(5, vec![fits])));
+    assert!(!text(&plan).contains("is cut here"));
+}
+
+#[test]
+fn a_relay_keeps_the_newest_notes_and_members_first_under_its_size() {
+    let long = "x".repeat(4_000);
+    let mut notes: Vec<StoredNote> = (0..12)
+        .map(|i| {
+            with_role(
+                note(&format!("m{i}"), 5, i, "ann", &long),
+                AuthorRole::Member,
+            )
+        })
+        .collect();
+    notes.extend((0..30).map(|i| {
+        with_role(
+            note(&format!("o{i}"), 5, 100 + i, "eve", &long),
+            AuthorRole::Outsider,
+        )
+    }));
+    for forge in [None, Some(following(4))] {
+        let obj = task(declared(), forge, Value::Null);
+        let (plan, _) = run(&obj, seen(&mirror(5, notes.clone())));
+        let t = text(&plan);
+        assert!(t.len() < 64 * 1024 + 2_048, "{}", t.len());
+        for i in 0..12 {
+            assert!(t.contains(&format!("#note-m{i} ")), "a member's note went");
+        }
+        assert!(t.contains("#note-o29 ") && !t.contains("#note-o0 "));
+        let kept = t.matches("#note-").count();
+        let line = format!(
+            "{} note(s) were left out of this message to keep it under 64 KiB; they remain on the forge.\n",
+            42 - kept
+        );
+        assert!(t.contains(&line), "{kept} kept");
+    }
+}
+
+#[test]
+fn a_change_that_stays_unreadable_for_an_hour_needs_attention_until_it_is_read() {
+    const HOUR: u64 = 3_600_000;
+    let unread = |reason: &str| {
+        let mut cr = mirror(4, Vec::new());
+        cr.not_before = Some(NOW + 3 * HOUR);
+        cr.conditions.retain(|c| c.type_ != "Reachable");
+        set_condition(
+            &mut cr.conditions,
+            "Reachable",
+            ConditionStatus::Unknown,
+            reason,
+            "HTTP 401\nlog in again",
+            1,
+            NOW,
+        );
+        cr
+    };
+    let at = |forge: ForgeStatus, cr: &ChangeRequestStatus, now: u64| {
+        let obj = task(declared(), Some(forge), Value::Null);
+        let input = ForgeInput {
+            task: &obj,
+            observations: seen(cr),
+            now,
+            defaults: ForgeDefaults::default(),
+        };
+        let plan = ForgeController.reconcile(&input).unwrap();
+        plan.status
+            .map(|v| serde_json::from_value::<ForgeStatus>(v).unwrap())
+    };
+    let open = |forge: &ForgeStatus| {
+        forge
+            .conditions
+            .iter()
+            .any(|c| c.type_ == "NeedsAttention" && c.status == ConditionStatus::True)
+    };
+    let cr = unread("NotLoggedIn");
+    let soon = at(following(4), &cr, NOW + HOUR - 1);
+    assert!(soon.is_none_or(|f| !open(&f)));
+    let mut overdue = cr.clone();
+    overdue.not_before = Some(NOW + 1);
+    let asleep = at(following(4), &overdue, NOW + 2 * HOUR);
+    assert!(
+        asleep.is_none_or(|f| !open(&f)),
+        "a read that is overdue comes first"
+    );
+    let raised = at(following(4), &cr, NOW + HOUR).expect("a status");
+    let c = cond(&raised, "NeedsAttention");
+    assert_eq!(c.reason, "ChangeUnreadable");
+    assert!(
+        c.message.ends_with("HTTP 401 log in again"),
+        "{}",
+        c.message
+    );
+    let slow = at(raised.clone(), &unread("Timeout"), NOW + HOUR + 1);
+    assert!(slow.is_none_or(|f| open(&f)), "only a good read clears it");
+    let read = at(raised, &mirror(4, Vec::new()), NOW + HOUR + 1).expect("a status");
+    assert!(!open(&read));
+    for passing in ["Timeout", "Throttled"] {
+        let slow = at(following(4), &unread(passing), NOW + 2 * HOUR);
+        assert!(slow.is_none_or(|f| !open(&f)), "{passing}");
+    }
 }
 
 #[test]
