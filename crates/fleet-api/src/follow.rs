@@ -275,6 +275,8 @@ pub struct ChangeEntry {
     pub not_before: Option<Millis>,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub answered_at: Millis,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fleet_login: Option<String>,
 }
 
 fn is_zero(n: &u64) -> bool {
@@ -291,6 +293,7 @@ impl ChangeEntry {
             mark_ready: MarkReady::default(),
             not_before: None,
             answered_at: 0,
+            fleet_login: None,
         }
     }
 }

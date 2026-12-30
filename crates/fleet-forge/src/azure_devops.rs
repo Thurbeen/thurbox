@@ -469,6 +469,7 @@ fn snapshot(
                     .ok_or("a text comment has no author id")?
                     .to_string(),
                 bot: false,
+                role: None,
                 thread: inline.then(|| thread_id.to_string()),
                 resolved: inline.then_some(resolved),
                 path: thread["threadContext"]["filePath"]

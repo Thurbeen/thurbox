@@ -98,8 +98,8 @@ is delivered and removed.
 
 The inbox entry has a `thread` field: `id`, `artifact`, `revision`,
 `anchor` and `text`. The entry's own `text` is what the session reads. It
-names the thread, the Artifact, the revision and the anchor before the
-message, and it ends with the declaration that replies.
+names the thread, the Artifact, the revision and the anchor
+([quoted](controllers/forge.md#quoted-text)) before the message, and it ends with the declaration that replies.
 
 ### States
 

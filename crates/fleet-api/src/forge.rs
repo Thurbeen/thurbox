@@ -111,6 +111,22 @@ pub enum NoteKind {
     Inline,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AuthorRole {
+    Owner,
+    Member,
+    Collaborator,
+    Contributor,
+    Outsider,
+}
+
+impl AuthorRole {
+    pub fn is_outside_the_project(self) -> bool {
+        matches!(self, AuthorRole::Contributor | AuthorRole::Outsider)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Note {
@@ -119,6 +135,8 @@ pub struct Note {
     pub author: String,
     #[serde(default)]
     pub bot: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<AuthorRole>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

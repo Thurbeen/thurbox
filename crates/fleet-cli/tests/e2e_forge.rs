@@ -29,6 +29,7 @@ fn note(id: &str, at: u64, body: &str) -> Note {
         kind: NoteKind::Comment,
         author: "ann".into(),
         bot: false,
+        role: None,
         thread: None,
         resolved: None,
         path: None,

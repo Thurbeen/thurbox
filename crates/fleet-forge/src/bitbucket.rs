@@ -459,6 +459,7 @@ fn notes_of(comments: &[Value]) -> Result<(Vec<Note>, Threads), String> {
             kind,
             author,
             bot,
+            role: None,
             thread,
             resolved,
             path,

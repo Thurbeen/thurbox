@@ -487,6 +487,7 @@ fn inline(id: &str, at: u64, author: &str, thread: &str, body: &str) -> Note {
         kind: NoteKind::Inline,
         author: author.into(),
         bot: false,
+        role: None,
         thread: Some(thread.into()),
         resolved: Some(false),
         path: Some("src/lib.rs".into()),

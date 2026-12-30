@@ -2,8 +2,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::condition::Condition;
 use crate::forge::{
-    Branches, ChangeRef, ChangeState, Checks, FailingCheck, Mergeable, Note, NoteKind, Review,
-    ReviewDecision, Threads,
+    AuthorRole, Branches, ChangeRef, ChangeState, Checks, FailingCheck, Mergeable, Note, NoteKind,
+    Review, ReviewDecision, Threads,
 };
 use crate::meta::Millis;
 
@@ -103,6 +103,8 @@ pub struct StoredNote {
     #[serde(default)]
     pub bot: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<AuthorRole>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resolved: Option<bool>,
@@ -127,6 +129,7 @@ impl StoredNote {
             kind: note.kind,
             author: note.author,
             bot: note.bot,
+            role: note.role,
             thread: note.thread,
             resolved: note.resolved,
             path: note.path,
@@ -144,6 +147,7 @@ impl StoredNote {
             kind: self.kind,
             author: self.author.clone(),
             bot: self.bot,
+            role: self.role,
             thread: self.thread.clone(),
             resolved: self.resolved,
             path: self.path.clone(),

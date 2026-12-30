@@ -5,7 +5,7 @@ use serde_json::Value;
 
 use crate::change_request::{ChangeRequestStatus, Phase};
 use crate::condition::{Condition, ConditionStatus, condition};
-use crate::follow::{declared_changes, marked_by};
+use crate::follow::{ChangeEntry, declared_changes, marked_by};
 use crate::forge::{ChangeState, Checks, ReviewDecision, ReviewState};
 use crate::grant::{self, GrantSpec, Phase as GrantPhase};
 use crate::meta::{Millis, Object};
@@ -478,7 +478,7 @@ impl Facts<'_> {
                         .as_str()
                         .map(str::to_string)
                         .or(d.url.clone());
-                    self.change(&d.name, &object.metadata.uid, entry.cursor, &st, url);
+                    self.change(&d.name, entry, &st, url);
                 }
                 _ => {
                     for kind in ["Review", "Checks", "Merge"] {
@@ -492,8 +492,7 @@ impl Facts<'_> {
     fn change(
         &mut self,
         name: &str,
-        uid: &str,
-        cursor: u64,
+        entry: &ChangeEntry,
         cr: &ChangeRequestStatus,
         url: Option<String>,
     ) {
@@ -526,12 +525,12 @@ impl Facts<'_> {
             return;
         }
         let urls: Vec<String> = url.into_iter().collect();
-        self.checks(&rest("Checks"), uid, cursor, cr, &urls);
+        self.checks(&rest("Checks"), &entry.uid, entry.cursor, cr, &urls);
         if state != ChangeState::Open {
             return;
         }
         let approved = approved(cr);
-        let busy = self.busy(cr);
+        let busy = self.busy(cr, entry.fleet_login.as_deref());
         let act = Act {
             commands: Vec::new(),
             urls: urls.clone(),
@@ -626,8 +625,8 @@ impl Facts<'_> {
         })
     }
 
-    fn busy(&self, cr: &ChangeRequestStatus) -> Busy {
-        let threads = self.threads_wait_on_worker(cr);
+    fn busy(&self, cr: &ChangeRequestStatus, fleet_login: Option<&str>) -> Busy {
+        let threads = self.threads_wait_on_worker(cr, fleet_login);
         if self.undelivered() || matches!(threads, Busy::Yes) {
             return Busy::Yes;
         }
@@ -638,7 +637,7 @@ impl Facts<'_> {
         }
     }
 
-    fn threads_wait_on_worker(&self, cr: &ChangeRequestStatus) -> Busy {
+    fn threads_wait_on_worker(&self, cr: &ChangeRequestStatus, fleet_login: Option<&str>) -> Busy {
         let worker = self.task.metadata.uid.as_str();
         let mut last: BTreeMap<&str, (Millis, bool, bool)> = BTreeMap::new();
         for n in &cr.notes {
@@ -646,7 +645,8 @@ impl Facts<'_> {
                 continue;
             };
             let unresolved = n.resolved == Some(false);
-            let by_worker = marked_by(&n.body) == Some(worker);
+            let by_worker = marked_by(&n.body) == Some(worker)
+                && fleet_login.is_none_or(|login| login == n.author);
             if last.get(thread).is_none_or(|(t, _, _)| n.at >= *t) {
                 last.insert(thread, (n.at, unresolved, by_worker));
             }
@@ -1028,6 +1028,24 @@ mod tests {
                 &[change(replied)]
             )),
             vec!["task/t/Merge/cr"]
+        );
+        let mut followed = following("idle");
+        for entry in followed["forge"]["changes"]
+            .as_object_mut()
+            .unwrap()
+            .values_mut()
+        {
+            entry["fleetLogin"] = json!("fleet-bot");
+        }
+        let copied = with(
+            ready_change(),
+            json!({"notes": thread("done\n<!-- fleet:worker u1 -->")}),
+        );
+        assert!(
+            attention(&[task("t", followed)], &[change(copied)])
+                .items
+                .is_empty(),
+            "the mark counts only in a note Fleet's login wrote"
         );
         let waiting = with(ready_change(), json!({"notes": thread("and this too")}));
         assert!(

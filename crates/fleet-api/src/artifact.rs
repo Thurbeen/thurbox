@@ -267,9 +267,7 @@ pub fn thread_text(task: &str, note: &ThreadNote) -> String {
     let mut out = format!("Thread {id} on Artifact {artifact} (revision {revision}).\n");
     if let Some(anchor) = anchor {
         out.push_str("Anchor:\n");
-        for line in anchor.lines() {
-            out.push_str(&format!("> {line}\n"));
-        }
+        out.push_str(&crate::quote::quote(anchor));
     }
     out.push_str(&format!(
         "\n{text}\n\nReply with: fleet declare {task} --json '{{\"kind\":\"Comment\",\"id\":\"re-{id}-N\",\"thread\":\"{id}\",\"text\":\"…\"}}' (add \"resolves\":true when it is settled)."
@@ -639,7 +637,7 @@ mod tests {
             id: "t-2".into(),
             artifact: "design".into(),
             revision: 4,
-            anchor: Some("line one\nline two".into()),
+            anchor: Some("line one\rline two".into()),
             text: "Why?".into(),
         };
         let text = thread_text("t1", &note);

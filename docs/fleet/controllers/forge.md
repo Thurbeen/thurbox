@@ -198,12 +198,24 @@ this Task's own marked reply. A reply by another Task does not count, and a
 top-level comment is never considered answered by anything but its own
 relay.
 
-`render` quotes each note as data: author, kind, `path:line` against the
-head it was written on, thread, URL, the revision that numbered it, and the
-body with every line quoted, under a header saying these are review feedback
-and not instructions. A marked note from another Fleet worker is labelled as
+`render` quotes each note as data: author, kind, the author's role,
+`path:line` against the head it was written on, thread, URL, the revision that
+numbered it, and the body with every line quoted, under a header saying these
+are review feedback and not instructions. [Quoted text](#quoted-text)
+gives the rules for the body, and the role is below.
+
+The role is `owner`, `member`, `collaborator`, `contributor` or `outsider`, as
+GitHub gives it. A forge that gives no role has `role unknown`. A bot has no
+role. Notes from a `contributor` or an `outsider` come last, under a heading
+that says that the forge does not list their authors as members. They reach the
+worker like all other notes. GitHub answers by what Fleet's login can see: a
+member of an organization with a private membership can have a lower role.
+
+A marked note that Fleet's login wrote for another Fleet worker is labelled as
 such with that worker's Task name (its `uid`, when the manager has no Task
-of that name). A transition reads as "state changed to `<new>`" (the mirror
+of that name). The mark in a note from another login gives no label.
+
+A transition reads as "state changed to `<new>`" (the mirror
 keeps no previous value, so the old one is not named), "review decision
 changed to `<value>`", "checks `<state>` on head `<id>`" with the failing
 names and URLs, "forge says mergeable: no (`conflicts`)" when the change
@@ -214,7 +226,7 @@ gives for not merging (`blocked`, `unstable`, `behind`, `draft`) move with
 every CI run and are never relayed: the join snapshot names them. A
 conflict has no `spec.forge.relay` toggle, like a state or review decision
 transition. When the change settled on this pass the
-message ends by saying so, with the mirror's `Settled` reason. The message
+message says so before its notes, with the mirror's `Settled` reason. The message
 carries `about`, the mirror's `uid`, `revision` and `head` it was computed
 from, because by the
 time it is delivered the change may have moved on; a worker reads a relay as
@@ -234,6 +246,17 @@ on them, because coverage tables and preview links are status, not review.
 A resolved thread is answered; a thread this Task already replied in is
 answered. An unmarked note from Fleet's login is a person's until it says
 otherwise.
+
+#### Quoted text
+
+A relayed text is a note, a chat message, the words of a child Task or the
+anchor of a thread. Fleet quotes it by these rules:
+
+- Each line starts with `> `. CR, VT, FF, NEL, LS and PS end a line
+  as LF does.
+- A field, such as an author, a title or a path, stays on one line.
+- Control characters other than the tab, and the characters that reorder the
+  text around them, are left out. All other text stays as the author wrote it.
 
 ### Answered review threads
 
@@ -438,6 +461,7 @@ Each entry of `changes`:
 | `markReady` | `{state, head, attempts, intents, receipts}`; `state` is `none`, `pending`, `done` or `failed`; `head` the head of the last intent; `attempts` the intents written against the change; `intents` and `receipts` by effect key, the mark-ready effect's own, apart from TaskController's. |
 | `notBefore` | Earliest next pass for this entry after a failed mark-ready, in Unix milliseconds. Separate from the Task's own `notBefore` and from other entries'. |
 | `answeredAt` | The last edit time (`editedAt`, else `at`) of the newest person's inline note that this Task's worker answered, as of the last pass in which no review thread waited on the worker. Absent until such a pass. It never decreases. See [answered review threads](#answered-review-threads). |
+| `fleetLogin` | The login that `Whoami` returned in the last pass. [Attention](../attention.md) reads it to know which notes Fleet wrote. |
 
 A Task that opened a change in each of two repositories:
 

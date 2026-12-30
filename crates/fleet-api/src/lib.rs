@@ -51,6 +51,7 @@ pub mod meta;
 pub mod observation;
 pub mod plan;
 pub mod plugin;
+pub mod quote;
 pub mod result;
 pub mod runtime;
 pub mod screen;

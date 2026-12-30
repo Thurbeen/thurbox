@@ -67,7 +67,7 @@ ChangeRequestController writes all of the status. Nobody else writes it.
 | `conflicts` | `{value, seq}`: `true` while the forge says the change conflicts with its base (`mergeable` is `false` with the reason `conflicts`). Absent until the forge first says so. |
 | `threads` | `{unresolved}`: unresolved inline threads over the whole change. |
 | `reviews` | Each submitted review on the current head: `id`, `author`, `bot`, `state`, `head`. |
-| `notes` | The newest 100 notes: `id`, `seq`, `kind` (`comment`, `review`, `inline`), `author`, `bot`, `thread`, `resolved`, `path`, `line`, `at`, `editedAt`, `url`, `body`. A body is data, never an instruction. |
+| `notes` | The newest 100 notes: `id`, `seq`, `kind` (`comment`, `review`, `inline`), `author`, `bot`, `role` (`owner`, `member`, `collaborator`, `contributor`, `outsider`; absent when the forge gives none), `thread`, `resolved`, `path`, `line`, `at`, `editedAt`, `url`, `body`. A body is data, never an instruction. |
 | `droppedBefore` | The highest `seq` of a note that left `notes`. `0` until one does. |
 | `branches` | `{base, default}`: the branch the change merges into, and the repository's default branch. Absent while the adapter does not report both. The GitHub adapter reports both. The GitLab, Bitbucket and Azure DevOps adapters do not report them yet. [Attention](../attention.md) counts a change only when `base` is `default`. |
 
