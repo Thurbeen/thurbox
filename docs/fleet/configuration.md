@@ -926,7 +926,8 @@ env = { SHOP_URL = "{url}", SHOP_TOKEN = "held-by-fleet" }
   headers of a request before it adds its own.
 - With a service here, `--lease-ttl-ms` must be 3000 or more.
 - `fleet up` reads this section at its start. Restart it after a change. The
-  restart ends the commands that use a Grant.
+  restart ends the access of the commands that use a Grant. It does not stop
+  the commands.
 
 ### The `[forge]` section
 
