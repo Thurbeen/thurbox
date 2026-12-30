@@ -1312,7 +1312,7 @@ pane and its notifications are planned.
 The design is [Attention](../fleet/attention.md).
 
 **Choice**: a pure function in `fleet-api` makes the attention items from
-the Tasks, the ChangeRequests and nothing else. No kind, no controller and
+the Tasks, the ChangeRequests, the Grants and nothing else. No kind, no controller and
 no Task status field holds them. The agent reports what it reports today:
 the `blocked` signal, `fleet declare` and `fleet result`. The function also
 returns the ids whose facts are Unknown, so a watcher keeps those items and
