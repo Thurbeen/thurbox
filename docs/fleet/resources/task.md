@@ -97,7 +97,7 @@ repositories.
 | `brief` | TaskController | `{key, generation, recovered}`: the newest brief or amendment the worker received. A result names this generation. |
 | `spawnAttempts`, `briefSends`, `materializeAttempts`, `cleanAttempts`, `archiveAttempts`, `releaseAttempts`, `briefProbeFailures`, `revivals`, `reviveAttempts`, `pauses`, `resumes`, `resumeAttempts`, `restarts`, `catchUps`, `catchUp` | TaskController | Counters and keys of bounded retries. Three failures raise `NeedsAttention`. `restarts` counts the restarts planned, and names the next one's key. |
 | `idleSince`, `notBefore`, `sessionCheckedAt` | TaskController | When the agent became idle, the earliest next reconcile after a failure (30 s later), and the last session lookup of a Concluded Task (repeated every 5 minutes). |
-| `pauseRequestAnswered` | TaskController | The `pauseRequestedAt` it last planned a pause for. A request is acted on once. |
+| `pauseRequestAnswered` | TaskController | The `pauseRequestedAt` it last answered: with a planned pause, or without one. A request is acted on once. See [Reading the answer](../controllers/task.md#reading-the-answer). |
 | `restartRequestAnswered` | TaskController | The `restartRequested` it last planned a restart for. A request is acted on once. |
 | `deliveries`, `deliveryAttempts` | TaskController | Receipts of delivered inbox entries, and sends and probes per entry in delivery. `otherPromptSeq` is the latest place in the agent's signal file of a report of another prompt when the entry's send was planned. `idleSince` is when TaskController first read the agent idle with the entry typed and unreported. Under the brief's key, `sends` counts the times Enter was asked for on [a brief the agent did not take](../controllers/task.md#a-brief-the-agent-did-not-take). |
 | `outbox` | TaskController | `{offset, generation, skipped, lastSkipped, closed, discarding}`: how far the session's event outbox is ingested into the Boards. See [Board](board.md#publishing-from-a-session). |
@@ -111,6 +111,7 @@ repositories.
 | `answered` | nobody; inbox appends | Per Question id, the entry that answered it. First answer wins. |
 | `threads` | nobody; inbox appends, and the store on a status write | Per thread id, the feedback on a declared Artifact and who owes the next word. See [Artifacts and threads](../artifact.md). |
 | `wakeRequestedAt` | nobody; `fleet attach --wake` and `fleet shell --wake` | When a wake last asked for the session. TaskController resumes a paused session for a request made at or after its pause. See [Pausing an idle session](../controllers/task.md#pausing-an-idle-session). |
+| `pauseOnlyIfIdle` | nobody; `fleet pause` | `true` while a `fleet pause --if-idle` request has no answer. The store removes it with the answer. See [Pausing only an idle agent](../controllers/task.md#pausing-only-an-idle-agent). |
 | `pauseRequestedAt` | nobody; `fleet pause` | When `fleet pause` last asked for a pause. TaskController pauses the session for a request made after the last `Paused` transition and after the last wake. See [Pausing on request](../controllers/task.md#pausing-on-request). |
 | `restartRequested` | nobody; `fleet restart` | `{at, fresh}`: when `fleet restart` last asked for a restart, and whether the agent starts on a new conversation. TaskController restarts the session once for a request newer than `restartRequestAnswered`. See [Restarting on request](../controllers/task.md#restarting-on-request). |
 | `releaseRequestedAt` | nobody; `fleet delete task NAME --now` | When a delete was last told not to wait. TaskController releases the deleting Task's session without waiting for it to be at rest. See [Releasing a session](../controllers/task.md#releasing-a-session). |
@@ -493,6 +494,7 @@ fleet status task design-305 --json  # phase and conditions
 fleet send design-305 "Also update the docs."  # queue a message for the session
 fleet send design-305 --about design "Add the cost of option C."  # comment on an Artifact, or ask about it
 fleet pause design-305               # pause the session now; a message or attach --wake resumes it
+fleet pause --if-idle design-305     # pause it only if its agent is idle and nothing waits for it
 fleet keep-alive design-305          # never pause it for idleness; --off lets it pause again
 fleet event subscribe design-305 --type 'ci.*'  # hear of new ci events on Board shared
 fleet amend design-305 --text "Also cover the docs." --reason "asked by the requester"  # add to the brief

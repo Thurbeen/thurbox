@@ -206,7 +206,14 @@ enum Command {
     #[command(
         about = "Ask the Task's controller to pause its session now; a message or `attach --wake` resumes it"
     )]
-    Pause { task: String },
+    Pause {
+        task: String,
+        #[arg(
+            help = "Pause only if the agent is idle and nothing waits for it; else ask for nothing, now or later"
+        )]
+        #[arg(long)]
+        if_idle: bool,
+    },
     #[command(
         about = "Keep a Task's session from being paused when idle; `--off` lets it pause again after a fresh idle delay"
     )]
@@ -1164,7 +1171,7 @@ fn subject(command: &Command) -> Vec<KeyValue> {
         Command::Result { task: name, .. }
         | Command::Declare { task: name, .. }
         | Command::Send { task: name, .. }
-        | Command::Pause { task: name }
+        | Command::Pause { task: name, .. }
         | Command::KeepAlive { task: name, .. }
         | Command::Restart { task: name, .. }
         | Command::Amend { task: name, .. }
@@ -1715,9 +1722,17 @@ fn run(cli: Cli) -> Result<(), Failure> {
             }
             Ok(())
         }
-        Command::Pause { task } => {
-            pause(store, &SystemClock, &task)?;
-            println!("Task/{task} pause requested");
+        Command::Pause { task, if_idle } => {
+            let when = if if_idle {
+                fleet_api::task::PauseWhen::OnlyIfIdle
+            } else {
+                fleet_api::task::PauseWhen::Now
+            };
+            let asked = pause(store, &SystemClock, &task, when)?;
+            println!(
+                "Task/{task} pause requested at {}",
+                asked.status["pauseRequestedAt"]
+            );
             Ok(())
         }
         Command::KeepAlive { task, off } => {

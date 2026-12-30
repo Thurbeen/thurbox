@@ -397,7 +397,13 @@ Guarantees, each with its test:
   request that cannot be honoured yet waits and raises nothing. A request
   is acted on once: TaskController records it in
   `status.pauseRequestAnswered` when it plans the pause, so a refused pause
-  (`Paused=False/PauseFailed`) is not tried again.
+  (`Paused=False/PauseFailed`) is not tried again. `fleet pause --if-idle`
+  also sets `status.pauseOnlyIfIdle`. TaskController answers such a request
+  in the next pass that reconciles the Task: with a pause when the inbox is
+  empty and the agent is Known Idle, else without one. For a harness without
+  `authority = "full"`, such as Codex, only a Known screen that shows the agent
+  idle counts. A request that a later `Paused` transition or wake overtook is
+  answered without a pause, with and without `--if-idle`.
 - `fleet restart` sets `status.restartRequested` to `{at, fresh}`. A request
   newer than `status.restartRequestAnswered` plans one `Restart` under
   `restart/<n>` on a Spawned, Briefed or Concluded Task with
@@ -975,7 +981,8 @@ refused.
   Unknown as a whole.
 - Each status field has one owner, checked on every write, except
   `Task.status.inbox`, `status.answered`, `status.threads`, `status.wakeRequestedAt`,
-  `status.pauseRequestedAt`, `status.restartRequested` and
+  `status.pauseRequestedAt`, `status.pauseOnlyIfIdle`,
+  `status.restartRequested` and
   `status.releaseRequestedAt`, which have none
   and which no status write may change. A controller writes only under the current manager lease:
   an expired or superseded token is refused, and the token only grows.
@@ -1017,7 +1024,11 @@ refused.
 - `status.pauseRequestedAt` is reached through one typed mutation,
   compare-and-swap under the lock: `request_pause` (`cli`, through the
   manager's `pause` verb, no lease) sets it to the time of the request and
-  refuses a deleting Task. It changes no other field.
+  refuses a deleting Task. After the clock stepped back, it sets a time later
+  than the last request, `Paused` transition and wake. The same write sets
+  `status.pauseOnlyIfIdle`: true for `--if-idle` unless a plain request still
+  waits, else absent. It changes no other field. A later status write that
+  answers the request removes `status.pauseOnlyIfIdle`.
 - `status.releaseRequestedAt` is reached through one typed mutation under
   the lock: `delete_task_now` (`cli`, no lease). In one write it sets the
   field and marks the Task for deletion, or keeps the first

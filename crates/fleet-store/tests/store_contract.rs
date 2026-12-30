@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::thread;
 
-use fleet_api::task::TaskStatus;
+use fleet_api::task::{PauseWhen, TaskStatus};
 use fleet_api::{
     Clock, DeleteOutcome, FieldManager, Object, Observation, OwnerReference, Store, StoreError,
 };
@@ -4097,15 +4097,22 @@ fn only_the_cli_asks_for_a_pause_and_no_status_write_changes_it() {
     let rv = t.metadata.resource_version;
 
     let err = store
-        .request_pause("t", 7, rv, FieldManager::TaskController)
+        .request_pause("t", 7, PauseWhen::Now, rv, FieldManager::TaskController)
         .unwrap_err();
     assert!(matches!(err, StoreError::Forbidden(_)), "{err}");
     let err = store
-        .request_pause("missing", 7, rv, FieldManager::Cli)
+        .request_pause("missing", 7, PauseWhen::Now, rv, FieldManager::Cli)
         .unwrap_err();
     assert!(matches!(err, StoreError::NotFound(_)), "{err}");
 
-    let t = store.request_pause("t", 7, rv, FieldManager::Cli).unwrap();
+    let t = store
+        .request_pause("t", 6, PauseWhen::OnlyIfIdle, rv, FieldManager::Cli)
+        .unwrap();
+    assert!(inbox_status(&t).pause_only_if_idle);
+    let rv = t.metadata.resource_version;
+    let t = store
+        .request_pause("t", 7, PauseWhen::Now, rv, FieldManager::Cli)
+        .unwrap();
     assert_eq!(t.metadata.resource_version, rv + 1, "one write");
     let st = inbox_status(&t);
     assert_eq!(st.pause_requested_at, Some(7));
@@ -4119,7 +4126,7 @@ fn only_the_cli_asks_for_a_pause_and_no_status_write_changes_it() {
     );
 
     let mut status = t.status.clone();
-    status["pauseRequestedAt"] = json!(8);
+    status["pauseOnlyIfIdle"] = json!(true);
     let err = store
         .update_status(
             "Task",
@@ -4131,6 +4138,109 @@ fn only_the_cli_asks_for_a_pause_and_no_status_write_changes_it() {
         )
         .unwrap_err();
     assert!(matches!(err, StoreError::Forbidden(_)), "{err}");
+}
+
+#[test]
+fn a_pause_request_after_the_clock_stepped_back_is_later_than_all_before_it() {
+    let dir = Dir::new("pause-clock");
+    let store = FileStore::open(&dir.0).unwrap();
+    let lease = store.acquire_lease("m", 10_000).unwrap();
+    let t = store.create(task("t"), FieldManager::Apply).unwrap();
+    let ask = |at, rv| {
+        store
+            .request_pause("t", at, PauseWhen::OnlyIfIdle, rv, FieldManager::Cli)
+            .unwrap()
+    };
+    let t = ask(1_000, t.metadata.resource_version);
+    let t = ask(10, t.metadata.resource_version);
+    assert_eq!(inbox_status(&t).pause_requested_at, Some(1_001), "waiting");
+
+    let mut status = t.status.clone();
+    status["pauseRequestAnswered"] = json!(1_001);
+    status["conditions"] = json!([{
+        "type": "Paused", "status": "False", "reason": "Resumed",
+        "lastTransitionTime": 2_000, "observedGeneration": 1
+    }]);
+    let t = store
+        .update_status(
+            "Task",
+            "t",
+            status,
+            t.metadata.resource_version,
+            FieldManager::TaskController,
+            Some(&lease),
+        )
+        .unwrap();
+    let t = ask(20, t.metadata.resource_version);
+    let st = inbox_status(&t);
+    assert_eq!(st.pause_requested_at, Some(2_001), "after a resume");
+    assert!(st.pause_is_requested());
+
+    let t = store
+        .request_wake("t", 3_000, t.metadata.resource_version, FieldManager::Cli)
+        .unwrap();
+    let st = inbox_status(&ask(30, t.metadata.resource_version));
+    assert_eq!(st.pause_requested_at, Some(3_001), "after a wake");
+    assert!(st.pause_is_requested());
+}
+
+#[test]
+fn an_answered_pause_request_keeps_no_field_that_an_older_fleet_refuses() {
+    let dir = Dir::new("pause-answered");
+    let store = FileStore::open(&dir.0).unwrap();
+    let lease = store.acquire_lease("m", 10_000).unwrap();
+    for (name, delivers) in [("t", false), ("u", true)] {
+        let created = store.create(task(name), FieldManager::Apply).unwrap();
+        let mut rv = created.metadata.resource_version;
+        if delivers {
+            rv = store
+                .append_inbox(name, entry("k"), rv, FieldManager::Cli, None)
+                .unwrap()
+                .metadata
+                .resource_version;
+        }
+        let asked = store
+            .request_pause(name, 6, PauseWhen::OnlyIfIdle, rv, FieldManager::Cli)
+            .unwrap();
+        let mut rv = asked.metadata.resource_version;
+        for (answered, kept) in [(5, true), (6, false)] {
+            let mut status = store
+                .get("Task", name)
+                .known()
+                .cloned()
+                .flatten()
+                .unwrap()
+                .status;
+            status["pauseRequestAnswered"] = json!(answered);
+            let written = if delivers && answered == 6 {
+                store.record_delivery(
+                    name,
+                    status,
+                    receipt("k"),
+                    rv,
+                    FieldManager::TaskController,
+                    &lease,
+                )
+            } else {
+                store.update_status(
+                    "Task",
+                    name,
+                    status,
+                    rv,
+                    FieldManager::TaskController,
+                    Some(&lease),
+                )
+            }
+            .unwrap();
+            rv = written.metadata.resource_version;
+            assert_eq!(
+                written.status.get("pauseOnlyIfIdle").is_some(),
+                kept,
+                "{name}, answered {answered}: {:#}",
+                written.status
+            );
+        }
+    }
 }
 
 #[test]

@@ -543,6 +543,109 @@ fn fleet_pause_pauses_a_concluded_task_at_rest() {
 }
 
 #[test]
+fn a_pause_only_if_idle_never_cuts_off_a_message_that_arrives_with_it() {
+    let env = setup("pause-if-idle-message", vec![plain_task("t1")]);
+    env.reconcile().ok();
+    set_activity(&env, Some("idle"));
+
+    env.fleet(&["send", "t1", "One more thing."]).ok();
+    env.fleet(&["pause", "--if-idle", "t1"]).ok();
+    for _ in 0..3 {
+        env.reconcile().ok();
+        set_activity(&env, Some("active"));
+    }
+
+    assert_eq!(sent(&env), ["Do the work for t1.", "One more thing."]);
+    assert_eq!(env.calls("pause"), 0);
+    set_activity(&env, Some("idle"));
+    env.reconcile().ok();
+    assert_eq!(env.calls("pause"), 0, "the request is over");
+}
+
+#[test]
+fn a_pause_only_if_idle_takes_nothing_back_from_a_plain_one() {
+    let env = setup("pause-if-idle-after-plain", vec![plain_task("t1")]);
+    env.reconcile().ok();
+    set_activity(&env, Some("active"));
+    env.fleet(&["pause", "t1"]).ok();
+    env.fleet(&["pause", "--if-idle", "t1"]).ok();
+    env.reconcile().ok();
+    assert_eq!(env.calls("pause"), 1, "a person asked for the first one");
+}
+
+#[test]
+fn a_pause_only_if_idle_pauses_an_idle_agent_and_leaves_a_working_one() {
+    let env = setup("pause-if-idle", vec![plain_task("t1")]);
+    env.reconcile().ok();
+    set_activity(&env, Some("active"));
+    env.fleet(&["pause", "--if-idle", "t1"]).ok();
+    env.reconcile().ok();
+    set_activity(&env, Some("idle"));
+    env.reconcile().ok();
+    assert_eq!(env.calls("pause"), 0, "it worked when it was asked");
+
+    let printed = env.fleet(&["pause", "--if-idle", "t1"]).ok().stdout.clone();
+    let status = env.get("t1")["status"].clone();
+    let asked = status["pauseRequestedAt"].as_u64().expect("a request");
+    assert_eq!(printed, format!("Task/t1 pause requested at {asked}\n"));
+    assert!(status["pauseRequestAnswered"].as_u64() < Some(asked));
+    env.reconcile().ok();
+    assert_eq!(env.calls("pause"), 1);
+    env.reconcile().ok();
+    let status = env.get("t1")["status"].clone();
+    assert_condition(&status, "Paused", "True", "Requested");
+    assert_eq!(status["pauseRequestAnswered"], asked, "{status:#}");
+    assert!(status["pauseOnlyIfIdle"].is_null(), "{status:#}");
+}
+
+#[test]
+fn a_pause_asked_for_after_the_clock_stepped_back_still_pauses() {
+    let env = setup("pause-if-idle-clock", vec![plain_task("t1")]);
+    env.reconcile().ok();
+    set_activity(&env, Some("idle"));
+    let before_the_step = 9_000_000_000_000u64;
+    let path = env.object_path("Task", "t1");
+    let mut obj: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    obj["status"]["pauseRequestedAt"] = json!(before_the_step);
+    obj["status"]["pauseRequestAnswered"] = json!(before_the_step);
+    std::fs::write(&path, obj.to_string()).unwrap();
+
+    let printed = env.fleet(&["pause", "--if-idle", "t1"]).ok().stdout.clone();
+    let asked = before_the_step + 1;
+    assert_eq!(printed, format!("Task/t1 pause requested at {asked}\n"));
+    assert_eq!(env.get("t1")["status"]["pauseRequestedAt"], asked);
+    env.reconcile().ok();
+    assert_eq!(env.calls("pause"), 1);
+}
+
+#[test]
+fn a_pause_only_if_idle_whose_manager_stopped_is_read_back_and_never_repeated() {
+    let env = setup("pause-if-idle-crash", vec![plain_task("t1")]);
+    env.reconcile().ok();
+    set_activity(&env, Some("idle"));
+    env.fleet(&["pause", "--if-idle", "t1"]).ok();
+    env.fault(Fault::new("pause", "abort"));
+    env.fleet(&["reconcile", "--lease-ttl-ms", "3000"])
+        .crashed();
+    let status = env.get("t1")["status"].clone();
+    assert_eq!(
+        status["pauseRequestAnswered"], status["pauseRequestedAt"],
+        "{status:#}"
+    );
+    let in_flight = status["intents"]
+        .as_object()
+        .is_some_and(|intents| intents.keys().any(|k| k.ends_with("/pause/1")));
+    assert!(in_flight, "{status:#}");
+
+    let dead_holder_lease_expiry = std::time::Duration::from_millis(3_100);
+    std::thread::sleep(dead_holder_lease_expiry);
+    env.reconcile().ok();
+    assert_eq!(env.calls("pause"), 1, "read back, never repeated");
+    let status = env.get("t1")["status"].clone();
+    assert_condition(&status, "Paused", "True", "Requested");
+}
+
+#[test]
 fn fleet_pause_names_a_missing_task() {
     let env = setup("pause-requested-missing", vec![plain_task("t1")]);
     env.fleet(&["pause", "nope"])

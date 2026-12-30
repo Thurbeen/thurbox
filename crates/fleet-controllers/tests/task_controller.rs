@@ -2259,7 +2259,18 @@ fn set_paused(st: &mut TaskStatus, reason: &str) {
 }
 
 fn pause_obs(activity: Observation<Activity>, paused: Observation<bool>) -> Observations {
+    let signals = match &activity {
+        Observation::Known(activity) => Observation::Known(Reported {
+            state: Some(match activity {
+                Activity::Idle => State::Idle,
+                Activity::Active => State::Working,
+            }),
+            ..Reported::default()
+        }),
+        Observation::Unknown { why } => Observation::unknown(why.clone()),
+    };
     Observations {
+        signals: Some(signals),
         find: live(),
         lost: Some(Observation::Known(false)),
         paused: Some(paused),
@@ -2449,6 +2460,237 @@ fn a_pause_request_waits_while_a_pause_would_cut_something_short() {
     }
 }
 
+fn pause_requested_if_idle(inbox: &[&str]) -> Object {
+    pause_requested(inbox, |st| st.pause_only_if_idle = true)
+}
+
+fn asks_for_a_pause(plan: &fleet_api::plan::Plan) -> bool {
+    plan.effects
+        .iter()
+        .any(|e| matches!(e.action, Action::Pause { .. }))
+}
+
+#[test]
+fn a_pause_request_for_an_idle_agent_pauses_an_idle_one() {
+    let obj = pause_requested_if_idle(&[]);
+    let (plan, _) = run(&obj, pause_obs(idle(), Observation::Known(false)));
+    assert!(asks_for_a_pause(&plan), "{plan:#?}");
+}
+
+#[test]
+fn a_pause_request_for_an_idle_agent_is_over_once_it_works_or_has_an_entry() {
+    let runs = || Observation::Known(false);
+    for (why, obj, activity, paused) in [
+        ("it works", pause_requested_if_idle(&[]), working(), runs()),
+        (
+            "cannot tell",
+            pause_requested_if_idle(&[]),
+            Observation::unknown("cannot tell"),
+            runs(),
+        ),
+        (
+            "cannot tell whether it runs",
+            pause_requested_if_idle(&[]),
+            idle(),
+            Observation::unknown("cannot tell"),
+        ),
+        (
+            "an entry waits",
+            pause_requested_if_idle(&["task/t/u7/send/1"]),
+            idle(),
+            runs(),
+        ),
+        (
+            "an entry given up on may still arrive",
+            pause_requested(&["task/t/u7/send/1"], |st| {
+                st.pause_only_if_idle = true;
+                st.delivery_attempts.insert(
+                    "task/t/u7/send/1".into(),
+                    fleet_api::inbox::DeliveryAttempt {
+                        failed: true,
+                        ..Default::default()
+                    },
+                );
+            }),
+            idle(),
+            runs(),
+        ),
+    ] {
+        let (plan, st) = run(&obj, pause_obs(activity, paused));
+        assert!(!asks_for_a_pause(&plan), "{why}: {plan:#?}");
+        assert_eq!(st.pause_request_answered, Some(NOW - 5), "{why}");
+        let mut st = st;
+        st.inbox.clear();
+        let (plan, _) = run_at(
+            &with_status(&obj, &st),
+            pause_obs(idle(), Observation::Known(false)),
+            NOW + 1,
+        );
+        assert!(!asks_for_a_pause(&plan), "{why}, later: {plan:#?}");
+    }
+}
+
+#[test]
+fn a_pause_request_for_an_idle_codex_needs_a_screen_that_shows_it_idle() {
+    use fleet_api::screen::Screen;
+    let shows = |title: &str, text: &str| {
+        Some(Observation::Known(Some(Screen {
+            text: text.into(),
+            title: title.into(),
+        })))
+    };
+    let composer = "  ? for shortcuts\n";
+    for (why, screen, pauses) in [
+        ("it works", shows("⠹ codex", composer), false),
+        (
+            "it asks for approval",
+            shows("[ . ] Action Required | codex", composer),
+            false,
+        ),
+        ("no rule matches", shows("codex", "a pager\n"), false),
+        ("no screen", Some(Observation::Known(None)), false),
+        (
+            "cannot tell",
+            Some(Observation::unknown("capture timed out")),
+            false,
+        ),
+        ("nobody looked", None, false),
+        ("it is idle", shows("codex", composer), true),
+    ] {
+        let mut codex = pause_requested_if_idle(&[]);
+        codex.spec["harness"] = json!("codex");
+        let observed = Observations {
+            screen,
+            ..pause_obs(idle(), Observation::Known(false))
+        };
+        let (plan, st) = run(&codex, observed);
+        assert_eq!(asks_for_a_pause(&plan), pauses, "{why}: {plan:#?}");
+        assert_eq!(st.pause_request_answered, Some(NOW - 5), "{why}");
+    }
+}
+
+#[test]
+fn a_held_concluded_task_answers_a_pause_request_for_an_idle_agent_at_once() {
+    let mut held = pause_requested(&[], |st| {
+        st.pause_only_if_idle = true;
+        st.phase = Phase::Concluded;
+        st.session_checked_at = Some(NOW);
+        st.result =
+            Some(serde_json::from_value(json!({"outcome": "shipped", "generation": 1})).unwrap());
+    });
+    held.spec["dispatch"] = json!(false);
+    assert!(fleet_controllers::task::due_at_rest(&held, NOW));
+    let (plan, st) = run(&held, Observations::default());
+    assert!(!asks_for_a_pause(&plan), "{plan:#?}");
+    assert_eq!(st.pause_request_answered, Some(NOW - 5));
+
+    let mut answered = with_status(&held, &st);
+    assert!(!fleet_controllers::task::due_at_rest(&answered, NOW));
+    answered.spec["dispatch"] = json!(true);
+    let (plan, _) = run(&answered, pause_obs(idle(), Observation::Known(false)));
+    assert!(!asks_for_a_pause(&plan), "{plan:#?}");
+}
+
+#[test]
+fn a_pause_for_an_idle_agent_without_its_receipt_is_read_back_and_never_repeated() {
+    let obj = pause_requested_if_idle(&[]);
+    let (_, st) = run(&obj, pause_obs(idle(), Observation::Known(false)));
+    let in_flight = with_status(&obj, &st);
+    let intent = "task/t/u7/pause/1";
+
+    let (plan, st) = run_at(
+        &in_flight,
+        pause_obs(idle(), Observation::unknown("cannot tell")),
+        NOW + 1,
+    );
+    assert!(plan.effects.is_empty(), "{plan:#?}");
+    assert!(st.intents.contains_key(intent), "still in flight");
+
+    let (plan, st) = run_at(
+        &in_flight,
+        pause_obs(idle(), Observation::Known(false)),
+        NOW + 1,
+    );
+    assert!(plan.effects.is_empty(), "{plan:#?}");
+    assert!(!st.intents.contains_key(intent));
+    assert_eq!(cond(&st, "Paused").reason, "PauseFailed");
+
+    let (plan, st) = run_at(
+        &in_flight,
+        pause_obs(not_asked(), Observation::Known(true)),
+        NOW + 1,
+    );
+    assert!(plan.effects.is_empty(), "{plan:#?}");
+    assert!(!st.intents.contains_key(intent));
+    assert_eq!(cond(&st, "Paused").reason, "Requested");
+    assert_eq!(cond(&st, "Paused").last_transition_time, NOW + 1);
+}
+
+#[test]
+fn a_pause_in_flight_ends_when_its_session_is_gone_or_lost() {
+    let intent = "task/t/u7/pause/1";
+    let obj = pause_requested_if_idle(&[]);
+    let (_, asked) = run(&obj, pause_obs(idle(), Observation::Known(false)));
+    let in_flight = with_status(&obj, &asked);
+    let unread = |find, lost| Observations {
+        find,
+        lost: Some(lost),
+        ..pause_obs(not_asked(), not_asked())
+    };
+
+    for (why, find, lost) in [
+        (
+            "gone",
+            Some(Observation::Known(None)),
+            Observation::Known(false),
+        ),
+        ("lost", live(), Observation::Known(true)),
+    ] {
+        let (plan, st) = run_at(&in_flight, unread(find, lost), NOW + 1);
+        assert!(!asks_for_a_pause(&plan), "{why}: {plan:#?}");
+        assert!(!st.intents.contains_key(intent), "{why}: {st:#?}");
+        assert_eq!(cond(&st, "Paused").status, ConditionStatus::False, "{why}");
+        assert_eq!(cond(&st, "Paused").reason, "PauseFailed", "{why}");
+    }
+
+    let (_, st) = run_at(&in_flight, unread(Some(not_asked()), not_asked()), NOW + 1);
+    assert!(st.intents.contains_key(intent), "unknown ends nothing");
+}
+
+#[test]
+fn a_deleting_task_answers_a_pause_request_for_an_idle_agent_without_a_pause() {
+    let mut obj = pause_requested_if_idle(&[]);
+    obj.metadata.deletion_timestamp = Some(NOW - 1);
+    let (plan, st) = run(&obj, pause_obs(idle(), Observation::Known(false)));
+    assert!(!asks_for_a_pause(&plan), "{plan:#?}");
+    assert_eq!(st.pause_request_answered, Some(NOW - 5));
+}
+
+#[test]
+fn an_idle_pause_after_a_refused_request_is_not_shown_as_asked_for() {
+    let refused = pausable(&[], |st| {
+        st.pause_only_if_idle = true;
+        st.pause_requested_at = Some(NOW - 5);
+        st.pause_request_answered = Some(NOW - 5);
+        st.idle_since = Some(0);
+    });
+    let (plan, mut st) = run(&refused, pause_obs(idle(), Observation::Known(false)));
+    assert!(asks_for_a_pause(&plan), "{plan:#?}");
+    st.receipts.insert(
+        "task/t/u7/pause/1".into(),
+        Receipt {
+            action: "pause".into(),
+            at: NOW,
+            outcome: Observation::Known(EffectOutcome::Paused),
+        },
+    );
+    let (_, st) = run(
+        &with_status(&refused, &st),
+        pause_obs(not_asked(), Observation::Known(true)),
+    );
+    assert_eq!(cond(&st, "Paused").reason, "Idle");
+}
+
 #[test]
 fn a_pause_request_older_than_the_last_resume_or_a_later_wake_asks_nothing() {
     let resumed_since = pause_requested(&[], |st| {
@@ -2463,18 +2705,20 @@ fn a_pause_request_older_than_the_last_resume_or_a_later_wake_asks_nothing() {
             NOW - 100,
         );
     });
-    let (plan, _) = run(
+    let (plan, st) = run(
         &resumed_since,
         pause_obs(working(), Observation::Known(false)),
     );
     assert!(plan.effects.is_empty(), "{plan:#?}");
+    assert_eq!(st.pause_request_answered, Some(NOW - 200), "overtaken");
 
     let woken_since = pause_requested(&[], |st| st.wake_requested_at = Some(NOW - 1));
-    let (plan, _) = run(
+    let (plan, st) = run(
         &woken_since,
         pause_obs(working(), Observation::Known(false)),
     );
     assert!(plan.effects.is_empty(), "{plan:#?}");
+    assert_eq!(st.pause_request_answered, Some(NOW - 5), "overtaken");
 }
 
 #[test]

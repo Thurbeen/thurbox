@@ -111,6 +111,9 @@ reconciles a Concluded Task only in these cases:
 - `fleet pause` asked for a pause that is not answered yet, and its
   session may be paused: see [pausing on request](#pausing-on-request).
   The manager then reconciles it on every sweep until the pause.
+- A `fleet pause --if-idle` request, or a pause request that a later pause,
+  resume or wake overtook, is not answered yet. One pass answers it, also when
+  the session cannot be paused.
 - It is paused and dispatched, and a `--wake` of `fleet attach` or
   `fleet shell` asked for it at or after the pause
   (`status.wakeRequestedAt`). The manager then reconciles it on every sweep
@@ -161,7 +164,8 @@ concludes nothing.
 | Spawned, Briefed, or Concluded with a delivery due | Not lost while `SessionLost` is True | unchanged | Set `SessionLost=False/Revived`. Keep the revive count while the last revive is less than 30 seconds old. When the brief has a receipt and the Task has not concluded, owe a catch-up note under `catchup/<n>`; a Concluded Task is resumed plainly. In Spawned, the brief protocol continues. |
 | Briefed or Concluded | A catch-up note is owed | unchanged | Send the note as an inbox entry is sent, before any inbox entry. In Briefed, the note repeats the brief, the amendments the worker has, and their generation. The note of a fresh restart repeats them in Concluded too, and lists the declared Questions that have no answer. |
 | Briefed, interactive Spawned, or Concluded and watched | A pause setting and `keepAlive` not `true`; a harness with a resume argv and a reported conversation; the agent's hooks report Idle without a break for `pauseAfterMs`; the session observed running and not known lost; nothing to deliver or in flight | unchanged | Persist a pause intent and plan `Pause` under `pause/<n>`. See [pausing an idle session](#pausing-an-idle-session). |
-| Briefed, interactive Spawned, or Concluded and watched | A pending `pauseRequestedAt`; a harness with a resume argv and a reported conversation; the session observed running and not known lost; nothing to deliver or in flight | unchanged | Record the request in `pauseRequestAnswered`, persist a pause intent and plan `Pause` under `pause/<n>`. See [pausing on request](#pausing-on-request). |
+| Briefed, interactive Spawned, or Concluded and watched | A pending `pauseRequestedAt`; a harness with a resume argv and a reported conversation; the session observed running and not known lost; nothing to deliver or in flight; with `pauseOnlyIfIdle`, also an empty inbox and an agent that is [Known Idle](#pausing-only-an-idle-agent) | unchanged | Record the request in `pauseRequestAnswered`, persist a pause intent and plan `Pause` under `pause/<n>`. See [pausing on request](#pausing-on-request). |
+| Any | A pending `pauseRequestedAt` with `pauseOnlyIfIdle` that plans no pause in this pass, or an unanswered one that a later `Paused` transition or wake overtook | unchanged | Record the request in `pauseRequestAnswered`. Plan no pause for it. |
 | Spawned, Briefed, or Concluded and watched | A pending `restartRequested`; `dispatch: true`; the session not known gone or lost; nothing else planned in the pass | unchanged | Record the request in `restartRequestAnswered` and persist a restart intent. Plan `Restart` under `restart/<n>`, on `status.conversation`, or for `fresh` on no conversation: move `status.conversation` to `retiredConversation`. Idle time, the inbox and a pause do not hold it back. In Spawned with a brief, a request without `fresh` waits while it is unknown whether the agent took the brief. See [restarting on request](#restarting-on-request). |
 | Spawned with a brief | Known Restarted receipt | Spawned | Set `Restarted=True/Fresh`. Forget the brief's send, and send the brief to the new agent when it is ready. |
 | Briefed, interactive Spawned, or Concluded | Known Restarted receipt | unchanged | Set `Restarted=True/Resumed`, or `Restarted=True/Fresh` and, when the Task has a brief, owe a catch-up note under `rebrief/<n>`. |
@@ -513,9 +517,10 @@ report cannot be read, has Unknown activity, so Fleet never pauses it.
 
 `fleet pause TASK` asks for a pause now. The verb sets
 `status.pauseRequestedAt` to the current time through a typed store
-mutation, and prints `Task/TASK pause requested`. It exits 3 for a Task
-that does not exist, and exits 1 for a deleting Task. The pause is
-TaskController's, on its next pass.
+mutation, and prints that time: `Task/TASK pause requested at 1763120000000`.
+It exits 3 for a Task that does not exist, and exits 1 for a deleting Task.
+The pause is TaskController's, in the next pass that reconciles the Task. See
+[reading the answer](#reading-the-answer).
 
 A request is pending while it was made after all of these:
 
@@ -539,8 +544,89 @@ session.
 A pending request that the controller cannot honour yet stays pending. It
 raises nothing. The controller honours it when the session becomes
 pausable, for example after the inbox is delivered. A later wake or resume
-supersedes it. The controller acts on a request once: after a refused
-pause (`Paused=False/PauseFailed`) it does not try again.
+supersedes it: the controller answers it without a pause. The controller acts
+on a request once: after a refused pause (`Paused=False/PauseFailed`) it does
+not try again.
+
+### Pausing only an idle agent
+
+`fleet pause --if-idle TASK` is for a program that ends sessions nobody
+needs. A plain `fleet pause` can stop an agent in the turn a message just
+started. This request does not. It also sets `status.pauseOnlyIfIdle`.
+
+```text
+request --> agent idle, nothing waits --> Paused=True/Requested
+        \-> anything else -------------> answered, no pause
+```
+
+The next pass that reconciles the Task answers the request. A Task whose
+`notBefore` is in the future is not reconciled before that time. The pass
+pauses the session only under the rules above and when both of these hold:
+
+- The inbox is empty. An entry that Fleet gave up on counts too, because its
+  text can still arrive.
+- The agent is Known Idle. Its hooks reported Idle, and its state is Idle. For
+  a harness with `authority = "full"`, the hooks are sufficient. Any
+  other harness can work while its last report is Idle: the only hook of Codex
+  reports the end of a turn. For such a harness, the screen must also show the
+  agent idle. A screen that cannot be read, or that no rule matches, is not
+  idle.
+
+In every other case the pass answers without a pause, for example when an
+observation is Unknown. An answered request pauses nothing later. The caller
+asks again.
+
+A plain request that still waits stays a plain one: `--if-idle` takes nothing
+back from it. A plain `fleet pause` after `--if-idle` pauses a working agent.
+
+Two limits:
+
+- Fleet observes the agent, and then pauses it. A turn that starts between the
+  two, for example because a person typed a prompt, can still be stopped.
+- Fleet has no proof of delivery for an entry that is a command of the agent,
+  such as `/compact`. When neither the hooks nor a screen that Fleet reads
+  show that the agent works on it, the request can stop it.
+
+An older Fleet refuses a Task with `status.pauseOnlyIfIdle`. Update every
+`fleet` program on a machine together. While such a request has no answer, an
+older `fleet list` fails and an older manager reconciles no Task. The answer
+removes the field. An older manager never answers, so the field stays until
+you start the new manager. Nothing in the store is lost.
+
+### Reading the answer
+
+`fleet pause` prints the time of its request. `fleet get task TASK` holds the
+answer in `status`. Read it in this order:
+
+1. `pauseRequestAnswered` is absent or less than that time: there is no answer
+   yet.
+2. `intents` has the key that ends in `/pause/<pauses>`, where `<pauses>` is
+   `status.pauses`: a pause is in flight. There is no answer yet, also after
+   a stop of the manager.
+3. `Paused` is `True` and its `lastTransitionTime` is that time or later: the
+   session was paused.
+4. Anything else: the request paused nothing that is still paused, and it
+   pauses nothing later.
+
+A tool that polls for the answer needs its own time limit. A request waits
+while no manager runs, while `notBefore` is in the future, or behind a plain
+request. Stop also when `metadata.deletionTimestamp` is set or the Task is
+gone: a deleting Task is released, not paused.
+
+After the clock stepped back, the printed time can be later than the clock.
+`Paused=True/Requested` can then have an earlier `lastTransitionTime`.
+
+In case 4, the `Paused` condition can tell more:
+
+| `Paused` | Meaning |
+| --- | --- |
+| `False/PauseFailed` | The last pause was refused, the session still ran after it, or the session was gone or lost before the pause had its answer. |
+| `False/Resumed`, with a `lastTransitionTime` at or after that time | A resume overtook the request or its pause. |
+| `True`, with an earlier `lastTransitionTime` | The session was paused before the request. A message can be resuming it. |
+| absent, or any other | The controller planned no pause for the request. |
+
+While a plain request still waits, a later `--if-idle` request gets its answer
+together with the plain one.
 
 ### Restarting on request
 
