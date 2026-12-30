@@ -672,6 +672,16 @@ fn expect_rv(obj: &Object, expected: u64) -> Result<(), StoreError> {
     Ok(())
 }
 
+fn only_apply_deletes(by: &FieldManager) -> Result<(), StoreError> {
+    if *by != FieldManager::Apply {
+        return Err(StoreError::Forbidden(format!(
+            "{} does not delete objects",
+            by.name()
+        )));
+    }
+    Ok(())
+}
+
 impl Store for FileStore {
     fn plugin_mutate(
         &self,
@@ -1425,14 +1435,29 @@ impl Store for FileStore {
         name: &str,
         by: FieldManager,
     ) -> Result<DeleteOutcome, StoreError> {
-        if by != FieldManager::Apply {
-            return Err(StoreError::Forbidden(format!(
-                "{} does not delete objects",
-                by.name()
-            )));
-        }
+        only_apply_deletes(&by)?;
         let _guard = self.lock()?;
         let obj = self.read_existing(kind, name)?;
+        self.mark_deleted(obj)
+    }
+
+    fn delete_unchanged(
+        &self,
+        kind: &str,
+        name: &str,
+        expected: u64,
+        by: FieldManager,
+    ) -> Result<DeleteOutcome, StoreError> {
+        only_apply_deletes(&by)?;
+        let _guard = self.lock()?;
+        let obj = self.read_existing(kind, name)?;
+        let found = obj.metadata.resource_version;
+        if found != expected {
+            return Err(StoreError::Precondition(format!(
+                "{} changed since resourceVersion {expected}: it is at {found}",
+                obj.key()
+            )));
+        }
         self.mark_deleted(obj)
     }
 

@@ -31,8 +31,9 @@ use fleet_gateway::{GatewayAccounts, Platform, account_digest, listener_account}
 use fleet_manager::{
     AmendRequest, Amended, DeclareOutcome, GatewaySide, Manager, Message, Resolution, RunOptions,
     Sent, amend, apply, apply_change_request, apply_conversation, beat, declare,
-    declare_change_request, delete, delete_task_now, keep_alive, label, list_events, pause,
-    publish_event, receive, record_result, refuse_new_secrets, resolve_inbox, restart, send, wake,
+    declare_change_request, delete, delete_task_now, delete_unchanged, keep_alive, label,
+    list_events, pause, publish_event, receive, record_result, refuse_new_secrets, resolve_inbox,
+    restart, send, wake,
 };
 use fleet_runtime::{ExecProgram, ExecRuntime, FakeHost, FakeRuntime, FileSignals};
 use fleet_store::manager::{ManagerLock, ManagerRecord, ManagerState};
@@ -275,6 +276,13 @@ enum Command {
             help = "End a Task's session at once, in the middle of a turn or a background command, instead of waiting for it to be at rest"
         )]
         now: bool,
+        #[arg(
+            long,
+            value_name = "RESOURCE_VERSION",
+            conflicts_with = "now",
+            help = "Delete it only while its metadata.resourceVersion is still this one; else delete nothing and exit 5"
+        )]
+        if_unchanged: Option<u64>,
     },
     #[command(
         about = "The command that opens a Task's terminal stream: as JSON with --json, else one argument per line"
@@ -1775,7 +1783,12 @@ fn run(cli: Cli) -> Result<(), Failure> {
             println!("{kind}/{name} labelled");
             Ok(())
         }
-        Command::Delete { kind, name, now } => {
+        Command::Delete {
+            kind,
+            name,
+            now,
+            if_unchanged,
+        } => {
             let kind = served_kind(store, &kind)?;
             grant::only_a_person_writes(&kind, "fleet delete")?;
             if now && kind != fleet_api::task::KIND {
@@ -1783,6 +1796,8 @@ fn run(cli: Cli) -> Result<(), Failure> {
             }
             let outcome = if now {
                 delete_task_now(store, &name)?
+            } else if let Some(resource_version) = if_unchanged {
+                delete_unchanged(store, &kind, &name, resource_version)?
             } else {
                 delete(store, &kind, &name)?
             };

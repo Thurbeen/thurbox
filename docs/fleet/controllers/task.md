@@ -229,6 +229,17 @@ plans `Release` as if the bound had passed. The agent's turn and its
 background commands end at once. The workspace clean still keeps the work
 that exists only in the worktree.
 
+`fleet delete KIND NAME --if-unchanged RESOURCE_VERSION` is for a program that
+read an object and decided to delete it. The store compares
+`metadata.resourceVersion` under its lock, in the write that marks the object.
+When anything was written to the object since, a message in the inbox for
+example, it deletes nothing and exits 5. The program reads the object again and
+decides again. The flag does not go with `--now`.
+
+The flag says that the object is unchanged, not that nobody needs it. It does
+not see what no controller has written to the Task yet: a child's result, a
+forge comment, or a turn that just started.
+
 Neither the bound nor `--now` applies when a spawn was attempted, no session
 is recorded, and Fleet cannot read the session lookup. Unknown is not absence.
 A release then waits for a readable lookup. A failed release

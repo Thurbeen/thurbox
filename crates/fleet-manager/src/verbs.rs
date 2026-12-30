@@ -292,6 +292,15 @@ pub fn delete(store: &dyn Store, kind: &str, name: &str) -> Result<DeleteOutcome
     store.delete(kind, name, FieldManager::Apply)
 }
 
+pub fn delete_unchanged(
+    store: &dyn Store,
+    kind: &str,
+    name: &str,
+    resource_version: u64,
+) -> Result<DeleteOutcome, StoreError> {
+    store.delete_unchanged(kind, name, resource_version, FieldManager::Apply)
+}
+
 pub fn delete_task_now(store: &dyn Store, name: &str) -> Result<DeleteOutcome, StoreError> {
     store.delete_task_now(name, FieldManager::Cli)
 }

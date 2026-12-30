@@ -212,6 +212,15 @@ pub trait Store {
     ) -> Result<Object, StoreError>;
     fn delete(&self, kind: &str, name: &str, by: FieldManager)
     -> Result<DeleteOutcome, StoreError>;
+    fn delete_unchanged(
+        &self,
+        _kind: &str,
+        _name: &str,
+        _expected: u64,
+        _by: FieldManager,
+    ) -> Result<DeleteOutcome, StoreError> {
+        Err(StoreError::Unsupported("delete_unchanged".into()))
+    }
     fn delete_fenced(
         &self,
         kind: &str,
