@@ -152,13 +152,7 @@ pub fn allow_grant(
         } else {
             ""
         },
-        if spec.service == grant::GITHUB {
-            "It records the answer only: the broker cannot sign in to GitHub yet, so it hands out no access.".to_string()
-        } else {
-            format!(
-                "Run a command with it: `fleet grant use {name} -- COMMAND`. The broker adds the secret to the command's requests; you never see it."
-            )
-        }
+        spec.how_to_use(name)
     );
     tell(store, clock, &done, "allowed", Teller::Person(user), text)?;
     Ok(done)

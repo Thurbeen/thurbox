@@ -178,6 +178,9 @@ impl Broker for Client {
         match self.readiness_within(&grant.metadata.name, PATIENCE_OF_A_SWEEP_MS, SWEEP_MS) {
             Ok(readiness) => Observation::Known(readiness),
             Err(BrokerError::Down) => Observation::Known(Readiness::BrokerDown),
+            Err(never @ BrokerError::NotOnThisSystem) => {
+                Observation::Known(Readiness::CannotBeUsed(never.to_string()))
+            }
             Err(e) => Observation::Unknown { why: e.to_string() },
         }
     }

@@ -3,6 +3,7 @@
 mod support;
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 
 use serde_json::json;
 use support::broker::{GRANT, MARKED, Rig, eventually, files_that_hold, uid_of};
@@ -17,8 +18,13 @@ fn a_worker_uses_a_secret_and_the_value_is_found_nowhere() {
     };
     rig.allowed();
     rig.ready_becomes("Ready");
+    let listed = || rig.person(&["grant", "list"]);
+    listed().ok().stdout_has("no use in the log");
 
     rig.fetch("/orders?page=2").ok().stdout_has("shop");
+    listed().ok().stdout_has("last use 20");
+    let log = fs::metadata(rig.env.data.join("broker/uses.ndjson")).unwrap();
+    assert_eq!(log.permissions().mode() & 0o777, 0o600);
     let seen = rig.shop.seen();
     assert_eq!(seen.len(), 1);
     assert_eq!(seen[0].line, "GET /api/orders?page=2 HTTP/1.1");
@@ -239,6 +245,21 @@ fn a_locked_keyring_makes_a_new_broker_wait_and_no_running_task() {
 }
 
 #[test]
+fn an_item_in_another_locked_collection_is_named_and_not_called_locked() {
+    let Some(mut rig) = Rig::new("broker-other") else {
+        return;
+    };
+    rig.secret();
+    rig.keyring.move_the_items_to_a_locked_collection();
+    rig.ask();
+    rig.person(&["secret", "sources"]).ok().stdout_has("ready");
+    rig.person(&["grant", "allow", GRANT, "--secret", "shop-token"])
+        .ok()
+        .stdout_has("not the default one");
+    rig.ready_becomes("SetupNeeded");
+}
+
+#[test]
 fn what_the_broker_cannot_use_it_refuses_and_says_why() {
     let Some(rig) = Rig::new("broker-unknown") else {
         return;
@@ -267,6 +288,10 @@ fn what_the_broker_cannot_use_it_refuses_and_says_why() {
 
     ask("github", "acme/shop");
     rig.person(&["grant", "allow", "exporter-github"]).ok();
+    let again = ["--scope", "acme/shop", "--reason", "Try."];
+    let asked = rig.worker(&[&["grant", "ask", "--service", "github"], &again[..]].concat());
+    asked.ok().stdout_has("cannot sign in to GitHub");
+    assert!(!asked.stdout.contains("grant use"), "{}", asked.stdout);
     rig.reason_becomes("exporter-github", "CannotBeUsed");
     let github = rig.worker(&["grant", "use", "exporter-github", "--", "true"]);
     github.code(1).stderr_has("GitHub");
@@ -379,6 +404,7 @@ fn the_answer_never_holds_the_value_and_no_request_leaves_the_service() {
     ] {
         raw(script).ok().stdout_has("403 Forbidden");
     }
+    raw("curl -sS -i -X CONNECT \"$SHOP_URL/one\"").ok();
     assert_eq!(rig.shop.seen().len(), before);
 
     raw("curl -sS --request-target \"http://127.0.0.1:9/$(basename \"$SHOP_URL\")/whole\" \"$SHOP_URL\"").ok();

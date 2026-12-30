@@ -914,8 +914,8 @@ env = { SHOP_URL = "{url}", SHOP_TOKEN = "held-by-fleet" }
 | Field | Required | Meaning |
 | --- | --- | --- |
 | `url` | yes | The service's address: a scheme, a host and an optional path. It is `https`. Plain `http` is only for an IP address of this machine, such as `http://127.0.0.1:8080`. |
-| `header` | yes | The header that carries the secret, as `NAME: VALUE`, with one `{secret}`. |
-| `env` | no | Variables for the command that `fleet grant use` runs. `{url}` becomes the address of the pass. `{secret}` is refused here. |
+| `header` | yes | The header that carries the secret, as `NAME: VALUE`, with one `{secret}`. Not `Host`, `Content-Length`, `Connection`, `Transfer-Encoding`, `Expect` or `Upgrade`. |
+| `env` | no | Variables for the command that `fleet grant use` runs. `{url}` becomes the address of the pass. `{secret}` and names that start with `FLEET_` are refused here. |
 
 - `<name>` is the `--service` of `fleet grant ask`. The broker matches the
   whole name. `github` is Fleet's own name, and the config refuses it.
@@ -924,7 +924,8 @@ env = { SHOP_URL = "{url}", SHOP_TOKEN = "held-by-fleet" }
 - Some tools do not start without a token. Give them any text, as
   `SHOP_TOKEN` does above. The broker removes the `Authorization` and `Cookie`
   headers of a request before it adds its own.
-- With a service here, `--lease-ttl-ms` must be 3000 or more.
+- With a service here, `--lease-ttl-ms` must be 3000 or more. A runtime, a
+  forge or a gateway can need more.
 - `fleet up` reads this section at its start. Restart it after a change. The
   restart ends the access of the commands that use a Grant. It does not stop
   the commands.

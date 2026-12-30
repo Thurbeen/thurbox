@@ -53,9 +53,7 @@ pub fn cmd_grant(store: &dyn Store, broker: &Client, command: GrantCommand) -> R
             if json {
                 print_json(&json!({"name": name, "phase": phase, "asked": spec.asked()}));
             } else if phase == grant::Phase::Allowed {
-                println!(
-                    "Grant/{name} is allowed already; use it with `fleet grant use {name} -- COMMAND`"
-                );
+                println!("Grant/{name} is allowed already. {}", spec.how_to_use(name));
             } else {
                 println!("Grant/{name} asked; end your turn, and the answer comes to your inbox");
             }
@@ -238,7 +236,7 @@ fn list(store: &dyn Store, broker: &Client, all: bool, json_out: bool) -> Result
     for (obj, spec, phase) in shown {
         let used = last_uses
             .get(&obj.metadata.uid)
-            .map_or("never used".into(), |at| {
+            .map_or("no use in the log".into(), |at| {
                 format!("last use {}", date_of(*at))
             });
         println!(

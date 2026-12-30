@@ -89,7 +89,8 @@ sequenceDiagram
   request at once, and cuts one that runs within a few seconds. When it cannot
   read the Grant or its Task, it refuses the next request at once, and cuts one
   that runs after 10 seconds without a check. The pass ends then, so the
-  command must run `fleet grant use` again.
+  command must run `fleet grant use` again. A client that stops reading an
+  answer can delay the cut. It gets only what was already on its way.
 - **The request.** It goes to the service's `url` only. The broker refuses
   `..` in a path, `CONNECT` and `TRACE`. It does not follow a redirect.
   When it had to wait for the keyring, it reads the Grant again before it

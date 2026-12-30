@@ -281,6 +281,17 @@ impl Keyring {
         self.call("Lock", &[&format!("['{path}']")]).expect("lock");
     }
 
+    pub fn move_the_items_to_a_locked_collection(&mut self) {
+        self.daemon = None;
+        let keyrings = self.dir.join("data/keyrings");
+        fs::rename(
+            keyrings.join("login.keyring"),
+            keyrings.join("other.keyring"),
+        )
+        .expect("the login collection");
+        self.start();
+    }
+
     pub fn unlock_as_a_person_does(&mut self) {
         self.daemon = None;
         self.start();

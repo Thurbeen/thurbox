@@ -154,6 +154,16 @@ impl GrantSpec {
         self.service != GITHUB
     }
 
+    pub fn how_to_use(&self, name: &str) -> String {
+        if self.needs_a_secret() {
+            format!(
+                "Run a command with it: `fleet grant use {name} -- COMMAND`. The broker adds the secret to the command's requests; you never see it."
+            )
+        } else {
+            "It records the answer only: the broker cannot sign in to GitHub yet, so it hands out no access.".into()
+        }
+    }
+
     pub fn rights(&self) -> Option<&'static str> {
         (self.service == GITHUB).then_some(
             "It can read and write the repository's contents and pull requests, merging included.",

@@ -72,11 +72,15 @@ impl Source for Keyring {
         let service = connect()?;
         let found = service.search_items(attributes(item)?).map_err(failed)?;
         let Some(first) = found.unlocked.first() else {
-            return Err(if found.locked.is_empty() {
-                SourceError::Setup(format!("the keyring has no item {item}"))
-            } else {
-                SourceError::Locked
-            });
+            if found.locked.is_empty() {
+                return Err(SourceError::Setup(format!(
+                    "the keyring has no item {item}"
+                )));
+            }
+            open_collection(&service)?;
+            return Err(SourceError::Setup(format!(
+                "{item} is in a locked collection that is not the default one. Unlock that collection in your keyring program"
+            )));
         };
         if found.unlocked.len() > 1 {
             return Err(SourceError::Setup(format!(

@@ -4007,9 +4007,9 @@ fn lease_for(bound: u64, asked: Option<u64>) -> Result<u64, Failure> {
         Some(ms) if ms < bound.saturating_mul(2) => Err(Failure {
             code: exit::ERROR,
             message: format!(
-                "the manager lease ({ms} ms) must be at least twice one runtime operation ({bound} ms): it is renewed only once half of it is left, and must still outlast the operation then"
+                "the manager lease ({ms} ms) must be at least twice the longest operation ({bound} ms): it is renewed only once half of it is left, and must still outlast the operation then"
             ),
-            hint: Some("raise --lease-ttl-ms or lower runtime.callTimeoutMs".into()),
+            hint: Some("raise --lease-ttl-ms; a lower runtime.callTimeoutMs helps when a call of the runtime is the longest".into()),
         }),
         Some(ms) => Ok(ms),
         None => Ok(DEFAULT_LEASE_MS.max(bound.saturating_mul(2))),

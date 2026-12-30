@@ -70,8 +70,8 @@ asks.
 | `fleet grant refuse GRANT [--reason TEXT]` | A person | Refuses it, and gives the worker the reason. |
 | `fleet grant end GRANT` | A person | Takes back an allowed Grant. |
 | `fleet grant use GRANT -- COMMAND` | The worker of the Grant's Task | Runs one command that can reach the service. It exits with the command's code. |
-| `fleet grant log GRANT [--json]` | Anyone | Prints each use and each refusal of the Grant. |
-| `fleet grant list [--all] [--json]` | Anyone | Lists the asked and allowed Grants with their last use, or every Grant. |
+| `fleet grant log GRANT [--json]` | Anyone | Prints each use and each refusal of the Grant that the [log](../architecture.md#the-broker) still has. |
+| `fleet grant list [--all] [--json]` | Anyone | Lists the asked and allowed Grants with their last use in the log, or every Grant. The log drops its oldest lines, so "no use in the log" can also mean an old use. |
 
 A repeated answer changes nothing. If a command stops before it tells the
 worker, run it again. Fleet keeps the last 100 deliveries of a Task. When all
@@ -140,9 +140,9 @@ so, and the phase stays `Allowed`:
 | --- | --- | --- |
 | `True` | `Ready` | The broker can use the secret. |
 | `False` | `SourceLocked` | The password manager or the keyring is locked. |
-| `False` | `SignInNeeded` | GitHub or the password manager needs a sign-in. |
-| `False` | `SetupNeeded` | The service is not in the config, or the keyring has no such item. The message says which. |
-| `False` | `CannotBeUsed` | Nothing can make this Grant ready as it is: it is for GitHub, or a person allowed it without a Secret. End it and ask again. |
+| `False` | `SignInNeeded` | The place that holds the secret needs a sign-in. The broker does not report this yet. |
+| `False` | `SetupNeeded` | Something must be set up first. For example, the service is not in the config, or the keyring has no such item. The message says what. |
+| `False` | `CannotBeUsed` | Nothing can make this Grant ready as it is. It is for GitHub, or the manager does not run on Linux. Or a person allowed it without a Secret: end it, and the worker asks again. |
 | `False` | `BrokerDown` | The broker does not run. `fleet up` starts it. |
 | `Unknown` | `NotReported` | The broker did not answer. A `False` value stays until it does. |
 

@@ -670,6 +670,8 @@ fn a_task_with_many_deliveries_is_told_that_its_wait_is_over() {
     let broker = StandIn(RefCell::new(Observation::Known(Readiness::BrokerDown)));
     let waits_since = answered + 1000;
     sweep_at(&env, &store, &broker, &At(waits_since));
+    let waits = grant(&env)["status"]["conditions"].to_string();
+    assert!(waits.contains("`fleet up` starts it"), "{waits}");
     only_other_receipts_from(&env, waits_since + 1);
     broker.says(Observation::Known(Readiness::Ready));
     sweep_at(&env, &store, &broker, &At(waits_since + 200));

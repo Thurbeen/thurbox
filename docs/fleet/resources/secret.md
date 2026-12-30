@@ -62,14 +62,14 @@ A Secret has no status and no controller.
 
 | Command | What it does |
 | --- | --- |
-| `fleet secret add NAME [--label TEXT]` | Asks for the value and saves it in your keyring, as `fleet/NAME`. It replaces an older value. From a script, it reads the value from stdin. |
+| `fleet secret add NAME [--label TEXT]` | Asks for the value and saves it in your keyring, as `fleet/NAME`, or as the `item` of the Secret when it exists. It replaces an older value. From a script, it reads the value from stdin. |
 | `fleet secret sources [--json]` | Says whether the broker can read your keyring. |
-| `fleet secret unlock keyring` | Opens your keyring. Your system asks for its password. |
+| `fleet secret unlock keyring` | Opens the default collection of your keyring. Your system asks for its password. Unlock another collection in your keyring program. |
 | `fleet apply -f secret.json` | Writes a Secret for an item that you have. |
 | `fleet list secrets` | Lists the Secrets. |
 | `fleet delete secret NAME` | Deletes the Secret. The item stays in your keyring. |
 
-A value has 8 characters or more, all printable ASCII.
+A value has 8 characters or more, all printable ASCII, without a space.
 
 The broker reads an item once for each Grant and keeps the value in memory.
 After you change an item in the keyring itself, restart `fleet up`. A change

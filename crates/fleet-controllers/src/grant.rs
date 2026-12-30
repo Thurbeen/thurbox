@@ -97,9 +97,10 @@ fn condition_of(seen: &Observation<Readiness>) -> (ConditionStatus, &'static str
             "SignInNeeded",
             "Sign in to the place that holds the secret. Nothing has to be allowed again.",
         ),
-        Observation::Known(Readiness::BrokerDown) => {
-            waits("BrokerDown", "The broker does not run. Start it again.")
-        }
+        Observation::Known(Readiness::BrokerDown) => waits(
+            "BrokerDown",
+            "The broker does not run. `fleet up` starts it.",
+        ),
         Observation::Unknown { .. } => (
             ConditionStatus::Unknown,
             "NotReported",
