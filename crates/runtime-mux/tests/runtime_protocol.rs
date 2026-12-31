@@ -708,6 +708,37 @@ fn input_reaches_the_process_and_capture_reads_it_back() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn input_hands_the_text_to_tmux_outside_its_arguments() {
+    use std::os::unix::fs::PermissionsExt;
+    let Some(mut rt) = Runtime::new() else { return };
+    let tmux = runtime_mux::path_lookup::resolve_on_path("tmux").expect("tmux");
+    let bin = tempfile::tempdir().expect("bin");
+    let (shim, log) = (bin.path().join("tmux"), bin.path().join("arguments"));
+    let script = format!(
+        "#!/bin/sh\nprintf '%s\\n' \"$@\" >> '{}'\nexec '{}' \"$@\"\n",
+        log.display(),
+        tmux.display()
+    );
+    std::fs::write(&shim, script).expect("shim");
+    std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    let path = std::env::var("PATH").unwrap_or_default();
+    let path = format!("{}:{path}", bin.path().display());
+    rt.env.push(("PATH".into(), path));
+    started(&rt.start("typed", &["cat"]));
+
+    let sent = rt.call(
+        "input",
+        json!({"protocol": 1, "key": "typed", "text": "a private line", "submit": true}),
+    );
+
+    assert_eq!(sent["known"], "sent", "{sent}");
+    let arguments = std::fs::read_to_string(&log).expect("the shim ran");
+    assert!(arguments.contains("paste-buffer"), "{arguments}");
+    assert!(!arguments.contains("private"), "{arguments}");
+}
+
 #[test]
 fn capture_reads_the_title_the_process_sets() {
     let Some(rt) = Runtime::new() else { return };

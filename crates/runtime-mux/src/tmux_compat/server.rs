@@ -141,33 +141,28 @@ pub trait TmuxCompatible: Send + Sync + 'static {
         Ok(())
     }
 
-    fn paste_args(target: &str, text: &str) -> Vec<Vec<String>> {
+    fn paste_steps(target: &str, text: &str) -> Vec<PasteStep> {
         let buffer = paste_buffer_name();
-        let paste = bracketed_paste(text);
-        let mut argvs: Vec<Vec<String>> =
-            buffer_chunks(&paste, control_mode::SEND_KEYS_CHUNK_BYTES)
-                .into_iter()
-                .enumerate()
-                .map(|(i, chunk)| {
-                    let mut argv: Vec<String> = vec!["set-buffer".into()];
-                    if i > 0 {
-                        argv.push("-a".into());
-                    }
-                    argv.extend(["-b".into(), buffer.clone(), "--".into(), chunk.into()]);
-                    argv
-                })
-                .collect();
-        argvs.push(vec![
-            "paste-buffer".into(),
-            "-d".into(),
-            "-r".into(),
-            UNSANITISED_PASTE.into(),
-            "-b".into(),
-            buffer,
-            "-t".into(),
-            target.into(),
-        ]);
-        argvs
+        let argv = |words: &[&str]| words.iter().map(|w| w.to_string()).collect();
+        vec![
+            PasteStep {
+                argv: argv(&["load-buffer", "-b", &buffer, "-"]),
+                stdin: Some(bracketed_paste(text)),
+            },
+            PasteStep {
+                argv: argv(&[
+                    "paste-buffer",
+                    "-d",
+                    "-r",
+                    UNSANITISED_PASTE,
+                    "-b",
+                    &buffer,
+                    "-t",
+                    target,
+                ]),
+                stdin: None,
+            },
+        ]
     }
 
     fn deferred_paste_script(mux: &str, socket: &str, target: &str, text: &str) -> Result<String> {
@@ -259,6 +254,12 @@ pub(crate) fn parse_version(word: &str) -> Option<(u32, u32, u32)> {
 // tmux 3.7 runs a paste through vis(3) without `-S`; older tmux rejects it and pastes raw.
 const UNSANITISED_PASTE: &str = "-S";
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PasteStep {
+    pub argv: Vec<String>,
+    pub stdin: Option<String>,
+}
+
 fn paste_buffer_name() -> String {
     static PASTES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let nanos = std::time::SystemTime::now()
@@ -269,30 +270,6 @@ fn paste_buffer_name() -> String {
         std::process::id(),
         PASTES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     )
-}
-
-// tmux reads an argument's trailing `;` as the end of the command.
-fn buffer_chunks(text: &str, max: usize) -> Vec<&str> {
-    let mut chunks = Vec::new();
-    let mut start = 0;
-    while start < text.len() {
-        let mut end = (start + max).min(text.len());
-        while !text.is_char_boundary(end) {
-            end -= 1;
-        }
-        while end < text.len() && text[start..end].ends_with(';') {
-            end = text[..end].trim_end_matches(';').len();
-            if end == start {
-                end = text[start..]
-                    .find(|c| c != ';')
-                    .map_or(text.len(), |i| start + i);
-                end += text[end..].chars().next().map_or(0, char::len_utf8);
-            }
-        }
-        chunks.push(&text[start..end]);
-        start = end;
-    }
-    chunks
 }
 
 // tmux refuses a command line past its message size.
@@ -1324,17 +1301,21 @@ impl<M: TmuxCompatible> Server<M> {
     }
 
     fn one_shot(&self, what: &str, args: &[&str]) -> Result<std::process::Output> {
-        let output = self
-            .mux_command(args)?
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .output()
-            .map_err(|e| {
-                self.transport.launch_failure(
-                    &format!("Failed to run {} command", M::MULTIPLEXER.name()),
-                    e,
-                )
-            })?;
+        self.one_shot_fed(what, args, None)
+    }
+
+    fn one_shot_fed(
+        &self,
+        what: &str,
+        args: &[&str],
+        stdin: Option<&str>,
+    ) -> Result<std::process::Output> {
+        let output = run_with_stdin(&mut self.mux_command(args)?, stdin).map_err(|e| {
+            self.transport.launch_failure(
+                &format!("Failed to run {} command", M::MULTIPLEXER.name()),
+                e,
+            )
+        })?;
         if !output.status.success()
             || (M::EXIT_ZERO_ERRORS && mux_reported_error(&output, self.transport.is_ssh(), false))
         {
@@ -2773,15 +2754,15 @@ impl<M: TmuxCompatible> Server<M> {
         Ok(Some((state, tty)))
     }
 
-    fn paste_step(&self, argv: &[String]) -> Result<()> {
-        let args: Vec<&str> = argv.iter().map(String::as_str).collect();
-        match self.one_shot(&argv[0], &args) {
-            Err(e) if argv[0] == "paste-buffer" && refused_unsanitised_paste(&e) => {
+    fn paste_step(&self, step: &PasteStep) -> Result<()> {
+        let args: Vec<&str> = step.argv.iter().map(String::as_str).collect();
+        match self.one_shot_fed(args[0], &args, step.stdin.as_deref()) {
+            Err(e) if args[0] == "paste-buffer" && refused_unsanitised_paste(&e) => {
                 let older: Vec<&str> = args
                     .into_iter()
                     .filter(|a| *a != UNSANITISED_PASTE)
                     .collect();
-                self.one_shot(&argv[0], &older).map(drop)
+                self.one_shot(older[0], &older).map(drop)
             }
             done => done.map(drop),
         }
@@ -2804,8 +2785,8 @@ impl<M: TmuxCompatible> PaneIo for Server<M> {
         self.refuse_exited(pane, &target)?;
         let text = &paste_text(text);
         if !text.is_empty() {
-            for paste in M::paste_args(&target, text) {
-                self.paste_step(&paste)?;
+            for step in M::paste_steps(&target, text) {
+                self.paste_step(&step)?;
             }
         }
         if !submit {
@@ -4201,7 +4182,7 @@ mod tests {
             push_posix_window_program(cmd, command, args, env);
             Ok(())
         }
-        fn paste_args(_: &str, _: &str) -> Vec<Vec<String>> {
+        fn paste_steps(_: &str, _: &str) -> Vec<PasteStep> {
             Vec::new()
         }
         fn deferred_paste_script(_: &str, _: &str, _: &str, _: &str) -> Result<String> {
@@ -4253,7 +4234,7 @@ mod tests {
         fn session_config(_: &str) -> Vec<ConfigOption> {
             Vec::new()
         }
-        fn paste_args(_: &str, _: &str) -> Vec<Vec<String>> {
+        fn paste_steps(_: &str, _: &str) -> Vec<PasteStep> {
             Vec::new()
         }
         fn deferred_paste_script(_: &str, _: &str, _: &str, _: &str) -> Result<String> {
@@ -4312,7 +4293,7 @@ mod tests {
         fn session_config(_: &str) -> Vec<ConfigOption> {
             Vec::new()
         }
-        fn paste_args(_: &str, _: &str) -> Vec<Vec<String>> {
+        fn paste_steps(_: &str, _: &str) -> Vec<PasteStep> {
             Vec::new()
         }
         fn deferred_paste_script(_: &str, _: &str, _: &str, _: &str) -> Result<String> {
