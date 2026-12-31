@@ -38,12 +38,18 @@ A fresh checkout has no recordings. For a local website preview
 
 ```bash
 gh release download media --pattern '*.mp4' --pattern '*.webm' --dir website/assets --clobber
+gh release download media --repo Thurbeen/vega --pattern 'vega-tour*' --dir website/assets --clobber
 ```
 
 `.github/workflows/pages.yml` copies the mp4s and webms into `website/assets/` at deploy time
 and `README.md` embeds the trailer's loop from the release, so regenerating them propagates everywhere. A
 clip whose dimensions change also changes the `width`/`height` on its `<video>`
 in `website/`, or the page reflows when it decodes.
+
+**The film of VEGA on the recipes page is not recorded here.** `scripts/demo/record.sh` in
+Thurbeen/vega makes `vega-tour.mp4`, its poster and its captions, and `pages.yml` downloads them
+from the `media` release of that repository. A new take there shows here after the next deploy:
+dispatch `pages.yml`.
 
 **The website's `iddqd` easter egg is a separate recording.**
 `scripts/demo/record-doom.sh` writes `media/doom-easter-egg.mp4` plus its

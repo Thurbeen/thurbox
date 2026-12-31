@@ -460,6 +460,20 @@ h3:hover .heading-anchor {
   color: var(--text-muted);
 }
 
+.docs-content .terminal-frame {
+  margin-bottom: var(--space-md);
+}
+
+.docs-content .terminal-body:has(video) {
+  padding: 0;
+}
+
+.docs-content .terminal-body video {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
 @media (max-width: 639px) {
   .docs-content {
     padding-top: var(--space-lg);

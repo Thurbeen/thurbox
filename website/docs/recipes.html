@@ -18,10 +18,35 @@ breadcrumb: 'Recipes'
 </h2>
 <p>
   <a href="https://github.com/Thurbeen/vega" target="_blank" rel="noopener">VEGA</a> is a mission
-  control Task. You give it a request; it splits the work and applies one worker Task per piece,
-  each in a workspace of its own. It never does the work itself. Fleet relays each worker's
+  control Task with a window of its own. You give it a request; it splits the work and applies one
+  worker Task per piece, each in a workspace of its own. It never does the work itself. Fleet relays each worker's
   questions and result back to VEGA, and VEGA tells you what is dispatched, what is done and what
   needs you.
+</p>
+<div class="terminal-frame">
+  <div class="terminal-header"><span class="terminal-title">VEGA</span></div>
+  <div class="terminal-body">
+    <video
+      src="../assets/vega-tour.mp4"
+      data-poster="../assets/vega-tour-poster.png"
+      width="1920"
+      height="1080"
+      controls
+      muted
+      playsinline
+      preload="none"
+      aria-label="VEGA in 50 seconds, no sound"
+      aria-describedby="vega-film"
+    >
+      <track kind="captions" src="../assets/vega-tour.vtt" srclang="en" label="English" />
+    </video>
+  </div>
+</div>
+<p id="vega-film">
+  One request becomes four workers. One asks for two decisions on its plan, one asks before it
+  merges, and the result opens in the window. The window is a released VEGA; the request, the
+  workers and what they say are made up.
+  <a href="https://github.com/Thurbeen/vega/blob/main/docs/demo.md" target="_blank" rel="noopener">The film in words</a>.
 </p>
 <img
   src="../assets/vega.svg"
@@ -33,29 +58,30 @@ breadcrumb: 'Recipes'
 
 <h3 id="vega-install">Install</h3>
 <p>
-  VEGA needs Fleet (Thurbox's installer, or <code>install.sh --fleet-only</code>),
-  <code>jq</code>, and a coding-agent CLI on <code>PATH</code> that is logged in.
+  On Windows, download <code>VEGA.exe</code> from the
+  <a href="https://github.com/Thurbeen/vega/releases" target="_blank" rel="noopener">newest release</a>
+  and open it; VEGA runs in WSL. On Linux, or in a WSL terminal, paste this and open the address it
+  prints:
 </p>
-<pre><code class="language-bash">git clone https://github.com/Thurbeen/vega
-cd vega
-./install.sh            # optional: --harness NAME, --config PATH</code></pre>
+<pre data-wrap><code class="language-bash">curl -fsSL https://raw.githubusercontent.com/Thurbeen/vega/main/get.sh | sh</code></pre>
 <p>
-  On Windows (PowerShell 7) it is <code>./install.ps1</code>, with <code>-Harness</code> and
-  <code>-Config</code>. The installer can run again safely: it runs <code>fleet init</code> only
-  when there is no config, picks the first agent on <code>PATH</code>, and applies the Task
-  <code>vega</code> over the clone's <code>workspace/</code>. Claude Code asks once whether to
-  trust that folder; answer in VEGA's session. <code>git pull</code> updates it, and
-  <code>./install.sh --uninstall</code> (<code>-Uninstall</code>) deletes the Task
-  <code>vega</code>, leaving its workers and the clone.
+  It shows what is missing and installs it in your home folder after one press. The same line
+  updates VEGA, and <code>vega remove</code> takes it away. To run VEGA in your coding agent's own
+  screen instead,
+  <a href="https://github.com/Thurbeen/vega#in-your-coding-agents-own-screen" target="_blank" rel="noopener">install it from a clone</a>.
 </p>
 
 <h3 id="vega-talk">Talk to it</h3>
+<p>
+  Write in the window. From a terminal, <code>fleet send vega</code> queues a
+  message for it, and the answer waits in the window under <code>Earlier</code>:
+</p>
 <pre><code class="language-bash">fleet send vega "Add a dark mode to the website, and open a draft PR"
 fleet list task                     # VEGA, and the workers it applied
 fleet status task vega --json       # its state</code></pre>
 <p>
-  In Thurbox, VEGA is the session <code>vega</code>: select it and type, and its workers appear in
-  the list as they start. Thurbox never runs <code>fleet up</code>: keep it running as a
+  In Thurbox, VEGA is the session <code>vega</code>, and its workers appear in the list as they
+  start. Type in that session when VEGA runs in your coding agent's own screen. Thurbox never runs <code>fleet up</code>: keep it running as a
   <a href="fleet-install.html#service">service</a>. To run VEGA and its workers in herdr, see
   <a href="runtime/herdr-users.html#7-run-vega-in-herdr">Fleet in herdr</a>.
 </p>

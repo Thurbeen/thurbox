@@ -46,6 +46,7 @@ ui/.bundled.json
 /media/trailer/
 website/assets/*.mp4
 website/assets/*.webm
+website/assets/vega-tour*
 
 .lavish/
 
