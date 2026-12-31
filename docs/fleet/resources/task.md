@@ -83,10 +83,13 @@ repositories.
 | `session` | TaskController | `{id, host, key}`: the session's runtime id, place and Fleet's key. See [Session](session.md). |
 | `sessionState` | TaskController | What the runtime last proved: `Running`, `Idle`, `Paused`, `Lost` or `Gone`. An Unknown answer keeps the last state. |
 | `agentState`, `activity` | TaskController | What the agent does (`working`, `attention`, `idle`, `unknown`) and where that came from: its hooks or a screen rule. See [Session](session.md#agent-state). |
+| `doing` | TaskController | `{text, at, seq}`: the line the worker last gave `fleet signal doing`, on what it does now. See [Session](session.md#what-the-worker-does-now). |
+| `retiredDoing` | TaskController | The `seq` of the line that a result or a fresh restart ended. Only a later line sets `doing` again, or a fresh restart that started no new conversation. |
 | `conversation` | TaskController | The harness's id of the session's conversation, as its hooks reported it, or `spec.resumeConversation` from the first spawn until they report. A revive, a resume or a restart names it. A fresh restart clears it until the new agent reports its own. |
 | `conversationReported` | TaskController | Whether the agent's hooks have reported `conversation`. A conversation from `spec.resumeConversation` that was never reported is given up after three revives fail; a reported one never is. |
 | `retiredConversation` | TaskController | The conversation the last fresh restart left. A report that names it does not set `conversation` again. |
-| `restartRetired` | TaskController | Whether the last planned restart retired `retiredConversation`. A restart that stopped nothing gives back only that conversation. |
+| `restartRetired` | TaskController | Whether the last planned restart retired `retiredConversation`. A restart that started no new conversation gives back only that conversation. |
+| `restartRetiredDoing` | TaskController | The line that the planned fresh restart retired, until its answer. A restart that started no new conversation gives it back to `doing`. |
 | `workspace` | TaskController | The workspace the runtime made: `key`, `host` and `dirs`, one per URL. See [Workspace](workspace.md). |
 | `intents`, `receipts` | TaskController | Each effect's intent, written before it runs, and its outcome, written after. |
 | `prompts` | TaskController | Per send key, the digest of the text sent, until the agent's prompt hook proves delivery. |

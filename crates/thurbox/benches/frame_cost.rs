@@ -96,6 +96,7 @@ fn snapshot(sessions: usize) -> Snapshot {
                 meta: Default::default(),
                 deleting: None,
                 state_why: None,
+                doing: None,
                 keep_alive: false,
                 status_source: None,
             }

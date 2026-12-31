@@ -396,6 +396,7 @@ fn row(name: &str, repo: &str) -> SessionRow {
         meta: Default::default(),
         deleting: None,
         state_why: None,
+        doing: None,
         keep_alive: false,
         status_source: None,
     }

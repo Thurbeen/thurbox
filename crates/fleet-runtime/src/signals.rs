@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use fleet_api::Observation;
 use fleet_api::event::{OutboxRead, outbox_file};
-use fleet_api::signal::{MAX_LINE, Reported, Signal, Signals};
+use fleet_api::signal::{DoingLine, MAX_LINE, Reported, Signal, Signals};
 use fleet_api::task::{LOCAL_HOST, SessionRef};
 
 const MAX_FILE: u64 = 8 * 1024 * 1024;
@@ -131,12 +131,24 @@ impl FileSignals {
 }
 
 pub fn append(file: &Path, signal: &Signal) -> io::Result<()> {
+    append_line(file, |seq| {
+        serde_json::to_vec(&Signal {
+            seq: Some(seq),
+            ..signal.clone()
+        })
+    })
+}
+
+pub fn append_doing(file: &Path, doing: String) -> io::Result<()> {
+    append_line(file, |seq| serde_json::to_vec(&DoingLine { doing, seq }))
+}
+
+fn append_line(
+    file: &Path,
+    line_at: impl FnOnce(u64) -> serde_json::Result<Vec<u8>>,
+) -> io::Result<()> {
     let mut opened = OpenOptions::new().create(true).append(true).open(file)?;
-    let placed = Signal {
-        seq: Some(opened.metadata()?.len() + 1),
-        ..signal.clone()
-    };
-    let mut line = serde_json::to_vec(&placed).map_err(io::Error::other)?;
+    let mut line = line_at(opened.metadata()?.len() + 1).map_err(io::Error::other)?;
     line.push(b'\n');
     if line.len() > MAX_LINE {
         return Err(io::Error::other("the signal is too long"));

@@ -36,6 +36,15 @@ local function ago(since_ms)
   return math.floor(s / 3600) .. "h ago"
 end
 
+local function workers_line(session)
+  local age = session.doing and ago(session.doing_since_ms)
+  return age and (session.doing .. " (" .. age .. ")") or session.doing
+end
+
+local function doing_now(session)
+  return workers_line(session) or current_action(session)
+end
+
 local function source_detail(session)
   local source = session.status_source
   if not source then
@@ -72,11 +81,11 @@ local function agent_status(session)
     return "unreachable", nil
   end
   if session.state_why then
-    return session.state_why, nil
+    return session.state_why, workers_line(session)
   end
   local detail = source_detail(session)
   if detail then
-    local said = current_action(session)
+    local said = doing_now(session)
     if said then
       return nil, said .. " · " .. detail
     end
@@ -85,7 +94,7 @@ local function agent_status(session)
   if session.status == "blocked" then
     return session.notification or "Blocked", nil
   end
-  local action = current_action(session)
+  local action = doing_now(session)
   local detected = session.detected_agent
   if detected then
     if action then
@@ -210,7 +219,7 @@ local function session_line(item, layout, elapsed, is_selected, work, search)
   end
 
   local title, from_terminal = title_of(session, layout.terminal_title)
-  if from_terminal then
+  if from_terminal and not session.doing then
     action = nil
   end
   local trailing = reason

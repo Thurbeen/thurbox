@@ -22,7 +22,8 @@ The part of a Task's status that describes its Session:
   "session": {"id": "fake-1", "host": "local", "key": "design-305.u1-a864456b5b3dfedb"},
   "sessionState": "Running",
   "agentState": "working",
-  "activity": {"source": "hook", "at": 1730000400000}
+  "activity": {"source": "hook", "at": 1730000400000},
+  "doing": {"text": "Writing the failing test", "at": 1730000390000, "seq": 4211}
 }
 ```
 
@@ -33,7 +34,7 @@ None. A Session has no spec: the Task's spec says what to run.
 ## Status
 
 TaskController is the only writer of `status.session`, `status.sessionState`,
-`status.agentState` and `status.activity`.
+`status.agentState`, `status.activity` and `status.doing`.
 
 - One Task owns at most one Session, from the Task's spawn to its release.
 - The key is `<task name>.<task uid>`. A second spawn finds the first
@@ -96,6 +97,46 @@ A signal file that cannot be read keeps the last state, unless a screen
 rule matches. The state is absent while the Task has no session. Nothing
 decides on a screen state.
 
+### What the worker does now
+
+`status.doing` is one short line that the worker writes about its own work.
+`text` is the line, `at` is when Fleet first read it, and `seq` is its place
+in the signal file. The worker replaces the line when its step changes:
+
+```sh
+fleet signal doing "Writing the failing test"
+fleet signal doing "Waiting for the nightly release"
+```
+
+- The command runs in the session, on any place. Outside a session that
+  Fleet started, it does nothing.
+- The line has at most 120 characters. Fleet joins lines and repeated spaces
+  into single spaces, and refuses other control characters
+  and characters that change the direction of the text.
+- The line never holds a [known token shape](../secrets.md). The command
+  refuses it, and TaskController checks the line again before it writes the
+  status.
+- The line does not change `agentState`, and it does not keep the session
+  awake.
+- The line stays while the worker is idle or paused, so it can say what the
+  worker waits for. `agentState` and `sessionState` say if the worker runs.
+- Fleet retires the line when a result covers the brief, and when a restart
+  starts a new conversation. `status.retiredDoing` keeps its `seq`, and only a
+  later line shows again. So an old line does not come back after an
+  amendment.
+- A fresh restart that started no new conversation (`Unsupported` or
+  `RestartFailed`) gives the line back.
+- The line stays when the session is `Lost` or `Gone`. It then says what the
+  worker did last.
+
+A Task whose worker never ran the command has no `doing`. Fleet does not
+guess a line from the agent's screen, its title or its tool calls.
+
+`fleet list task` shows the line in its last column, and `fleet status task`
+after the session. A view reads `status.doing` from `fleet watch` or
+`fleet list task --json`. An old `at` tells the view that the line can be out
+of date.
+
 ### State and phase
 
 `status.phase` says where the Task is in its own lifecycle. `sessionState`
@@ -123,6 +164,7 @@ on the same observations. `sessionState` is the observation itself.
 ## Commands
 
 ```sh
+fleet signal doing "Writing the docs"  # in the session: what the worker does now
 fleet status task design-305           # one line: session <id> on <host> <state>
 fleet status task design-305 --json    # .session and .sessionState
 fleet get task design-305              # the whole record
@@ -134,7 +176,8 @@ generation 1 observed 1 (current)
   Spawned          True     Spawned
   Briefed          True     ReceiptWritten
 session fake-1 on local Running
+doing Writing the failing test
 ```
 
-A view that lists sessions, such as thurbox, reads every Task's `session`
-and `sessionState` through `fleet watch`, `fleet list task` or `fleet status`.
+A view that lists sessions, such as thurbox, reads every Task's `session`,
+`sessionState` and `doing` through `fleet watch`, `fleet list task` or `fleet status`.

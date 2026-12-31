@@ -57,6 +57,7 @@ pub struct SessionRow {
     pub status_source: Option<StatusSource>,
     pub deleting: Option<Deleting>,
     pub state_why: Option<String>,
+    pub doing: Option<Doing>,
     pub keep_alive: bool,
 }
 
@@ -64,6 +65,12 @@ pub struct SessionRow {
 pub struct StatusSource {
     pub source: String,
     pub rule: Option<String>,
+    pub since_ms: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Doing {
+    pub text: String,
     pub since_ms: Option<i64>,
 }
 

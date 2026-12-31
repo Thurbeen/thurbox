@@ -1,6 +1,8 @@
 use fleet_api::condition::ConditionStatus;
-use fleet_api::plan::{Action, EffectOutcome, Observations, Plan, Probe, Receipt};
+use fleet_api::plan::{Action, EffectOutcome, Intent, Observations, Plan, Probe, Receipt};
+use fleet_api::result::{Outcome, TaskResult};
 use fleet_api::runtime::{Activity, TrustGap, WorkspaceTrust};
+use fleet_api::signal::{Doing, DoingLine, Reported, State};
 use fleet_api::task::{Phase, SessionRef, SessionState, TaskStatus};
 use fleet_api::{Object, Observation};
 use fleet_controllers::{
@@ -1740,10 +1742,15 @@ fn a_conversation_from_the_spec_that_cannot_resume_gives_way_to_a_new_one() {
         });
     });
     obj.spec["resumeConversation"] = json!("old");
+    let lost_obs = |lost| Observations {
+        signals: says(9, "Testing").signals,
+        ..lost_obs(lost)
+    };
     let mut now = NOW;
     for attempt in 1..=MAX_ATTEMPTS {
         let (plan, st) = run_at(&obj, lost_obs(true), now);
         assert_eq!(plan.effects[0].key, format!("task/t/u7/revive/{attempt}"));
+        assert_eq!(st.doing, doing(9, "Testing"));
         assert!(
             matches!(&plan.effects[0].action, Action::Revive { conversation: Some(c), .. } if c == "old"),
             "{plan:#?}"
@@ -1773,6 +1780,7 @@ fn a_conversation_from_the_spec_that_cannot_resume_gives_way_to_a_new_one() {
         "{plan:#?}"
     );
     assert_eq!(st.conversation, None);
+    assert_eq!((st.doing.clone(), st.retired_doing), (None, 9));
     assert_eq!(st.retired_conversation.as_deref(), Some("old"));
     assert_eq!(st.catch_up.as_deref(), Some("task/t/u7/rebrief/1"));
     assert_eq!(cond(&st, "Restarted").reason, "Fresh");
@@ -3011,6 +3019,61 @@ fn a_fresh_restart_whose_answer_was_lost_briefs_the_new_conversation_once_it_rep
 }
 
 #[test]
+fn a_restart_asked_during_a_fresh_one_resumes_the_conversation_that_one_started() {
+    let asked = |fresh| Some(fleet_api::task::RestartRequest { at: NOW - 5, fresh });
+    let tasks = [
+        (
+            "interactive",
+            interactive(|st| st.restart_requested = asked(true)),
+        ),
+        ("briefed", restart_requested(true, on_generation(1, None))),
+        (
+            "concluded",
+            restart_requested(true, |st| {
+                on_generation(1, Some(1))(st);
+                st.phase = Phase::Concluded;
+            }),
+        ),
+    ];
+    let answers = [None, Some(EffectOutcome::Restarted)];
+    let running = || pause_obs(working(), Observation::Known(false));
+    let seen = || Observations {
+        signals: Some(Observation::Known(Reported {
+            conversation: Some("conv-2".into()),
+            ..Reported::default()
+        })),
+        ..running()
+    };
+    for (task, obj) in &tasks {
+        for answer in &answers {
+            let case = format!("{task}, {answer:?}");
+            let (_, mut st) = run(obj, running());
+            assert_eq!((st.restarts, st.conversation.clone()), (1, None), "{case}");
+            if let Some(outcome) = answer {
+                restart_receipt(&mut st, Observation::Known(outcome.clone()));
+            }
+            st.restart_requested = Some(fleet_api::task::RestartRequest {
+                at: NOW,
+                fresh: false,
+            });
+
+            let (plan, st) = run_at(&with_status(obj, &st), seen(), NOW + 1);
+            assert_eq!(st.restarts, 1, "{case}: {plan:#?}");
+            assert_eq!(st.conversation.as_deref(), Some("conv-2"), "{case}");
+
+            let (plan, _) = run_at(&with_status(obj, &st), seen(), NOW + 2);
+            assert!(
+                plan.effects.iter().any(|e| matches!(
+                    &e.action,
+                    Action::Restart { conversation: Some(c), .. } if c == "conv-2"
+                )),
+                "{case}: {plan:#?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_restart_with_no_conversation_to_resume_is_a_fresh_one() {
     let obj = restart_requested(false, |st| st.conversation = None);
     let (_, mut st) = run(&obj, pause_obs(working(), Observation::Known(false)));
@@ -3147,4 +3210,261 @@ fn a_restart_of_a_harness_no_profile_names_is_held() {
     assert_eq!(cond(&st, "NeedsAttention").reason, "HarnessUnknown");
     assert_eq!(st.restarts, 0);
     assert_eq!(st.restart_request_answered, None);
+}
+
+fn says(seq: u64, text: &str) -> Observations {
+    Observations {
+        find: live(),
+        signals: Some(Observation::Known(Reported {
+            state: Some(State::Working),
+            doing: Some(DoingLine {
+                doing: text.into(),
+                seq,
+            }),
+            ..Reported::default()
+        })),
+        ..Observations::default()
+    }
+}
+
+fn doing(seq: u64, text: &str) -> Option<Doing> {
+    Some(Doing {
+        text: text.into(),
+        at: NOW,
+        seq,
+    })
+}
+
+fn on_generation(brief: u64, result: Option<u64>) -> impl FnOnce(&mut TaskStatus) {
+    move |st| {
+        st.brief = Some(fleet_api::task::BriefRecord {
+            key: "task/t/u7/brief".into(),
+            generation: brief,
+            recovered: false,
+        });
+        st.result = result.map(|generation| TaskResult {
+            outcome: Outcome::Shipped,
+            generation,
+            summary: String::new(),
+            artifacts: Vec::new(),
+            outputs: Default::default(),
+        });
+    }
+}
+
+#[test]
+fn a_line_keeps_the_time_fleet_first_read_it() {
+    let obj = briefed_with(&[], on_generation(1, None));
+    let (_, st) = run(&obj, says(5, "Writing the docs"));
+    assert_eq!(st.doing, doing(5, "Writing the docs"));
+    let again = task(true, Some(st));
+    let (_, st) = run_at(&again, says(5, "Writing the docs"), NOW + 60_000);
+    assert_eq!(st.doing, doing(5, "Writing the docs"));
+}
+
+#[test]
+fn a_line_no_pass_read_before_the_result_does_not_come_back_after_an_amendment() {
+    let key = "task/t/u7/amend/2";
+    let mut obj = briefed_with(&[key], |st| {
+        on_generation(1, Some(1))(st);
+        st.doing = doing(5, "Testing");
+    });
+    let (_, st) = run(&obj, Observations::default());
+    assert_eq!((st.doing.clone(), st.retired_doing), (None, 5));
+    obj.status = serde_json::to_value(&st).unwrap();
+    let (plan, st) = run(
+        &obj,
+        Observations {
+            lost: Some(Observation::Known(false)),
+            ready: Some(Observation::Known(true)),
+            paused: Some(Observation::Known(false)),
+            ..says(9, "Opening the change")
+        },
+    );
+    assert_eq!(plan.effects.len(), 1, "this pass sends: {plan:#?}");
+    assert_eq!((st.doing.clone(), st.retired_doing), (None, 9));
+
+    let amended = briefed_with(&[], |amended| {
+        on_generation(2, Some(1))(amended);
+        amended.retired_doing = st.retired_doing;
+    });
+    let (_, st) = run(&amended, says(9, "Opening the change"));
+    assert_eq!(st.doing, None);
+    let (_, st) = run(&amended, says(12, "Writing the docs"));
+    assert_eq!(st.doing, doing(12, "Writing the docs"));
+}
+
+#[test]
+fn a_line_written_while_the_amendment_waits_for_its_proof_is_not_retired() {
+    let key = "task/t/u7/amend/2";
+    let obj = briefed_with(&[key], |st| {
+        on_generation(1, Some(1))(st);
+        st.doing = doing(9, "Opening the change");
+        st.intents.insert(
+            key.into(),
+            Intent {
+                action: "send".into(),
+                at: NOW,
+                generation: 2,
+            },
+        );
+    });
+    let (_, st) = run(&obj, says(12, "Writing the docs"));
+    assert_eq!((st.doing, st.retired_doing), (None, 9));
+}
+
+#[test]
+fn only_a_fresh_restart_ends_the_line() {
+    for (fresh, want) in [(true, None), (false, doing(9, "Testing"))] {
+        let obj = briefed_with(&[], |st| {
+            on_generation(1, None)(st);
+            st.conversation = Some("c1".into());
+            st.doing = doing(5, "Reading");
+            st.restart_requested = Some(fleet_api::task::RestartRequest { at: NOW - 5, fresh });
+        });
+        let (_, st) = run(
+            &obj,
+            Observations {
+                lost: Some(Observation::Known(false)),
+                paused: Some(Observation::Known(false)),
+                ..says(9, "Testing")
+            },
+        );
+        assert_eq!(st.restarts, 1);
+        assert_eq!(st.doing, want, "fresh {fresh}");
+        let restarted = task(true, Some(st));
+        let (_, st) = run(&restarted, says(9, "Testing"));
+        assert_eq!(st.doing, want, "fresh {fresh}");
+    }
+}
+
+#[test]
+fn a_fresh_restart_that_started_nothing_keeps_the_line() {
+    let failures = [
+        EffectOutcome::RestartUnsupported {
+            why: "runtime r declares no pause".into(),
+        },
+        EffectOutcome::Failed {
+            why: "no process holds the session's key".into(),
+        },
+    ];
+    let seen = |seq, text| Observations {
+        lost: Some(Observation::Known(false)),
+        paused: Some(Observation::Known(false)),
+        ..says(seq, text)
+    };
+    for outcome in failures {
+        for conversation in [Some("conv-1".to_string()), None] {
+            let obj = restart_requested(true, |st| {
+                on_generation(1, None)(st);
+                st.conversation = conversation.clone();
+            });
+            let (_, mut st) = run(&obj, seen(9, "Testing"));
+            assert_eq!((st.restarts, st.doing.clone()), (1, None));
+            restart_receipt(&mut st, Observation::Known(outcome.clone()));
+            let failed = with_status(&obj, &st);
+
+            let (_, st) = run_at(&failed, seen(9, "Testing"), NOW + 1);
+            assert_eq!(cond(&st, "Restarted").status, ConditionStatus::False);
+            assert_eq!(st.doing, doing(9, "Testing"), "{outcome:?}");
+            let (_, st) = run_at(&with_status(&obj, &st), seen(9, "Testing"), NOW + 2);
+            assert_eq!(st.doing, doing(9, "Testing"), "{outcome:?}");
+
+            let (_, st) = run_at(&failed, seen(12, "Pushing"), NOW + 1);
+            assert_eq!(st.doing.map(|d| d.seq), Some(12), "{outcome:?}");
+        }
+    }
+}
+
+#[test]
+fn a_failed_fresh_restart_does_not_bring_back_a_line_a_result_ended() {
+    let obj = restart_requested(true, on_generation(1, None));
+    let seen = || Observations {
+        lost: Some(Observation::Known(false)),
+        paused: Some(Observation::Known(false)),
+        ..says(9, "Testing")
+    };
+    let (_, mut st) = run(&obj, seen());
+    assert_eq!(st.restarts, 1);
+    on_generation(1, Some(1))(&mut st);
+    restart_receipt(
+        &mut st,
+        Observation::Known(EffectOutcome::Failed {
+            why: "no process holds the session's key".into(),
+        }),
+    );
+    let (_, st) = run_at(&with_status(&obj, &st), seen(), NOW + 1);
+    assert_eq!((st.doing.clone(), st.retired_doing), (None, 9));
+    let (_, st) = run_at(&with_status(&obj, &st), seen(), NOW + 2);
+    assert_eq!(cond(&st, "Restarted").reason, "RestartFailed");
+    assert_eq!((st.doing, st.retired_doing), (None, 9));
+}
+
+#[test]
+fn a_restart_of_a_concluded_task_records_whether_its_session_runs() {
+    let cases = [
+        (
+            false,
+            Observation::Known(EffectOutcome::Restarted),
+            false,
+            (ConditionStatus::False, "Resumed"),
+        ),
+        (
+            true,
+            Observation::unknown("the answer was lost"),
+            true,
+            (ConditionStatus::True, "External"),
+        ),
+    ];
+    for (fresh, outcome, stopped, (status, reason)) in cases {
+        let obj = restart_requested(fresh, |st| {
+            on_generation(1, Some(1))(st);
+            st.phase = Phase::Concluded;
+            if !fresh {
+                set_paused(st, "Idle");
+            }
+        });
+        let (plan, mut st) = run(&obj, pause_obs(not_asked(), Observation::Known(!fresh)));
+        assert_eq!(plan.effects.len(), 1, "fresh {fresh}: {plan:#?}");
+        assert_eq!(plan.effects[0].action.name(), "restart");
+        restart_receipt(&mut st, outcome);
+        let (_, st) = run_at(
+            &with_status(&obj, &st),
+            pause_obs(not_asked(), Observation::Known(stopped)),
+            NOW + 1,
+        );
+        assert_eq!(cond(&st, "Paused").status, status, "fresh {fresh}");
+        assert_eq!(cond(&st, "Paused").reason, reason, "fresh {fresh}");
+    }
+}
+
+#[test]
+fn a_session_lost_in_a_failed_fresh_restart_is_revived_on_its_conversation_with_its_line() {
+    let obj = restart_requested(true, on_generation(1, None));
+    let seen = |lost| Observations {
+        lost: Some(Observation::Known(lost)),
+        paused: Some(Observation::Known(false)),
+        ..says(9, "Testing")
+    };
+    let (_, mut st) = run(&obj, seen(false));
+    assert_eq!((st.restarts, st.conversation.clone()), (1, None));
+    restart_receipt(
+        &mut st,
+        Observation::Known(EffectOutcome::Failed {
+            why: "no process holds the session's key".into(),
+        }),
+    );
+    let (plan, st) = run_at(&with_status(&obj, &st), seen(true), NOW + 1);
+    assert!(
+        matches!(
+            &plan.effects[..],
+            [effect] if matches!(
+                &effect.action,
+                Action::Revive { conversation: Some(c), .. } if c == "conv-1"
+            )
+        ),
+        "{plan:#?}"
+    );
+    assert_eq!(cond(&st, "Restarted").reason, "RestartFailed");
+    assert_eq!(st.doing, doing(9, "Testing"));
 }

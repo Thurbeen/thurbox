@@ -375,3 +375,124 @@ fn a_hook_reads_the_profiles_fleet_launched_it_with() {
     env.reconcile().ok();
     assert_eq!(env.get("t1")["status"]["conversation"], "d1");
 }
+
+fn doing(env: &Env) -> Value {
+    env.get("t1")["status"]["doing"].clone()
+}
+
+fn conclude(env: &Env, generation: &str) {
+    env.fleet(&[
+        "result",
+        "t1",
+        "--generation",
+        generation,
+        "--outcome",
+        "shipped",
+        "--output",
+        "prUrl=\"https://example.test/pr/1\"",
+        "--output",
+        "tests=1",
+    ])
+    .ok();
+}
+
+#[test]
+fn a_worker_replaces_the_line_on_what_it_does_now() {
+    let env = setup("signal-doing");
+    env.reconcile().ok();
+    let file = signal_file(&env);
+    assert!(doing(&env).is_null());
+    env.fleet(&["list", "tasks"]).ok().stdout_has("DOING");
+
+    signal(&env, &file, &["working"]);
+    signal(&env, &file, &["doing", "Writing  the failing\ttest "]);
+    env.reconcile().ok();
+    assert_eq!(doing(&env)["text"], "Writing the failing test");
+    assert!(doing(&env)["at"].is_u64(), "{:#}", doing(&env));
+    assert_eq!(env.get("t1")["status"]["agentState"], "working");
+
+    signal(&env, &file, &["doing", "Waiting for the nightly release"]);
+    signal(&env, &file, &["idle"]);
+    env.reconcile().ok();
+    assert_eq!(doing(&env)["text"], "Waiting for the nightly release");
+    assert_eq!(env.get("t1")["status"]["agentState"], "idle");
+
+    env.fleet(&["list", "tasks"])
+        .ok()
+        .stdout_has("Waiting for the nightly release");
+    env.fleet(&["status", "task", "t1"])
+        .ok()
+        .stdout_has("doing Waiting for the nightly release");
+    let status = env.fleet(&["status", "task", "t1", "--json"]).ok().json();
+    assert_eq!(status["doing"]["text"], "Waiting for the nightly release");
+}
+
+#[test]
+fn a_line_on_what_a_worker_does_never_changes_its_agent_state() {
+    let env = setup("signal-doing-state");
+    env.reconcile().ok();
+    let file = signal_file(&env);
+    signal(&env, &file, &["blocked"]);
+    signal(&env, &file, &["doing", "Reading the brief"]);
+    env.reconcile().ok();
+    assert_eq!(doing(&env)["text"], "Reading the brief");
+    assert_eq!(env.get("t1")["status"]["agentState"], "attention");
+
+    signal(&env, &file, &["idle"]);
+    signal(&env, &file, &["doing", "Waiting for an answer"]);
+    env.reconcile().ok();
+    assert_eq!(session_state(&env), "Idle");
+    expire_idle(&env);
+    env.reconcile().ok();
+    assert_eq!(env.calls("pause"), 1);
+    assert_eq!(doing(&env)["text"], "Waiting for an answer");
+}
+
+#[test]
+fn a_result_ends_the_line_and_an_amendment_does_not_bring_it_back() {
+    let env = setup("signal-doing-result");
+    env.reconcile().ok();
+    let file = signal_file(&env);
+    signal(&env, &file, &["doing", "Opening the change"]);
+    env.reconcile().ok();
+    assert_eq!(doing(&env)["text"], "Opening the change");
+    conclude(&env, "1");
+    env.reconcile().ok();
+    assert_eq!(env.status("t1")["phase"], "Concluded");
+    assert!(doing(&env).is_null(), "{:#}", doing(&env));
+
+    env.fleet(&["amend", "t1", "--text", "Also cover the docs."])
+        .ok();
+    env.reconcile().ok();
+    env.reconcile().ok();
+    assert_eq!(env.status("t1")["phase"], "Briefed");
+    signal(&env, &file, &["working"]);
+    env.reconcile().ok();
+    assert!(doing(&env).is_null(), "{:#}", doing(&env));
+
+    signal(&env, &file, &["doing", "Writing the docs"]);
+    env.reconcile().ok();
+    assert_eq!(doing(&env)["text"], "Writing the docs");
+}
+
+#[test]
+fn a_line_that_is_no_short_line_is_refused() {
+    let env = setup("signal-doing-refused");
+    env.reconcile().ok();
+    let file = signal_file(&env);
+    for (text, why) in [
+        ("  ", "empty"),
+        ("Clearing \u{1b}[2J the screen", "control character"),
+        ("Reading \u{202e}backwards", "control character"),
+        (&*"long ".repeat(40), "at most 120 characters"),
+    ] {
+        let mut cmd = env.command(&["signal", "doing", text]);
+        cmd.env("FLEET_SIGNAL_FILE", &file);
+        wait(cmd.spawn().expect("fleet signal"))
+            .code(1)
+            .stderr_has(why);
+    }
+    env.fleet(&["signal", "doing", "Outside a session"]).ok();
+    env.reconcile().ok();
+    assert!(doing(&env).is_null(), "{:#}", doing(&env));
+}
