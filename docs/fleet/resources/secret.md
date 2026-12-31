@@ -62,7 +62,7 @@ A Secret has no status and no controller.
 
 | Command | What it does |
 | --- | --- |
-| `fleet secret add NAME [--label TEXT]` | Asks for the value and saves it in your keyring, as `fleet/NAME`, or as the `item` of the Secret when it exists. It replaces an older value, in the collection that holds it. From a script, it reads the value from stdin. |
+| `fleet secret add NAME [--label TEXT]` | Asks for the value and saves it in your keyring, as `fleet/NAME`, or as the `item` of the Secret when it exists. It replaces an older value, in the collection that holds it. It refuses when that collection is locked or the keyring has several such items. From a script, it reads the value from stdin. |
 | `fleet secret sources [--json]` | Says whether the broker can read your keyring. |
 | `fleet secret unlock keyring` | Opens the default collection of your keyring. Your system asks for its password. Unlock another collection in your keyring program. |
 | `fleet apply -f secret.json` | Writes a Secret for an item that you have. |

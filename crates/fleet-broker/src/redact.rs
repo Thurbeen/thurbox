@@ -12,6 +12,7 @@ const MASK: u8 = b'*';
 const BYTES_OF_A_BASE64_GROUP: usize = 3;
 const STARTS_OF_AN_ESCAPE: &[u8] = b"%&\\+";
 const MOST_DIGITS_OF_AN_HTML_NUMBER: usize = 7;
+const LONGEST_SPELLING_OF_A_BYTE: usize = "&#x".len() + MOST_DIGITS_OF_AN_HTML_NUMBER + ";".len();
 
 #[derive(Clone)]
 pub struct Forms {
@@ -44,7 +45,14 @@ impl Forms {
 
     fn longest_at_the_start_of(&self, text: &[u8]) -> Found {
         let mut longest = Found::default();
+        let mut known_starts = [None; 256];
         for form in self.all.iter() {
+            let first = form[0];
+            let can_start = *known_starts[usize::from(first)]
+                .get_or_insert_with(|| can_start_with(first, text));
+            if !can_start {
+                continue;
+            }
             let found = spelled_at_the_start_of(text, form);
             longest.length = longest.length.max(found.length);
             longest.may_go_on |= found.may_go_on;
@@ -90,10 +98,17 @@ struct Found {
     may_go_on: bool,
 }
 
+fn can_start_with(byte: u8, text: &[u8]) -> bool {
+    text.len() < LONGEST_SPELLING_OF_A_BYTE || !spellings(byte, text, &mut false).is_empty()
+}
+
 fn spelled_at_the_start_of(text: &[u8], form: &[u8]) -> Found {
     let mut may_go_on = false;
     let mut ends = spellings(form[0], text, &mut may_go_on);
     for byte in &form[1..] {
+        if ends.is_empty() {
+            break;
+        }
         let mut next = Vec::new();
         for end in ends {
             for length in spellings(*byte, &text[end..], &mut may_go_on) {
@@ -111,6 +126,13 @@ fn spelled_at_the_start_of(text: &[u8], form: &[u8]) -> Found {
 }
 
 fn spellings(byte: u8, text: &[u8], may_go_on: &mut bool) -> Vec<usize> {
+    let Some(first) = text.first() else {
+        *may_go_on = true;
+        return Vec::new();
+    };
+    if !STARTS_OF_AN_ESCAPE.contains(first) {
+        return if *first == byte { vec![1] } else { Vec::new() };
+    }
     let mut lengths = Vec::new();
     let mut as_written = |spelling: &[u8]| {
         if text.starts_with(spelling) {

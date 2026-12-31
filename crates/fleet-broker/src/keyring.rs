@@ -99,9 +99,10 @@ impl Source for Keyring {
     fn save(&self, item: &str, label: &str, value: &Value) -> Result<(), SourceError> {
         let service = connect()?;
         if let Some(old) = find(&service, item)? {
-            old.set_secret(value.expose().as_bytes(), CONTENT_TYPE)
-                .map_err(failed)?;
-            return old.set_label(label).map_err(failed);
+            old.set_label(label).map_err(failed)?;
+            return old
+                .set_secret(value.expose().as_bytes(), CONTENT_TYPE)
+                .map_err(failed);
         }
         let replace_an_old_value = true;
         open_collection(&service)?
