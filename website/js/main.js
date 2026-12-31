@@ -330,7 +330,7 @@
       );
       videos.forEach(function (v) {
         if (v.getAttribute('data-poster')) posterObserver.observe(v);
-        videoObserver.observe(v);
+        if (v.autoplay) videoObserver.observe(v);
       });
     } else {
       videos.forEach(loadPoster);
