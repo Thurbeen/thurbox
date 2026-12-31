@@ -1229,6 +1229,115 @@ fn a_text_with_control_characters_is_one_prompt_on_runtime_mux() {
     a_text_with_control_characters_is_one_proven_prompt(&mut env);
 }
 
+const ENTER_SWALLOWING_CLAUDE: &str = r#"#!/bin/sh
+echo started >> "$PWD/starts.log"
+fleet signal idle '{"session_id":"conv-1"}'
+stty raw -echo
+printf '\033[?2004h'
+perl -e '
+$| = 1;
+binmode(STDIN);
+my ($buf, $ready) = ("", 0);
+my $rule = "\xe2\x94\x80" x 60;
+while (sysread(STDIN, my $chunk, 65536)) {
+  $buf .= $chunk;
+  next unless $buf =~ s/\r$//;
+  if (!$ready) {
+    $ready = 1;
+    (my $text = $buf) =~ s/\e\[20[01]~//g;
+    my $loses = -e "loses-the-brief";
+    $buf = "" if $loses;
+    (my $shown = $loses ? "" : $text) =~ s/\n/\r\n  /g;
+    print "\e[2J\e[H$rule\r\n\xe2\x9d\xaf $shown\e7\r\n$rule\r\n  auto mode on\e8";
+    next;
+  }
+  (my $text = $buf) =~ s/\e\[20[01]~//g;
+  $buf = "";
+  open(my $log, ">>", "typed.log") or die; print $log "$text\n--\n"; close $log;
+  next unless length $text;
+  $text =~ s/(["\\])/\\$1/g;
+  $text =~ s/\n/\\n/g;
+  system("fleet", "signal", "prompt", "{\"prompt\":\"$text\",\"session_id\":\"conv-1\"}");
+}'
+"#;
+
+fn enter_swallowing_claude(env: &mut Env) -> (PathBuf, String) {
+    stand_in(env, "claude", "claude", ENTER_SWALLOWING_CLAUDE);
+    let work = env.root.join("work").join("t1");
+    fs::create_dir_all(&work).expect("workspace");
+    let paragraph = "Say what you saw and where you saw it. ".repeat(12);
+    let brief = format!("Find the cause.\n\n{paragraph}\n\nThen fix it:\n1. a test\n2. the fix");
+    let mut task = support::task("t1", true);
+    task["spec"]["brief"] = json!(brief);
+    task["spec"]["workspace"] = json!([format!("file://{}", work.display())]);
+    env.apply(json!([task])).ok();
+    (work, brief)
+}
+
+#[test]
+fn a_brief_left_in_the_composer_without_its_enter_is_submitted_once() {
+    let (Some(program), Some(_)) = (runtime_mux(), tmux()) else {
+        return;
+    };
+    let sockets = Sockets::new("swallowed-enter");
+    let mut env = mux_env("runtime-mux-swallowed-enter", &program, &sockets);
+    let (work, brief) = enter_swallowing_claude(&mut env);
+
+    reconcile_until(&env, "briefed after the lost Enter", |env| {
+        env.get("t1")["status"]["phase"] == "Briefed"
+    });
+    let status = env.get("t1")["status"].clone();
+    assert_eq!(status["briefSends"], 1, "{status:#}");
+    assert_eq!(
+        fs::read_to_string(work.join("typed.log")).unwrap_or_default(),
+        format!("{brief}\n--\n"),
+        "the agent took the brief once"
+    );
+}
+
+#[test]
+fn a_brief_the_agent_lost_asks_for_a_restart_which_briefs_it_again() {
+    let (Some(program), Some(_)) = (runtime_mux(), tmux()) else {
+        return;
+    };
+    let sockets = Sockets::new("lost-brief");
+    let mut env = mux_env("runtime-mux-lost-brief", &program, &sockets);
+    let marker = env.root.join("work").join("t1").join("loses-the-brief");
+    fs::create_dir_all(marker.parent().unwrap()).expect("workspace");
+    fs::write(&marker, "").expect("marker");
+    let (work, brief) = enter_swallowing_claude(&mut env);
+
+    reconcile_until(&env, "a person is asked", |env| {
+        attention(env) == "BriefNotTaken"
+    });
+    let asked = env.fleet(&["attention"]);
+    asked
+        .ok()
+        .stdout_has("terminal of Task t1")
+        .stdout_has("fleet restart t1");
+    assert!(
+        !work.join("typed.log").exists(),
+        "Enter is pressed only on the brief"
+    );
+
+    fs::remove_file(&marker).expect("marker");
+    env.fleet(&["restart", "t1"]).ok();
+    reconcile_until(&env, "briefed after the restart", |env| {
+        env.get("t1")["status"]["phase"] == "Briefed"
+    });
+    assert_ne!(
+        support::condition(&env.get("t1")["status"], "NeedsAttention")["status"],
+        "True"
+    );
+    let starts = fs::read_to_string(work.join("starts.log")).unwrap_or_default();
+    assert_eq!(starts.lines().count(), 2);
+    assert_eq!(
+        fs::read_to_string(work.join("typed.log")).unwrap_or_default(),
+        format!("{brief}\n--\n"),
+        "the new agent took the brief once"
+    );
+}
+
 const TIMING_CLAUDE: &str = r#"#!/bin/sh
 fleet signal idle
 stty raw -echo
@@ -4661,6 +4770,7 @@ fn claude_task(env: &mut Env, trusted: bool) -> PathBuf {
     let mut task = support::task("t1", true);
     task["spec"]["harness"] = json!("claude");
     task["spec"]["workspace"] = json!([format!("file://{}", work.display())]);
+    task["spec"]["brief"] = json!(long_brief());
     for (name, value) in vars {
         env.set_var(name, &value);
         task["spec"]["env"][name] = json!(value);
@@ -4698,6 +4808,52 @@ fn claude_is_briefed_in_a_worktree_of_a_repository_the_user_trusts() {
     reconcile_until(&env, "briefed", |env| {
         env.get("t1")["status"]["phase"] == "Briefed"
     });
+    assert_eq!(env.get("t1")["status"]["briefSends"], 1);
+    end_agent(&sockets, &work);
+}
+
+#[test]
+fn claude_is_briefed_once_when_the_enter_after_its_brief_is_lost() {
+    let (Some(program), Some(real_tmux), Some(_)) = (runtime_mux(), tmux(), agent("claude")) else {
+        return;
+    };
+    let sockets = Sockets::new("claude-real-enter");
+    let mut env = agent_env("runtime-mux-claude-real-enter", &program, &sockets);
+    let bin = env.root.join("bin");
+    fs::create_dir_all(&bin).expect("bin");
+    let lost = env.root.join("lost-enter");
+    let shim = bin.join("tmux");
+    fs::write(
+        &shim,
+        format!(
+            "#!/bin/sh\ncase \"$*\" in *send-keys*' Enter') if [ ! -e '{0}' ]; then : > '{0}'; exit 0; fi ;; esac\nexec '{1}' \"$@\"\n",
+            lost.display(),
+            real_tmux.display()
+        ),
+    )
+    .expect("tmux shim");
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(&shim, fs::Permissions::from_mode(0o755)).expect("chmod");
+    let fleet_dir = Path::new(env!("CARGO_BIN_EXE_fleet")).parent().unwrap();
+    let path = std::env::var("PATH").unwrap_or_default();
+    env.only_on_path(Path::new(&format!(
+        "{}:{}:{path}",
+        bin.display(),
+        fleet_dir.display()
+    )));
+    let work = claude_task(&mut env, true);
+
+    reconcile_until(&env, "briefed after the lost Enter", |env| {
+        env.get("t1")["status"]["phase"] == "Briefed"
+    });
+    assert!(lost.exists(), "the first Enter was lost");
+    let status = env.get("t1")["status"].clone();
+    assert_eq!(status["briefSends"], 1, "{status:#}");
+    let prompts = reported(&env, "t1")
+        .iter()
+        .filter(|(state, _)| state == "prompt")
+        .count();
+    assert_eq!(prompts, 1, "the brief was taken once");
     end_agent(&sockets, &work);
 }
 

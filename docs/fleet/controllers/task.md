@@ -145,9 +145,9 @@ concludes nothing.
 | Spawned | `spec.brief` is empty: an interactive Task | Spawned | Set `Briefed=False/Interactive`; send nothing, deliver the inbox, and wait for the user. The Task stays Spawned. Its session is paused and resumed as a Briefed Task's is: see [pausing an idle session](#pausing-an-idle-session). |
 | Spawned | Known Queued receipt for the brief | Spawned | Set `Briefed=False/BriefUndelivered` and raise `NeedsAttention/BriefUndelivered` with the runtime's note. Never send the brief again, and deliver no inbox entry. |
 | Spawned | Known Delivered receipt, and the agent's prompt hook reported the brief (or its harness has none); or, with the answer lost, the hook reported it, or for a harness with no prompt hook the journal proves it | Briefed | Record the brief key and the generation of the brief intent; a recovered delivery becomes a receipt. |
-| Spawned | The brief was sent, or may have been, and the agent's prompt hook has not reported it, or its report cannot be read | Spawned | Set `Briefed=Unknown/AwaitingPrompt`. Never send it again; read the hook's report on the next pass. |
+| Spawned | The brief was sent, or may have been, and the agent's prompt hook has not reported it, or its report cannot be read | Spawned | Set `Briefed=Unknown/AwaitingPrompt`. Never send it again; read the hook's report on the next pass. When the agent stays idle, plan `Submit` and then raise `NeedsAttention/BriefNotTaken`: see [a brief the agent did not take](#a-brief-the-agent-did-not-take). |
 | Spawned | Workspace trust Known untrusted | Spawned | Set `WorkspaceTrusted=False` with the gap as reason, raise `NeedsAttention/WorkspaceUntrusted`, wait, then probe again. Do not send. |
-| Spawned | Workspace trust Unknown | Spawned | Set `WorkspaceTrusted=Unknown/TrustUnknown`. After one minute of Unknown, add to the message that the harness has made no hook report yet, that `fleet attach` shows its screen and that `fleet doctor` checks its integration, and raise `NeedsAttention/BriefHeld` with that message. Do not send. Probe again on the next pass, without a wait. |
+| Spawned | Workspace trust Unknown | Spawned | Set `WorkspaceTrusted=Unknown/TrustUnknown`. After one minute of Unknown, add to the message that the harness has made no hook report yet, that the Task's terminal shows its screen and that `fleet doctor` checks its integration, and raise `NeedsAttention/BriefHeld` with that message. Do not send. Probe again on the next pass, without a wait. |
 | Spawned | Workspace trust unanswered | Spawned | Do not send. Change nothing. |
 | Spawned | No brief intent yet, or delivery proven absent; workspace trusted; fresh readiness true; fewer than 3 sends spent | Spawned | Set `WorkspaceTrusted=True/Trusted` and clear its attention. Persist brief intent and plan Brief, with the brief and every amendment so far as one message, for the current generation. A later pass consumes its receipt. |
 | Spawned | Session not ready or readiness Unknown | Spawned | Do not send, including on a retry. Receipt recovery may still proceed. After one minute of `Briefed=Unknown/ReadyUnknown`, add the same hook-report hint, and raise the same attention, as for `TrustUnknown`. |
@@ -161,10 +161,11 @@ concludes nothing.
 | Briefed or Concluded | A catch-up note is owed | unchanged | Send the note as an inbox entry is sent, before any inbox entry. In Briefed, the note repeats the brief, the amendments the worker has, and their generation. The note of a fresh restart repeats them in Concluded too, and lists the declared Questions that have no answer. |
 | Briefed, interactive Spawned, or Concluded and watched | A pause setting and `keepAlive` not `true`; a harness with a resume argv and a reported conversation; the agent's hooks report Idle without a break for `pauseAfterMs`; the session observed running and not known lost; nothing to deliver or in flight | unchanged | Persist a pause intent and plan `Pause` under `pause/<n>`. See [pausing an idle session](#pausing-an-idle-session). |
 | Briefed, interactive Spawned, or Concluded and watched | A pending `pauseRequestedAt`; a harness with a resume argv and a reported conversation; the session observed running and not known lost; nothing to deliver or in flight | unchanged | Record the request in `pauseRequestAnswered`, persist a pause intent and plan `Pause` under `pause/<n>`. See [pausing on request](#pausing-on-request). |
-| Briefed, interactive Spawned, or Concluded and watched | A pending `restartRequested`; `dispatch: true`; the session not known gone or lost; nothing else planned in the pass | unchanged | Record the request in `restartRequestAnswered` and persist a restart intent. Plan `Restart` under `restart/<n>`, on `status.conversation`, or for `fresh` on no conversation: move `status.conversation` to `retiredConversation`. Idle time, the inbox and a pause do not hold it back. See [restarting on request](#restarting-on-request). |
+| Spawned, Briefed, or Concluded and watched | A pending `restartRequested`; `dispatch: true`; the session not known gone or lost; nothing else planned in the pass | unchanged | Record the request in `restartRequestAnswered` and persist a restart intent. Plan `Restart` under `restart/<n>`, on `status.conversation`, or for `fresh` on no conversation: move `status.conversation` to `retiredConversation`. Idle time, the inbox and a pause do not hold it back. In Spawned with a brief, a request without `fresh` waits while it is unknown whether the agent took the brief. See [restarting on request](#restarting-on-request). |
+| Spawned with a brief | Known Restarted receipt | Spawned | Set `Restarted=True/Fresh`. Forget the brief's send, and send the brief to the new agent when it is ready. |
 | Briefed, interactive Spawned, or Concluded | Known Restarted receipt | unchanged | Set `Restarted=True/Resumed`, or `Restarted=True/Fresh` and, when the Task has a brief, owe a catch-up note under `rebrief/<n>`. |
-| Briefed, interactive Spawned, or Concluded | Known RestartUnsupported or Failed restart receipt | unchanged | Set `Restarted=False/Unsupported` or `Restarted=False/RestartFailed`. A request is not tried again. |
-| Briefed, interactive Spawned, or Concluded | Missing/Unknown restart receipt | unchanged | Set `Restarted=Unknown/RestartUnconfirmed`. A request is not tried again. |
+| Spawned, Briefed, or Concluded | Known RestartUnsupported or Failed restart receipt | unchanged | Set `Restarted=False/Unsupported` or `Restarted=False/RestartFailed`. A request is not tried again. |
+| Spawned, Briefed, or Concluded | Missing/Unknown restart receipt | unchanged | Set `Restarted=Unknown/RestartUnconfirmed`. A request is not tried again. |
 | Briefed, interactive Spawned, or Concluded | Known Paused receipt, or a missing/Unknown receipt with the session observed stopped | unchanged | Set `Paused=True/Requested` for a pending `pauseRequestedAt`, else `Paused=True/Idle`. Raise no WorkerGone, SessionLost or revive. |
 | Briefed, interactive Spawned, or Concluded | Failed pause receipt, or a missing/Unknown receipt with the session observed running | unchanged | Set `Paused=False/PauseFailed`. The idle time starts again. A request is not tried again. |
 | Briefed, interactive Spawned, or Concluded with a delivery due or watched | Session observed stopped and Fleet did not stop it | unchanged | Set `Paused=True/External`. |
@@ -293,7 +294,7 @@ are last recorded observations; absence of a condition is not a True value.
 | Restarted | The last `fleet restart` started the agent again: `Resumed` on its conversation, `Fresh` on a new one. False with `Unsupported` when the runtime cannot pause, and nothing was stopped, and with `RestartFailed`. Unknown with `RestartUnconfirmed` when the answer was lost. The phase does not change. |
 | Paused | The runtime holds the session with its agent stopped. `Idle` when Fleet paused it while its agent was idle; `Requested` when Fleet paused it for `fleet pause`; `External` when Fleet found it stopped. False with `Resumed` once the agent runs again, and with `PauseFailed` after a pause that did not happen. The phase does not change. |
 | LoginHeld | `LoginBroken`: the Task's harness has an open incident on its place ([Login](../resources/login.md)). The Task does not spawn, send its brief, deliver its inbox or type a note until the incident closes. False with `LoginWorks` once it closes. Unknown with `LoginUnreadable` while the Login cannot be read: the spawn waits 1 s and tries again. |
-| NeedsAttention | Reason is Stalled, WorkerGone, BriefUnconfirmed, ReleaseFailed, DeliveryFailed, DeliveryUnconfirmed, DeliveryQueued, BriefUndelivered, InboxFull, WorkspaceUnsupported, TrustUnmapped, WorkspaceUntrusted, BriefHeld, ReviveFailed, CannotResume, ResumeFailed, CleanFailed or HarnessUnknown. |
+| NeedsAttention | Reason is Stalled, WorkerGone, BriefUnconfirmed, ReleaseFailed, DeliveryFailed, DeliveryUnconfirmed, DeliveryQueued, BriefUndelivered, BriefNotTaken, RestartFailed, RestartUnconfirmed, InboxFull, WorkspaceUnsupported, TrustUnmapped, WorkspaceUntrusted, BriefHeld, ReviveFailed, CannotResume, ResumeFailed, CleanFailed or HarnessUnknown. |
 
 A Task whose agent's last report is a turn that failed on the login
 records it in `status.loginFailed`. When the incident closes, the Task
@@ -531,8 +532,23 @@ nothing, for one of these Tasks:
 
 - a deleting Task;
 - a held Task (`dispatch: false`);
-- a Task that has no session to restart yet: one that is not Briefed,
-  Concluded, or an interactive Task in Spawned.
+- a Task that has no session to restart yet: one that is not Spawned,
+  Briefed or Concluded.
+
+A Task in Spawned can wait for its agent to take the brief. The restart then
+depends on what is known of the brief:
+
+- **Not taken.** The restart is fresh, because the conversation has no prompt
+  to resume. The controller forgets the send of the brief, and sends the brief
+  to the new agent. It owes no catch-up note.
+- **Taken.** The Task becomes Briefed first. The restart comes after that, and
+  keeps the conversation, except with `--fresh`.
+- **Unknown**, such as an agent whose reports cannot be read. The request
+  waits, and `NeedsAttention/BriefUnconfirmed` says why. With `--fresh` it does
+  not wait, because the person asked to discard the conversation. A request
+  after a fresh restart that ended in `RestartUnconfirmed` does not wait
+  either, because that restart already retired the conversation. After
+  `RestartFailed` it does wait, because the conversation was given back.
 
 An interactive Task has no brief, so a fresh restart of it sends no note.
 
@@ -597,13 +613,18 @@ The controller acts on a request once:
   and the next inbox entry or wake resumes it. After a fresh restart, the
   first report of a conversation, other than a retired one, sets
   `Restarted=True/Fresh` and owes the catch-up note.
+- A Task in Spawned with a brief raises `NeedsAttention/RestartFailed` or
+  `NeedsAttention/RestartUnconfirmed`, because its agent can be stopped
+  without its brief, and Fleet resumes only an agent that was briefed. After
+  a lost answer, the brief waits until the new agent reports its
+  conversation.
 - In each case, run `fleet restart` again to ask for another restart.
 - A request made during a restart waits for the pass after the one that reads
   the answer. Without `--fresh`, it then resumes the conversation that the
   restarted agent has reported, if there is one.
 
-A pending request waits while the session is lost or gone, and while the
-Task is held.
+A pending request waits while the session is lost or gone, while the Task is
+held, and while it is unknown whether the agent took its brief.
 
 ### Signals
 
@@ -716,6 +737,50 @@ A harness with no prompt hook keeps the runtime's answer, and its journal
 for a lost one. A profile has a prompt hook when its `authority` is `full`
 or `partial` and its `[payload]` names a prompt field: every bundled
 profile has one.
+
+#### A brief the agent did not take
+
+An agent can lose the Enter that follows its brief. Claude Code does this
+when its composer is not on the screen yet: it reports `SessionStart`
+before it draws the composer. On a loaded machine that gap is seconds long.
+The brief then sits in the composer, and the agent stays idle.
+
+```text
+brief typed ──> hook reports it ───────────────────────────> Briefed
+     │
+     └─> idle 10 s ──> Submit ──> idle 20 s ──> Submit ──> idle 30 s ──> Submit
+                                                                          │
+              fleet restart <── NeedsAttention/BriefNotTaken <── idle 40 s
+```
+
+- The rule applies to a brief whose runtime answered Delivered or gave no
+  answer, and to a profile with `authority = "full"`. After a lost answer,
+  the 30 s wait between probes also spaces the steps.
+- A profile with `authority = "partial"`, such as Codex, reports idle only
+  when a turn ends. Its brief waits in `AwaitingPrompt`.
+- A brief that is a command (see `[payload] command_prefix`) has no proof to
+  wait for, so the rule does not apply to it.
+- The idle time starts at the first pass that reads the agent idle. A pass
+  that reads another state clears it.
+- `Submit` types no text. The runtime reads the screen, and presses Enter
+  only when the text before the cursor is the end of the brief, or Claude
+  Code's `[Pasted text #1 +N lines]` with the brief's own count of line
+  breaks. The brief is the first paste of its conversation. Claude Code gives
+  a later paste a higher number, so another paste of the same length is not
+  the brief. What is shown of the brief must match it up to the prompt sign or
+  the top border. Text after the cursor, or before or inside the brief, is an
+  edit in progress. On that screen, and on any other, it presses nothing.
+- The brief thus reaches the agent once. When the agent took the brief and
+  its hook reports late, the composer is empty, and no Enter is pressed.
+- `NeedsAttention/BriefNotTaken` says to open the Task's terminal and press
+  Enter if the brief is in the input box, or else to run `fleet restart`.
+- A late report of the brief still proves it, and clears the attention.
+- When the hook reported another prompt since the send, a person changed the
+  text or typed their own. No Enter is pressed, and the message of
+  `BriefNotTaken` says so.
+- No Enter is pressed while the harness's login has an open incident.
+- `runtime-herdr` reads no cursor, so it presses nothing there. The attention
+  is raised after the same time.
 
 ### Harness profiles
 
@@ -1171,7 +1236,7 @@ pub struct Plan {
 | `remove_finalizer` | Request to remove `fleet.dev/release` after the status and effects; present only for a deleting Task whose release is established. |
 | `delivery` | An inbox entry proven delivered: `{key, at, recovered, deliveredVia, mayHold}`. `deliveredVia` is the runtime's route, when the send named one: `inbox` for the agent's own inbox, `input` for typed text. `mayHold` is true when that route can hold the text behind an approval dialog; it raises no attention. The manager writes it with `status` as one record-and-remove mutation: the receipt into `status.deliveries`, the entry out of `status.inbox`. |
 
-TaskController plans the actions `Spawn(SpawnSpec)`, `Brief { session,
+TaskController plans the actions `Spawn(SpawnSpec)`, `Submit { session, text }`, `Brief { session,
 text }`, `Release { session }`, `Revive { session }`, `Pause { session }`
 and `Resume { session }`. SpawnSpec carries `host`, `key`, `harness`,
 `workspace` (the Task's `dir` or `repositories`), optional `model`, the
@@ -1243,6 +1308,7 @@ return `Observation<T>`; a refused effect is
 | `ready` | `SessionRef` | Whether the session's agent can take a message now. A working turn can take one; a dialog that holds the agent cannot. |
 | `workspace_trust` | `SessionRef`, the Task's workspace and the `ready` workspace Fleet made, if any | `Trusted { how }`, `Untrusted { gap, why }` with gap `Unsupported` or `Mismatch`, or Unknown. |
 | `brief` | Session, text and intent key | `Delivered { already, via, may_hold }`, `Queued { why }`, or Failed/Unknown. `via` names the runtime's route. `may_hold` is true when the route can hold the text behind an approval dialog. `Queued` means the runtime kept the text where its agent does not read it. |
+| `submit` | Session and the brief's text | `Delivered` after it pressed Enter on a composer that holds the text, `Failed` when the screen does not show that and nothing was pressed, or Unknown. |
 | `brief_delivered` | Session and intent key | Whether that brief was delivered, or Unknown. |
 | `at_rest` | `SessionRef` | Whether it is safe to release that recorded session, or Unknown. |
 | `release` | `SessionRef` | `Released` if deleted or proven absent, or Failed/Unknown. Repeating a completed release is a no-op. |

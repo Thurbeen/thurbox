@@ -17,6 +17,7 @@ toml.workspace = true
 croner.workspace = true
 regex.workspace = true
 chrono.workspace = true
+unicode-width = "0.2"
 
 [lints]
 workspace = true

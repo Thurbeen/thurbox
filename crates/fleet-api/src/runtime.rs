@@ -133,6 +133,11 @@ pub trait Runtime {
         text: &str,
         intent_key: &str,
     ) -> Observation<EffectOutcome>;
+    fn submit(&self, _session: &SessionRef, _text: &str) -> Observation<EffectOutcome> {
+        Observation::Known(EffectOutcome::Failed {
+            why: "this runtime cannot tell whether the composer holds the text".into(),
+        })
+    }
     fn deliver(
         &self,
         session: &SessionRef,

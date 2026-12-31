@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock, PoisonError, RwLock};
 
 use serde::Deserialize;
+use unicode_width::UnicodeWidthChar;
 
 mod bundled;
 
@@ -869,6 +870,73 @@ pub fn claude_initial_composer(output: &str, cursor_row: usize, cursor_col: usiz
             .any(|l| l.contains("? for shortcuts"))
 }
 
+fn split_at_cell(row: &str, cell: usize) -> Option<(&str, &str)> {
+    let mut cells = 0;
+    for (at, c) in row.char_indices() {
+        let width = c.width().unwrap_or(0);
+        if width > 0 && cells >= cell {
+            return (cells == cell).then(|| row.split_at(at));
+        }
+        cells += width;
+    }
+    (cells <= cell).then_some((row, ""))
+}
+
+fn nothing_follows_in_the_composer(rest_of_row: &str, rows_below: &[&str]) -> bool {
+    let is_blank = |row: &str| row.chars().all(|c| c.is_whitespace() || c == '│');
+    let is_border = |row: &str| row.trim().chars().all(|c| matches!(c, '─' | '╰' | '╯'));
+    is_blank(rest_of_row)
+        && rows_below
+            .iter()
+            .find(|row| !is_blank(row))
+            .is_none_or(|row| is_border(row))
+}
+
+fn is_where_a_composer_starts(before: &str) -> bool {
+    before
+        .trim_end()
+        .chars()
+        .next_back()
+        .is_none_or(|c| matches!(c, '❯' | '›' | '»' | '>' | '─'))
+}
+
+pub fn composer_holds(output: &str, cursor_row: usize, cursor_col: usize, text: &str) -> bool {
+    const COMPARED: usize = 40;
+    let text = crate::signal::typed_text(text);
+    let text = text.as_str();
+    let lines: Vec<&str> = output.lines().collect();
+    let Some((typed, rest)) = lines
+        .get(cursor_row)
+        .and_then(|row| split_at_cell(row, cursor_col))
+    else {
+        return false;
+    };
+    if !nothing_follows_in_the_composer(rest, &lines[cursor_row + 1..]) {
+        return false;
+    }
+    let folded = match text.matches('\n').count() {
+        0 => "1]".to_string(),
+        lines => format!("1 +{lines} lines]"),
+    };
+    if let Some((before_paste, paste)) = typed.rsplit_once("[Pasted text #") {
+        return paste.trim_end() == folded && is_where_a_composer_starts(before_paste);
+    }
+    let squeezed = |s: &str| s.split_whitespace().collect::<String>();
+    let text = squeezed(text);
+    let shown = squeezed(&lines[..cursor_row].join("\n")) + &squeezed(typed);
+    let shared: Vec<char> = shown
+        .chars()
+        .rev()
+        .zip(text.chars().rev())
+        .take_while(|(on_screen, in_brief)| on_screen == in_brief)
+        .map(|(c, _)| c)
+        .collect();
+    let shared_bytes: usize = shared.iter().map(|c| c.len_utf8()).sum();
+    !text.is_empty()
+        && shared.len() >= text.chars().count().min(COMPARED)
+        && is_where_a_composer_starts(&shown[..shown.len() - shared_bytes])
+}
+
 pub fn claude_process(foreground: &str) -> bool {
     matches!(
         foreground.rsplit(['/', '\\']).next(),
@@ -935,6 +1003,71 @@ mod tests {
         assert!(!claude_initial_composer(trust, 2, 2));
         assert!(claude_process("/home/u/.local/bin/claude") && claude_process("node"));
         assert!(!claude_process("codex"));
+    }
+
+    #[test]
+    fn a_composer_holds_a_brief_only_when_the_cursor_stands_at_its_end() {
+        let brief =
+            "Find the cause.\n\nThen fix it, with a test that fails first and names the fault";
+        let screen = "─── ↑ 9 more ───\n  Then fix it, with a test that fails\n  first and names the fault\n──────\n  auto mode on";
+        assert!(composer_holds(screen, 2, 27, brief));
+        assert!(!composer_holds(screen, 2, 9, brief), "the cursor is inside");
+        assert!(!composer_holds(screen, 4, 14, brief));
+        let taken = "❯ Then fix it, with a test that fails\n  first and names the fault\n\n──────\n❯ \n──────";
+        assert!(!composer_holds(taken, 4, 2, brief), "the agent took it");
+        assert!(composer_holds("❯ do it", 0, 7, "do it"));
+        assert!(!composer_holds("❯ ", 0, 2, ""));
+        assert!(composer_holds("❯ do [1mit", 0, 10, "do \x1b[1mit\x07"));
+        for edited in [
+            "❯ do it tomorrow\n──────",
+            "❯ do it\n  tomorrow\n──────",
+            "❯ do it\n\n  tomorrow\n──────",
+            "❯ do it\n─── ↓ 3 more ───",
+        ] {
+            assert!(!composer_holds(edited, 0, 7, "do it"), "{edited}");
+        }
+        assert!(!composer_holds("❯ please do it", 0, 14, "do it"));
+        let changed = screen.replace("Then fix it", "Do not fix it");
+        assert!(!composer_holds(&changed, 2, 27, brief), "{changed}");
+        let long = format!(
+            "{} and the end of a sentence that is long enough",
+            "word ".repeat(9)
+        );
+        let cells = long.chars().count() + 2;
+        assert!(composer_holds(&format!("❯ {long}"), 0, cells, &long));
+        let changed = long.replacen("word", "none", 1);
+        assert!(!composer_holds(&format!("❯ {changed}"), 0, cells, &long));
+        for whole in [
+            "❯ do it\n──────\n  auto mode on",
+            "│ > do it    │\n╰────────────╯\n  ready",
+        ] {
+            let end = if whole.starts_with('│') { 9 } else { 7 };
+            assert!(composer_holds(whole, 0, end, "do it"), "{whole}");
+        }
+        for (row, cells, held) in [
+            ("❯ 日本", 6, true),
+            ("❯ 日本日本", 6, false),
+            ("❯ 日本 tomorrow", 6, false),
+            ("│ > 日本   │", 8, true),
+            ("│ > 日本日本   │", 8, false),
+            ("❯ 日本", 5, false),
+        ] {
+            assert_eq!(
+                composer_holds(row, 0, cells, "日本"),
+                held,
+                "{row} at {cells}"
+            );
+        }
+        assert!(composer_holds("❯ cafe\u{301}", 0, 6, "cafe\u{301}"));
+        let folded = "❯ [Pasted text #1 +2 lines]";
+        assert!(composer_holds(folded, 0, 27, brief));
+        assert!(!composer_holds(folded, 9, 0, brief));
+        let another = "❯ [Pasted text #1 +74 lines]";
+        assert!(!composer_holds(another, 0, 28, brief), "another paste");
+        let replaced = "❯ [Pasted text #2 +2 lines]";
+        assert!(!composer_holds(replaced, 0, 27, brief), "a later paste");
+        let prefixed = "❯ wait [Pasted text #1 +2 lines]";
+        assert!(!composer_holds(prefixed, 0, 32, brief), "text before it");
     }
 
     #[test]

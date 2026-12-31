@@ -57,6 +57,10 @@ pub enum Action {
         text: String,
         inbox: Option<Vec<String>>,
     },
+    Submit {
+        session: SessionRef,
+        text: String,
+    },
     Release {
         session: SessionRef,
     },
@@ -153,6 +157,7 @@ impl Action {
             Action::ArchiveTask => "archiveTask",
             Action::Spawn(_) => "spawn",
             Action::Brief { .. } => "brief",
+            Action::Submit { .. } => "submit",
             Action::Release { .. } => "release",
             Action::Revive { .. } => "revive",
             Action::Pause { .. } => "pause",

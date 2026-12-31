@@ -82,6 +82,9 @@ const TRUST_UNMAPPED: &str = "TrustUnmapped";
 const WORKSPACE_UNTRUSTED: &str = "WorkspaceUntrusted";
 const BRIEF_HELD: &str = "BriefHeld";
 const BRIEF_HELD_AFTER_MS: Millis = 60_000;
+const BRIEF_NOT_TAKEN: &str = "BriefNotTaken";
+const BRIEF_UNCONFIRMED: &str = "BriefUnconfirmed";
+const BRIEF_SUBMIT_AFTER_MS: Millis = 10_000;
 const BRIEF: &str = "brief";
 const INTERACTIVE: &str = "Interactive";
 const BRIEF_UNDELIVERED: &str = "BriefUndelivered";
@@ -95,6 +98,7 @@ const RESTART: &str = "restart";
 const REBRIEF: &str = "rebrief";
 const RELOGIN: &str = "relogin";
 const RESTART_UNCONFIRMED: &str = "RestartUnconfirmed";
+const RESTART_FAILED: &str = "RestartFailed";
 const CANNOT_RESUME: &str = "CannotResume";
 const HARNESS_UNKNOWN: &str = "HarnessUnknown";
 const REVIVE_FAILED: &str = "ReviveFailed";
@@ -251,6 +255,9 @@ impl TaskController {
             r.advance();
         }
         r.observe_session();
+        if !input.task.is_deleting() {
+            r.ask_to_restart_again();
+        }
         settle_transitions(&mut r.st.conditions, &before.conditions);
         r.start_outbox_unread(&before);
         r.queue_phase_event(&before);
@@ -538,17 +545,45 @@ impl Pass<'_, '_> {
         self.effects.push(Effect { key, action });
     }
 
-    fn proof(&mut self, key: &str) -> Proof {
-        let Some(digest) = self.st.prompts.get(key) else {
-            return Proof::NotNeeded;
-        };
+    fn prompt_reported(&self, key: &str) -> bool {
         let since = self.st.intents.get(key).map_or(0, |i| i.at);
-        let loose = self.st.loose_prompts.get(key);
-        match &self.input.observations.signals {
+        let digests = [self.st.prompts.get(key), self.st.loose_prompts.get(key)];
+        matches!(
+            &self.input.observations.signals,
             Some(Observation::Known(r))
-                if r.prompted_since(digest, since)
-                    || loose.is_some_and(|l| r.prompted_since(l, since)) =>
-            {
+                if digests.into_iter().flatten().any(|d| r.prompted_since(d, since))
+        )
+    }
+
+    fn brief_taken(&self) -> Observation<bool> {
+        let key = brief_key(self.input.task);
+        let unread = || Observation::unknown("nobody has asked the agent yet");
+        let delivered = match self.st.receipts.get(&key).map(|r| &r.outcome) {
+            None if !self.st.intents.contains_key(&key) => return Observation::Known(false),
+            Some(Observation::Known(EffectOutcome::Delivered { .. })) => true,
+            Some(Observation::Known(_)) => return Observation::Known(false),
+            Some(Observation::Unknown { .. }) | None => false,
+        };
+        let observations = &self.input.observations;
+        if self.st.prompts.contains_key(&key) {
+            return match &observations.signals {
+                Some(Observation::Known(_)) => Observation::Known(self.prompt_reported(&key)),
+                Some(Observation::Unknown { why }) => Observation::unknown(why.clone()),
+                None => unread(),
+            };
+        }
+        if delivered {
+            return Observation::Known(true);
+        }
+        observations.brief_delivered.clone().unwrap_or_else(unread)
+    }
+
+    fn proof(&mut self, key: &str) -> Proof {
+        if !self.st.prompts.contains_key(key) {
+            return Proof::NotNeeded;
+        }
+        match &self.input.observations.signals {
+            _ if self.prompt_reported(key) => {
                 self.st.prompts.remove(key);
                 self.st.loose_prompts.remove(key);
                 Proof::Proven
@@ -841,6 +876,12 @@ impl Pass<'_, '_> {
         if self.worker_gone() || self.lost(&session, true) {
             return;
         }
+        if !self.spec.is_interactive()
+            && !matches!(self.brief_taken(), Observation::Known(true))
+            && (self.restart_step(&session) || self.fresh_restart_unconfirmed())
+        {
+            return;
+        }
         if self.st.not_before.is_some_and(|t| t > self.now()) {
             return;
         }
@@ -892,7 +933,8 @@ impl Pass<'_, '_> {
                 return match self.proof(&key) {
                     Proof::NotNeeded | Proof::Proven => self.briefed_now(key, false),
                     Proof::Awaiting(why) => {
-                        self.cond(BRIEFED, ConditionStatus::Unknown, AWAITING_PROMPT, why)
+                        self.cond(BRIEFED, ConditionStatus::Unknown, AWAITING_PROMPT, why);
+                        self.submit_untaken_brief(session, key);
                     }
                     Proof::NotAsked => {}
                 };
@@ -933,15 +975,18 @@ impl Pass<'_, '_> {
                     self.cond(
                         BRIEFED,
                         ConditionStatus::Unknown,
-                        "BriefUnconfirmed",
+                        BRIEF_UNCONFIRMED,
                         why.clone(),
                     );
                     self.wait_from(self.now());
                     if self.st.brief_probe_failures >= MAX_ATTEMPTS {
                         self.needs_attention(
-                            "BriefUnconfirmed",
+                            BRIEF_UNCONFIRMED,
                             format!("the brief's delivery could not be read: {why}"),
                         );
+                    }
+                    if self.st.prompts.contains_key(&key) {
+                        self.submit_untaken_brief(session, key);
                     }
                 }
                 None => {}
@@ -949,6 +994,66 @@ impl Pass<'_, '_> {
             return;
         }
         self.send_brief(session, key);
+    }
+
+    fn submit_untaken_brief(&mut self, session: SessionRef, key: String) {
+        let task = &self.input.task.metadata.name;
+        self.record_prompt_boundary(&key);
+        if self.another_prompt_reported_since(&key) {
+            let message = format!(
+                "the agent took another text instead of its brief: open the terminal of Task \
+                 {task}, for example in thurbox, and see what it works on. `fleet restart {task}` \
+                 discards that conversation and gives a new agent the brief"
+            );
+            return self.needs_attention(BRIEF_NOT_TAKEN, message);
+        }
+        if self.login_held() {
+            return;
+        }
+        let Some(since) = self.idle_since(&key) else {
+            return;
+        };
+        let submits = self.st.delivery_attempts.get(&key).map_or(0, |a| a.sends);
+        let last_step = self
+            .st
+            .intents
+            .get(&submit_key(&key))
+            .map_or(since, |i| i.at.max(since));
+        if last_step.saturating_add(BRIEF_SUBMIT_AFTER_MS) > self.now() {
+            return;
+        }
+        if submits >= MAX_ATTEMPTS {
+            let message = format!(
+                "the agent has not started on its brief: open the terminal of Task {task}, for \
+                 example in thurbox. If the brief is in the input box, press Enter. If it is not, \
+                 run `fleet restart {task}`, which starts the agent again and gives it the brief"
+            );
+            return self.needs_attention(BRIEF_NOT_TAKEN, message);
+        }
+        let sent = self
+            .st
+            .intents
+            .get(&key)
+            .map_or(self.generation, |i| i.generation);
+        let text = self.spec.assignment(task, sent);
+        self.st
+            .delivery_attempts
+            .entry(key.clone())
+            .or_default()
+            .sends += 1;
+        let submit = submit_key(&key);
+        self.st.receipts.remove(&submit);
+        self.intend(submit, Action::Submit { session, text });
+    }
+
+    fn forget_submits(&mut self, key: &str) {
+        self.st.delivery_attempts.remove(key);
+        let submit = submit_key(key);
+        self.st.intents.remove(&submit);
+        self.st.receipts.remove(&submit);
+        for reason in [BRIEF_NOT_TAKEN, RESTART_FAILED, RESTART_UNCONFIRMED] {
+            self.settle_attention(reason);
+        }
     }
 
     fn send_brief(&mut self, session: SessionRef, key: String) {
@@ -991,13 +1096,14 @@ impl Pass<'_, '_> {
             .spec
             .assignment(&self.input.task.metadata.name, self.generation);
         self.intend(
-            key,
+            key.clone(),
             Action::Brief {
                 session,
                 text,
                 inbox: None,
             },
         );
+        self.record_prompt_boundary(&key);
     }
 
     fn workspace_trusted(&mut self) -> bool {
@@ -1044,7 +1150,7 @@ impl Pass<'_, '_> {
             return why;
         }
         let why = format!(
-            "{why}; no hook report yet for harness {}: see its screen with `fleet attach {}`, then check `fleet doctor` for its integration",
+            "{why}; no hook report yet for harness {}: open the terminal of Task {}, for example in thurbox, to see its screen, then check `fleet doctor` for its integration",
             self.spec.harness, self.input.task.metadata.name
         );
         self.needs_attention(BRIEF_HELD, why.clone());
@@ -1060,8 +1166,9 @@ impl Pass<'_, '_> {
     fn briefed_now(&mut self, key: String, recovered: bool) {
         self.st.brief_probe_failures = 0;
         self.st.not_before = None;
-        self.settle_attention("BriefUnconfirmed");
+        self.settle_attention(BRIEF_UNCONFIRMED);
         self.settle_attention(BRIEF_HELD);
+        self.forget_submits(&key);
         let generation = self
             .st
             .intents
@@ -1353,7 +1460,7 @@ impl Pass<'_, '_> {
         }
     }
 
-    fn held_by_an_idle_agent(&mut self, key: &str) -> bool {
+    fn idle_since(&mut self, key: &str) -> Option<Millis> {
         let reports_every_turn = fleet_api::harness::profile(&self.spec.harness).authority
             == fleet_api::harness::Authority::Full;
         let idle = reports_every_turn
@@ -1369,10 +1476,14 @@ impl Pass<'_, '_> {
             .or_default();
         if !idle {
             attempt.idle_since = None;
-            return false;
+            return None;
         }
-        let since = *attempt.idle_since.get_or_insert(now);
-        !self.wait_from(since)
+        Some(*attempt.idle_since.get_or_insert(now))
+    }
+
+    fn held_by_an_idle_agent(&mut self, key: &str) -> bool {
+        self.idle_since(key)
+            .is_some_and(|since| !self.wait_from(since))
     }
 
     fn give_up_unconfirmed(&mut self, key: &str, what: &str, why: &str) -> Sent {
@@ -1777,11 +1888,11 @@ impl Pass<'_, '_> {
                 Some(Observation::Known(EffectOutcome::Failed { why })) => {
                     self.keep_the_conversation();
                     self.keep_the_line(line);
-                    self.cond(RESTARTED, failed, "RestartFailed", why);
+                    self.cond(RESTARTED, failed, RESTART_FAILED, why);
                 }
                 Some(Observation::Known(other)) => {
                     let why = format!("unexpected outcome {other:?}");
-                    self.cond(RESTARTED, failed, "RestartFailed", why);
+                    self.cond(RESTARTED, failed, RESTART_FAILED, why);
                 }
                 Some(Observation::Unknown { why }) => {
                     self.cond(
@@ -1791,12 +1902,15 @@ impl Pass<'_, '_> {
                         why,
                     );
                 }
-                None => self.cond(
-                    RESTARTED,
-                    ConditionStatus::Unknown,
-                    RESTART_UNCONFIRMED,
-                    "the restart's answer was never recorded",
-                ),
+                None => {
+                    let why = "the restart's answer was never recorded";
+                    self.cond(
+                        RESTARTED,
+                        ConditionStatus::Unknown,
+                        RESTART_UNCONFIRMED,
+                        why,
+                    );
+                }
             }
         }
     }
@@ -1811,10 +1925,18 @@ impl Pass<'_, '_> {
         if self.harness_missing() {
             return true;
         }
+        if !request.fresh
+            && self.brief_unproven()
+            && !self.fresh_restart_unconfirmed()
+            && let Observation::Unknown { why } = self.brief_taken()
+        {
+            self.hold_restart(&why);
+            return false;
+        }
         let resumable = self.st.conversation.is_some()
             && fleet_api::harness::profile(&self.spec.harness).resumes();
         let request = RestartRequest {
-            fresh: request.fresh || !resumable,
+            fresh: request.fresh || !resumable || self.brief_unproven(),
             ..request
         };
         self.st.restart_request_answered = Some(request);
@@ -1846,6 +1968,16 @@ impl Pass<'_, '_> {
         true
     }
 
+    fn hold_restart(&mut self, why: &str) {
+        let task = &self.input.task.metadata.name;
+        let message = format!(
+            "the restart waits, because Fleet cannot tell whether the agent took its brief: {why}. \
+             It goes on when Fleet can. `fleet restart {task} --fresh` does not wait: it discards \
+             the conversation and gives a new agent the brief"
+        );
+        self.needs_attention(BRIEF_UNCONFIRMED, message);
+    }
+
     fn restarted(&mut self, fresh: bool) {
         let (reason, message) = if fresh {
             ("Fresh", "the agent started again on a new conversation")
@@ -1853,6 +1985,16 @@ impl Pass<'_, '_> {
             ("Resumed", "the agent started again on its conversation")
         };
         self.cond(RESTARTED, ConditionStatus::True, reason, message);
+        if self.brief_unproven() {
+            let key = brief_key(self.input.task);
+            self.forget_send(&key);
+            self.forget_submits(&key);
+            self.settle_attention(BRIEF_UNCONFIRMED);
+            self.settle_attention(BRIEF_UNDELIVERED);
+            self.st.brief_sends = 0;
+            self.st.brief_probe_failures = 0;
+            self.st.not_before = None;
+        }
         if fresh && self.st.brief.is_some() {
             if let Some(owed) = self.st.catch_up.take() {
                 self.forget_send(&owed);
@@ -1860,6 +2002,33 @@ impl Pass<'_, '_> {
             self.st.catch_ups += 1;
             self.st.catch_up = Some(self.key(REBRIEF, Some(self.st.catch_ups)));
         }
+    }
+
+    fn ask_to_restart_again(&mut self) {
+        let unfinished = condition(&self.st.conditions, RESTARTED)
+            .filter(|c| [RESTART_FAILED, RESTART_UNCONFIRMED].contains(&c.reason.as_str()))
+            .map(|c| (c.reason.clone(), c.message.clone()));
+        let Some((reason, why)) = unfinished else {
+            return;
+        };
+        if restart_requested(&self.st).is_some() {
+            return;
+        }
+        let gone =
+            is_true(&self.st.conditions, WORKER_GONE) || is_true(&self.st.conditions, SESSION_LOST);
+        if gone || !self.brief_unproven() {
+            return;
+        }
+        let task = &self.input.task.metadata.name;
+        let message = format!(
+            "the restart did not finish, and the agent may be stopped without its brief: {why}. \
+             Run `fleet restart {task}` again"
+        );
+        self.needs_attention(&reason, message);
+    }
+
+    fn brief_unproven(&self) -> bool {
+        self.st.phase == Phase::Spawned && !self.spec.is_interactive()
     }
 
     fn keep_the_conversation(&mut self) {
@@ -2622,6 +2791,10 @@ fn in_flight(obj: &Object, st: &TaskStatus) -> bool {
     effect_in_flight(st, &key(PAUSE, st.pauses), PAUSE)
         || effect_in_flight(st, &key(RESUME, st.resumes), RESUME)
         || effect_in_flight(st, &key(RESTART, st.restarts), RESTART)
+}
+
+fn submit_key(brief: &str) -> String {
+    format!("{brief}/submit")
 }
 
 fn effect_in_flight(st: &TaskStatus, key: &str, action: &str) -> bool {

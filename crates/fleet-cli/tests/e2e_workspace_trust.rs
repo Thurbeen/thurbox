@@ -105,7 +105,7 @@ fn trust_unknown_past_a_minute_names_the_missing_hook_report_and_fleet_doctor() 
         .unwrap_or_default()
         .to_string();
     assert!(
-        message.contains("see its screen with `fleet attach u2`")
+        message.contains("open the terminal of Task u2, for example in thurbox, to see its screen")
             && message.contains("no hook report yet for harness claude-code")
             && message.contains("check `fleet doctor` for its integration"),
         "{message}"

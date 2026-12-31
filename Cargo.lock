@@ -1042,6 +1042,7 @@ dependencies = [
  "serde_path_to_error",
  "thiserror 2.0.24",
  "toml",
+ "unicode-width",
 ]
 
 [[package]]

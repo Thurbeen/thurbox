@@ -190,6 +190,7 @@ pub fn pane_io(backend: &dyn SessionBackend) {
     backend
         .send_text(&pane, "second", false)
         .expect("send_text unsubmitted");
+    backend.send_text(&pane, "", true).expect("only Enter");
     let key = Key::parse("enter").expect("enter");
     assert!(
         !backend.send_key(&pane, &key).expect("send_key").is_empty(),

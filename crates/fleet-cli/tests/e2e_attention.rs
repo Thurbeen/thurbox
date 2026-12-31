@@ -68,11 +68,11 @@ fn a_blocked_agent_an_open_question_and_a_stuck_result_are_items_until_their_fac
     let blocked = item(&items, "task/t1/Blocked");
     assert_eq!(blocked["task"], "t1");
     assert_eq!(blocked["kind"], "Blocked");
-    assert_eq!(blocked["act"]["commands"], json!(["fleet attach t1"]));
+    assert_eq!(blocked["act"]["commands"], json!(["fleet status task t1"]));
     env.fleet(&["attention"])
         .ok()
         .stdout_has("task/t1/Blocked")
-        .stdout_has("fleet attach t1");
+        .stdout_has("fleet status task t1");
 
     signal(&env, "t1", "working");
     assert_eq!(attention(&env), Vec::<Value>::new());
@@ -260,7 +260,7 @@ fn watch_streams_raised_and_cleared_by_item_id() {
     assert_eq!(raised["id"], "task/t1/Blocked");
     assert_eq!(
         raised["item"]["act"]["commands"],
-        json!(["fleet attach t1"])
+        json!(["fleet status task t1"])
     );
     assert_eq!(cleared, json!({"type": "cleared", "id": "task/t1/Blocked"}));
 }
