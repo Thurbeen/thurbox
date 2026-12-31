@@ -91,6 +91,42 @@ struct Tree {
 }
 
 pub fn make(cfg: &Config, key: &str, urls: &[String]) -> Result<Answer, String> {
+    match make_workspace(cfg, key, urls) {
+        Ok(Answer::Failed { why }) => Ok(Answer::Failed {
+            why: without_passwords(&why),
+        }),
+        Ok(Answer::Unsupported { url }) => Ok(Answer::Unsupported {
+            url: without_passwords(&url),
+        }),
+        Err(why) => Err(without_passwords(&why)),
+        made => made,
+    }
+}
+
+fn without_passwords(text: &str) -> String {
+    let mut parts = text.split("://");
+    let mut out = parts.next().unwrap_or_default().to_string();
+    for part in parts {
+        let is_http = out.ends_with("http") || out.ends_with("https");
+        let end = part
+            .find(|c: char| c == '/' || c.is_whitespace())
+            .unwrap_or(part.len());
+        let (authority, rest) = part.split_at(end);
+        out.push_str("://");
+        match authority.rsplit_once('@') {
+            Some((_, host)) if is_http => out.push_str(host),
+            Some((login, host)) => {
+                let user = login.split(':').next().unwrap_or_default();
+                out.push_str(&format!("{user}@{host}"));
+            }
+            None => out.push_str(authority),
+        }
+        out.push_str(rest);
+    }
+    out
+}
+
+fn make_workspace(cfg: &Config, key: &str, urls: &[String]) -> Result<Answer, String> {
     if let Err(why) = check_key(key) {
         return Ok(Answer::Failed { why });
     }
@@ -183,7 +219,7 @@ pub fn make(cfg: &Config, key: &str, urls: &[String]) -> Result<Answer, String> 
 
 pub fn release(cfg: &Config, key: &str) -> Result<(), String> {
     check_key(key)?;
-    release_workspace(cfg, key)
+    release_workspace(cfg, key).map_err(|why| without_passwords(&why))
 }
 
 fn release_workspace(cfg: &Config, key: &str) -> Result<(), String> {
@@ -197,7 +233,7 @@ fn release_workspace(cfg: &Config, key: &str) -> Result<(), String> {
 
 pub fn discard(cfg: &Config, key: &str) -> Result<(), String> {
     check_key(key)?;
-    rollback(cfg, key)
+    rollback(cfg, key).map_err(|why| without_passwords(&why))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1677,6 +1713,28 @@ fn decode(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_error_names_an_address_without_its_password() {
+        for (text, want) in [
+            (
+                "cannot fetch https://u:p@h/r.git: no",
+                "cannot fetch https://h/r.git: no",
+            ),
+            ("fatal: 'https://token@h/r'", "fatal: 'https://h/r'"),
+            ("fatal: 'https://token@h'", "fatal: 'https://h'"),
+            ("https://u:p'q@h/r", "https://h/r"),
+            ("ssh://git:p@h:22/r", "ssh://git@h:22/r"),
+            ("ssh://git@h/r", "ssh://git@h/r"),
+            (
+                "https://h/a@b and http://u:p@q@i",
+                "https://h/a@b and http://i",
+            ),
+            ("no address", "no address"),
+        ] {
+            assert_eq!(without_passwords(text), want);
+        }
+    }
 
     #[cfg(unix)]
     #[test]

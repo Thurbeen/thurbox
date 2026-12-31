@@ -2444,3 +2444,17 @@ fn a_file_monitor_of_the_repository_does_not_start() {
 
     assert_eq!(ran(&log), Vec::<String>::new());
 }
+
+#[test]
+fn a_failed_fetch_names_the_remote_without_its_password() {
+    let sb = Sandbox::new();
+    let answer = sb.make(
+        "t1",
+        &["git+https://someone:made-up@127.0.0.1:9/repo.git".to_string()],
+    );
+    let Answer::Failed { why } = answer else {
+        panic!("{answer:?}");
+    };
+    assert!(why.contains("127.0.0.1:9/repo.git"), "{why}");
+    assert!(!why.contains("made-up"), "{why}");
+}
