@@ -4502,6 +4502,88 @@ fn a_restart_before_the_brief_was_taken_starts_afresh_and_briefs_the_new_agent()
     assert_eq!(st.catch_up, None, "the brief itself is sent, not a note");
 }
 
+fn resumed_without_its_brief() -> (Object, TaskStatus) {
+    let mut obj = typed_brief("claude-code");
+    obj.spec["resumeConversation"] = json!("conv-old");
+    let (obj, _) = with_restart_requested(&obj, false);
+    let (plan, st) = run(&obj, reports(fleet_api::signal::State::Idle, None));
+    assert!(
+        matches!(
+            &plan.effects[..],
+            [e] if matches!(
+                &e.action,
+                Action::Restart { conversation: Some(c), .. } if c == "conv-1"
+            )
+        ),
+        "the Task was made to go on with its conversation: {plan:#?}"
+    );
+    (obj, st)
+}
+
+#[test]
+fn a_restart_of_a_resumed_task_keeps_its_conversation_and_briefs_it() {
+    use fleet_api::signal::State;
+    let (obj, mut st) = resumed_without_its_brief();
+    restart_receipt(&mut st, Observation::Known(EffectOutcome::Restarted));
+    let (plan, st) = run_at(&with_status(&obj, &st), reports(State::Idle, None), NOW + 1);
+    assert!(
+        matches!(&plan.effects[..], [e] if e.key == BRIEF_KEY && e.action.name() == "brief"),
+        "{plan:#?}"
+    );
+    assert_eq!(st.conversation.as_deref(), Some("conv-1"));
+}
+
+#[test]
+fn a_resumed_task_whose_conversation_was_discarded_restarts_afresh() {
+    let mut obj = typed_brief("claude-code");
+    obj.spec["resumeConversation"] = json!("conv-old");
+    let (obj, mut st) = with_restart_requested(&obj, false);
+    st.retired_conversation = Some("conv-old".into());
+    let (plan, _) = run(
+        &with_status(&obj, &st),
+        reports(fleet_api::signal::State::Idle, None),
+    );
+    assert!(
+        matches!(
+            &plan.effects[..],
+            [e] if matches!(&e.action, Action::Restart { conversation: None, .. })
+        ),
+        "the new conversation has no prompt to resume: {plan:#?}"
+    );
+}
+
+#[test]
+fn a_kept_conversation_is_not_briefed_again_when_it_may_have_taken_the_brief_as_it_stopped() {
+    let (obj, mut st) = resumed_without_its_brief();
+    restart_receipt(&mut st, Observation::Known(EffectOutcome::Restarted));
+    let (plan, st) = run_at(&with_status(&obj, &st), unreadable_reports(), NOW + 1);
+    assert!(plan.effects.is_empty(), "{plan:#?}");
+    let taken = reports(fleet_api::signal::State::Idle, Some(NOW + 1));
+    let (plan, st) = run_at(&with_status(&obj, &st), taken, NOW + 2);
+    assert!(plan.effects.is_empty(), "{plan:#?}");
+    assert_eq!(st.phase, Phase::Briefed);
+}
+
+#[test]
+fn a_resumed_task_that_took_another_text_is_told_that_a_restart_keeps_its_conversation() {
+    use fleet_api::signal::State;
+    let mut obj = typed_brief("claude-code");
+    obj.spec["resumeConversation"] = json!("conv-old");
+    let (_, st) = run(&obj, reports(State::Idle, None));
+    let mut other = reports(State::Working, None);
+    if let Some(Observation::Known(r)) = &mut other.signals {
+        r.prompts.insert("continue".into(), NOW + 1);
+        r.prompt_seqs.insert("continue".into(), 9);
+    }
+    let (_, st) = run_at(&with_status(&obj, &st), other, NOW + 60_000);
+    let asked = cond(&st, "NeedsAttention");
+    assert_eq!(asked.reason, "BriefNotTaken");
+    assert!(
+        asked.message.contains("keeps that conversation"),
+        "{asked:?}"
+    );
+}
+
 #[test]
 fn a_restart_asked_for_as_the_brief_is_reported_keeps_the_conversation_that_took_it() {
     use fleet_api::signal::State;

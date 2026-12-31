@@ -1065,10 +1065,15 @@ impl Pass<'_, '_> {
         let task = &self.input.task.metadata.name;
         self.record_prompt_boundary(&key);
         if self.another_prompt_reported_since(&key) {
+            let restart = if self.resumes_an_earlier_conversation() {
+                "keeps that conversation, stops the agent's turn and gives it the brief"
+            } else {
+                "discards that conversation and gives a new agent the brief"
+            };
             let message = format!(
                 "the agent took another text instead of its brief: open the terminal of Task \
                  {task}, for example in thurbox, and see what it works on. `fleet restart {task}` \
-                 discards that conversation and gives a new agent the brief"
+                 {restart}"
             );
             return self.needs_attention(BRIEF_NOT_TAKEN, message);
         }
@@ -2136,7 +2141,9 @@ impl Pass<'_, '_> {
             .is_some_and(fleet_api::signal::is_conversation_id)
             && fleet_api::harness::profile(&self.spec.harness).resumes();
         let request = RestartRequest {
-            fresh: request.fresh || !resumable || self.brief_unproven(),
+            fresh: request.fresh
+                || !resumable
+                || (self.brief_unproven() && !self.resumes_an_earlier_conversation()),
             ..request
         };
         self.st.restart_request_answered = Some(request);
@@ -2185,7 +2192,8 @@ impl Pass<'_, '_> {
             ("Resumed", "the agent started again on its conversation")
         };
         self.cond(RESTARTED, ConditionStatus::True, reason, message);
-        if self.brief_unproven() {
+        let brief_is_lost = fresh || self.brief_taken() == Observation::Known(false);
+        if self.brief_unproven() && brief_is_lost {
             let key = brief_key(self.input.task);
             self.forget_send(&key);
             self.forget_submits(&key);
@@ -2225,6 +2233,10 @@ impl Pass<'_, '_> {
              Run `fleet restart {task}` again"
         );
         self.needs_attention(&reason, message);
+    }
+
+    fn resumes_an_earlier_conversation(&self) -> bool {
+        self.spec.resume_conversation.is_some() && self.st.retired_conversation.is_none()
     }
 
     fn brief_unproven(&self) -> bool {

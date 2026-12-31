@@ -656,6 +656,11 @@ depends on what is known of the brief:
 - **Not taken.** The restart is fresh, because the conversation has no prompt
   to resume. The controller forgets the send of the brief, and sends the brief
   to the new agent. It owes no catch-up note.
+- **Not taken, with `spec.resumeConversation`.** The restart keeps
+  `status.conversation`, except with `--fresh`, because the Task was made to
+  go on with it. The controller sends the brief again only when the agent's
+  reports still say that it was not taken. When the reports cannot be read
+  after the restart, the controller does not send it again.
 - **Taken.** The Task becomes Briefed first. The restart comes after that, and
   keeps the conversation, except with `--fresh`.
 - **Unknown**, such as an agent whose reports cannot be read. The request
