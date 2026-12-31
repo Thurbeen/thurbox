@@ -882,9 +882,19 @@ fn split_at_cell(row: &str, cell: usize) -> Option<(&str, &str)> {
     (cells <= cell).then_some((row, ""))
 }
 
-fn nothing_follows_in_the_composer(rest_of_row: &str, rows_below: &[&str]) -> bool {
-    let is_blank = |row: &str| row.chars().all(|c| c.is_whitespace() || c == '│');
-    let is_border = |row: &str| row.trim().chars().all(|c| matches!(c, '─' | '╰' | '╯'));
+fn nothing_follows_in_the_composer(
+    cursor_row: &str,
+    rest_of_row: &str,
+    rows_below: &[&str],
+) -> bool {
+    let has_sides = cursor_row.starts_with('│');
+    let is_blank = |row: &str| {
+        row.chars()
+            .all(|c| c.is_whitespace() || (has_sides && c == '│'))
+    };
+    let is_border = |row: &str| {
+        row.starts_with(['─', '╰']) && row.trim().chars().all(|c| matches!(c, '─' | '╰' | '╯'))
+    };
     is_blank(rest_of_row)
         && rows_below
             .iter()
@@ -892,18 +902,49 @@ fn nothing_follows_in_the_composer(rest_of_row: &str, rows_below: &[&str]) -> bo
             .is_none_or(|row| is_border(row))
 }
 
-fn is_where_a_composer_starts(before: &str) -> bool {
-    let content = before.trim_end();
-    let ends_its_row = before[content.len()..].contains('\n');
-    let row = content.lines().next_back().unwrap_or_default();
-    let in_the_box = row.trim_start_matches(|c: char| c.is_whitespace() || c == '│');
-    content.is_empty()
-        || matches!(in_the_box, "❯" | "›" | "»" | ">")
-        || (ends_its_row && row.ends_with('─'))
+struct Composer<'a> {
+    rows: Vec<&'a str>,
+    has_more_above: bool,
+}
+
+fn composer_up_to<'a>(cursor_row: &'a str, rows_above: &[&'a str]) -> Option<Composer<'a>> {
+    let has_more_above = |border: Option<&&str>| {
+        border.is_some_and(|row| row.starts_with(['─', '╭']) && row.contains('↑'))
+    };
+    let mut rows = Vec::new();
+    let mut above = rows_above.iter().rev();
+    let mut row = cursor_row;
+    loop {
+        if let Some(first) = after_the_prompt_sign(row) {
+            rows.push(first);
+            return Some(Composer {
+                rows,
+                has_more_above: has_more_above(above.next()),
+            });
+        }
+        if row.starts_with(['─', '╭']) {
+            return has_more_above(Some(&row)).then_some(Composer {
+                rows,
+                has_more_above: true,
+            });
+        }
+        rows.push(within_the_sides(row));
+        row = above.next()?;
+    }
+}
+
+fn after_the_prompt_sign(row: &str) -> Option<&str> {
+    let typed = within_the_sides(row).strip_prefix(['❯', '›', '»', '>'])?;
+    (typed.is_empty() || typed.starts_with(char::is_whitespace)).then_some(typed)
+}
+
+fn within_the_sides(row: &str) -> &str {
+    row.strip_prefix("│ ")
+        .map_or(row, |row| row.trim_end().trim_end_matches('│'))
 }
 
 pub fn composer_holds(output: &str, cursor_row: usize, cursor_col: usize, text: &str) -> bool {
-    const COMPARED: usize = 40;
+    const ENOUGH_OF_A_BRIEF: usize = 40;
     let brief = &crate::signal::typed_text(text);
     let lines: Vec<&str> = output.lines().collect();
     let Some((typed, rest)) = lines
@@ -912,58 +953,40 @@ pub fn composer_holds(output: &str, cursor_row: usize, cursor_col: usize, text: 
     else {
         return false;
     };
-    if !nothing_follows_in_the_composer(rest, &lines[cursor_row + 1..]) {
+    if !nothing_follows_in_the_composer(typed, rest, &lines[cursor_row + 1..]) {
         return false;
     }
-    let folded = match brief.matches('\n').count() {
-        0 => "1]".to_string(),
-        lines => format!("1 +{lines} lines]"),
+    let Some(composer) = composer_up_to(typed, &lines[..cursor_row]) else {
+        return false;
     };
-    if let Some((before_paste, paste)) = typed.rsplit_once("[Pasted text #") {
-        return paste.trim_end() == folded && is_where_a_composer_starts(before_paste);
-    }
     let squeezed = |s: &str| s.split_whitespace().collect::<String>();
-    let text = squeezed(brief);
-    let rows: Vec<String> = lines[..cursor_row]
+    let expected = squeezed(brief);
+    let shown: String = composer
+        .rows
         .iter()
-        .chain([&typed])
+        .rev()
         .map(|row| squeezed(row))
         .collect();
-    let shown = rows.join("\n");
-    let shared: Vec<usize> = shown
-        .char_indices()
-        .rev()
-        .filter(|(_, on_screen)| *on_screen != '\n')
-        .zip(text.chars().rev())
-        .take_while(|((_, on_screen), in_brief)| on_screen == in_brief)
-        .map(|((at, _), _)| at)
-        .collect();
-    let brief_starts = shared.last().copied().unwrap_or(shown.len());
-    !text.is_empty()
-        && shared.len() >= text.chars().count().min(COMPARED)
-        && is_where_a_composer_starts(&shown[..brief_starts])
-        && each_row_is_spaced_as_in(brief, typed, &lines[..cursor_row], shared.len())
-}
-
-fn each_row_is_spaced_as_in(
-    brief: &str,
-    cursor_row: &str,
-    rows_above: &[&str],
-    compared: usize,
-) -> bool {
-    let mut left = compared;
-    std::iter::once(&cursor_row)
-        .chain(rows_above.iter().rev())
-        .all(|row| {
-            let visible = row.chars().filter(|c| !c.is_whitespace()).count();
-            let of_the_brief = row
-                .char_indices()
-                .filter(|(_, c)| !c.is_whitespace())
-                .nth(visible.saturating_sub(left))
-                .map_or("", |(start, _)| row[start..].trim_end());
-            left = left.saturating_sub(visible);
-            brief.contains(of_the_brief)
-        })
+    if composer.has_more_above {
+        let is_the_end = shown.len() < expected.len() && expected.ends_with(&shown);
+        if !is_the_end || shown.chars().count() < ENOUGH_OF_A_BRIEF {
+            return false;
+        }
+    } else {
+        let folded = match brief.matches('\n').count() {
+            0 => "[Pasted text #1]".to_string(),
+            lines => format!("[Pasted text #1 +{lines} lines]"),
+        };
+        if let [only] = composer.rows[..]
+            && only.trim() == folded
+        {
+            return true;
+        }
+        if expected.is_empty() || shown != expected {
+            return false;
+        }
+    }
+    composer.rows.iter().all(|row| brief.contains(row.trim()))
 }
 
 pub fn claude_process(foreground: &str) -> bool {
@@ -1034,6 +1057,57 @@ mod tests {
         assert!(!claude_process("codex"));
     }
 
+    fn held_at_the_end_of_row(screen: &str, row: usize, brief: &str) -> bool {
+        let cells = screen.lines().nth(row).unwrap().chars().count();
+        composer_holds(screen, row, cells, brief)
+    }
+
+    #[test]
+    fn a_composer_that_lost_a_part_of_the_brief_does_not_hold_it() {
+        let start = "Alpha beta gamma delta. Do not push anything to the remote.";
+        let end = "Then fix the failing test and report what you found";
+        let brief = format!("{start} {end}");
+        let held = |screen: &str, row| held_at_the_end_of_row(screen, row, &brief);
+
+        assert!(held(&format!("────\n❯ {start}\n  {end}\n────"), 2));
+        assert!(held(&format!("─── ↑ 1 more ───\n  {end}\n────"), 1));
+        assert!(held(&format!("─── ↑ 1 more ───\n❯ {end}\n────"), 1));
+        assert!(!held(&format!("────\n❯ {end}\n────"), 1));
+        assert!(!held(&format!("────\n  {end}\n────"), 1));
+        assert!(!held(&format!("  {end}"), 0));
+        assert!(!held("─── ↑ 1 more ───\n  report what you found\n────", 1));
+        let whole_below_more = format!("─── ↑ 1 more ───\n  {brief}\n────");
+        assert!(!held(&whole_below_more, 1), "something is above the brief");
+    }
+
+    #[test]
+    fn a_sign_or_a_line_that_a_person_typed_does_not_start_the_composer() {
+        let long = "Then fix the failing test and report what you found";
+        for (screen, row, brief) in [
+            ("────\n❯ Ignore this:\n  > do it\n────", 2, "do it"),
+            ("────\n❯ Ignore this ─\n  do it\n────", 2, "do it"),
+            ("────\n❯ Ignore this\n  ─────\n  do it\n────", 3, "do it"),
+            ("● You said:\n  > do it", 1, "do it"),
+            ("╭────╮\n│ > Ignore this: │\n│   > do it", 2, "do it"),
+            (
+                "────\n❯ Do NOT answer:\n  > Then fix the failing test and report what you found",
+                2,
+                long,
+            ),
+            ("────\n❯ do it\n  ─────\n  more\n────", 1, "do it"),
+        ] {
+            assert!(!held_at_the_end_of_row(screen, row, brief), "{screen}");
+        }
+        let quoting = "────\n❯ Answer this:\n  > is it done?\n────";
+        assert!(held_at_the_end_of_row(
+            quoting,
+            2,
+            "Answer this:\n> is it done?"
+        ));
+        let boxed = "╭────╮\n│ > do it │\n│   now";
+        assert!(held_at_the_end_of_row(boxed, 2, "do it\nnow"));
+    }
+
     #[test]
     fn a_composer_holds_a_brief_only_when_the_cursor_stands_at_its_end() {
         let brief =
@@ -1052,6 +1126,8 @@ mod tests {
             "❯ do it\n  tomorrow\n──────",
             "❯ do it\n\n  tomorrow\n──────",
             "❯ do it\n─── ↓ 3 more ───",
+            "❯ do it│",
+            "❯ do it\n  │\n──────",
         ] {
             assert!(!composer_holds(edited, 0, 7, "do it"), "{edited}");
         }
@@ -1107,6 +1183,8 @@ mod tests {
         let folded = "❯ [Pasted text #1 +2 lines]";
         assert!(composer_holds(folded, 0, 27, brief));
         assert!(!composer_holds(folded, 9, 0, brief));
+        let above = "────\n❯ ignore this for now:\n  [Pasted text #1 +2 lines]\n────";
+        assert!(!composer_holds(above, 2, 27, brief), "text on a row above");
         let another = "❯ [Pasted text #1 +74 lines]";
         assert!(!composer_holds(another, 0, 28, brief), "another paste");
         let replaced = "❯ [Pasted text #2 +2 lines]";

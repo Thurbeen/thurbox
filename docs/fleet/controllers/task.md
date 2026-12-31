@@ -762,14 +762,18 @@ brief typed ──> hook reports it ──────────────�
   wait for, so the rule does not apply to it.
 - The idle time starts at the first pass that reads the agent idle. A pass
   that reads another state clears it.
-- `Submit` types no text. The runtime reads the screen, and presses Enter
-  only when the text before the cursor is the end of the brief, or Claude
-  Code's `[Pasted text #1 +N lines]` with the brief's own count of line
-  breaks. The brief is the first paste of its conversation. Claude Code gives
-  a later paste a higher number, so another paste of the same length is not
-  the brief. What is shown of the brief must match it up to the prompt sign or
-  the top border. Text after the cursor, or before or inside the brief, is an
-  edit in progress. On that screen, and on any other, it presses nothing.
+- `Submit` types no text. The runtime reads the screen, and presses Enter only
+  when the input box holds the whole brief and nothing else, with the cursor
+  at its end. The box starts at the prompt sign at the left edge of the
+  screen. Claude Code can show a long brief as `[Pasted text #1 +N lines]`;
+  Fleet accepts it with the brief's own count of line breaks. When the box
+  scrolled, its border counts the rows above, and the visible rows must be the
+  end of the brief, with 40 characters or more. Any other text in the box is
+  an edit in progress. On that screen, and on any other, it presses nothing.
+- Some edits do not show on the screen, and Enter then sends the edited text:
+  a line break where a row could wrap, blank lines, the indent of a row, and a
+  change above the visible rows. When the agent lost the brief, a person's own
+  first paste with as many line breaks looks like the brief too.
 - The brief thus reaches the agent once. When the agent took the brief and
   its hook reports late, the composer is empty, and no Enter is pressed.
 - `NeedsAttention/BriefNotTaken` says to open the Task's terminal and press

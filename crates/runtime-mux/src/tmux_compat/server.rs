@@ -2898,7 +2898,6 @@ impl<M: TmuxCompatible> PaneIo for Server<M> {
         let (Some(col), Some(row)) = (cell(0), cell(1)) else {
             return Ok(None);
         };
-        // `capture` joins wrapped lines, which would move the cursor's row.
         let row = row.to_string();
         let output = self.one_shot(
             "capture-pane (cursor row)",
