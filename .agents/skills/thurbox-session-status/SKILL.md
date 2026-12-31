@@ -87,7 +87,7 @@ confirmation, which runs `fleet keep-alive [--off] <task>`; the row shows `∞`
 after its name while `keep_alive` is true. `R` (or Restart in the menu) and Restart fresh ask
 `60_confirm` to issue `restart`, which runs `fleet restart [--fresh] <task>`
 and needs the `sessions` capability; a row that is not running or paused is
-refused before Fleet is asked. A held Task (`spec.dispatch = false`) never
+refused before Fleet is asked. A held Task (`spec.dispatch` is not `true`) never
 reads `paused · resuming`: Fleet does not resume it.
 
 The agent pane (`ui/mods/20_agent.lua`) draws such a row as its state, its

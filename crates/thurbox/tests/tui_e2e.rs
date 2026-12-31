@@ -6337,7 +6337,7 @@ fn a_stopped_lost_or_gone_session_says_so_and_why() {
     let task = |name: &str, state: &str, condition: serde_json::Value| {
         serde_json::json!({"type": "changed", "revision": 1, "object": {
             "metadata": {"name": name, "uid": format!("u-{name}")},
-            "spec": {"harness": "claude-code", "host": "local", "workspace": []},
+            "spec": {"harness": "claude-code", "host": "local", "workspace": [], "dispatch": true},
             "status": {"phase": "Briefed", "sessionState": state, "agentState": "idle",
                 "conditions": [condition]},
         }})
@@ -6892,6 +6892,60 @@ fn a_restoring_session_spins_and_a_start_sends_nothing() {
     tui.wait_for("docs-site is already being restored by Fleet");
     assert!(!tui.frame().contains("Starting"), "{}", tui.frame());
     assert!(tui.quit().success());
+}
+
+fn start_on_the_only_lost_session_answers(
+    manager_runs: bool,
+    task: serde_json::Value,
+    row: &str,
+    answer: &str,
+) {
+    let profile = Profile::new();
+    let revived = profile.root.path().join("revived");
+    fleet_after_a_reboot(&profile, manager_runs, &[task], &revived);
+    let mut tui = Tui::spawn(&profile, 40, 130);
+    tui.wait_until("the row to say what happens to it", |frame| {
+        row_of(frame, "docs-site").contains(row)
+    });
+    focus_the_list(&mut tui);
+    tui.send(b"Gs");
+    tui.wait_for(answer);
+    assert!(!tui.frame().contains("Starting"), "{}", tui.frame());
+    assert!(tui.quit().success());
+}
+
+#[test]
+fn a_start_on_a_session_that_waits_for_fleet_sends_nothing() {
+    start_on_the_only_lost_session_answers(
+        false,
+        lost_task("docs-site", "Briefed", true, window_gone()),
+        "waiting for Fleet",
+        "docs-site comes back once Fleet runs",
+    );
+}
+
+#[test]
+fn a_start_on_a_held_session_sends_nothing() {
+    start_on_the_only_lost_session_answers(
+        true,
+        lost_task("docs-site", "Briefed", false, window_gone()),
+        "held",
+        "docs-site is held: set its spec.dispatch to true first",
+    );
+}
+
+#[test]
+fn a_start_on_a_session_whose_revives_fail_sends_nothing() {
+    let failing = serde_json::json!([
+        {"type": "SessionLost", "status": "True", "reason": "WindowGone"},
+        {"type": "NeedsAttention", "status": "True", "reason": "ReviveFailed"},
+    ]);
+    start_on_the_only_lost_session_answers(
+        true,
+        lost_task("docs-site", "Briefed", true, failing),
+        "not restored",
+        "docs-site is tried again every 30 seconds while Fleet runs",
+    );
 }
 
 #[test]

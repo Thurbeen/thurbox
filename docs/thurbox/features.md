@@ -133,7 +133,7 @@ conditions (`kernel::snapshot::fleet::state_why`, published as `state_why`):
 | `Stalled=True`, any state | `stalled · <reason>`, such as `stalled · SpawnAttemptsExhausted` |
 | `Paused`, `Paused=True/Idle` | `paused · idle`: Fleet paused it after `pauseAfterMs` at rest |
 | `Paused`, `Paused=True/Requested` | `paused · on request`: `fleet pause` (thurbox's `p`) paused it |
-| `Paused=True`, `spec.dispatch` not `false`, and a resume due: `wakeRequestedAt` at or after the pause, an inbox entry to deliver, or `resumeAttempts` above 0 | `paused · resuming`: Fleet is resuming its agent |
+| `Paused=True`, `spec.dispatch` is `true`, and a resume due: `wakeRequestedAt` at or after the pause, an inbox entry to deliver, or `resumeAttempts` above 0 | `paused · resuming`: Fleet is resuming its agent |
 | `Paused`, `Paused=True/External` | `stopped · outside Fleet` |
 | `Lost`, `Gone` | the text in [after a reboot](#after-a-reboot) |
 
@@ -196,7 +196,7 @@ wins:
 |------|------------|-----|------------|
 | `Gone` | `ended` | red `✗`, `session gone · delete and recreate` | Delete it and create a new session |
 | `SessionLost=True/CannotResume` | `cannot_resume` | red `✗`, `cannot resume · delete and recreate` | Delete it and create a new session |
-| `spec.dispatch: false` | `held` | red `✗`, `held · Fleet does not restore it` | Set `spec.dispatch` to `true`; then `s` when its work is finished |
+| `spec.dispatch` is not `true` | `held` | red `✗`, `held · Fleet does not restore it` | Set `spec.dispatch` to `true`; then `s` when its work is finished |
 | `NeedsAttention/ReviveFailed` | `failing` | red `✗`, `not restored · revives fail` | Read why with `fleet doctor` and `fleet get task`; while it runs, Fleet tries again every 30 s by itself |
 | `NeedsAttention/HarnessUnknown` | `harness_unknown` | red `✗`, `cannot restore · harness unknown` | Add the harness profile, then press `s` |
 | Concluded, with no message, catch-up note or revive pending | `at_rest` | green `○`, `finished · agent not running` | Nothing; `s` brings the agent back |

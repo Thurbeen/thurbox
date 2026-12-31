@@ -866,10 +866,10 @@ pub fn row_of(link: &FleetLink, task: &Value) -> SessionRow {
         state => state,
     };
     let agent_state = status["agentState"].as_str();
-    let dispatch = if spec["dispatch"] == false {
-        Dispatch::Held
-    } else {
+    let dispatch = if spec["dispatch"] == true {
         Dispatch::On
+    } else {
+        Dispatch::Held
     };
     let repo = repo_name(&cwd, None).or_else(|| {
         spec["workspace"][0]
@@ -1124,6 +1124,27 @@ mod tests {
             );
             assert_eq!(row(false, lost(phase, none.clone())), Some(Recovery::Held));
         }
+        let recovery_of = |metadata: serde_json::Value, spec: serde_json::Value| {
+            let task = serde_json::json!({"metadata": metadata, "spec": spec,
+                "status": lost("Briefed", none.clone())});
+            row_of(&FleetLink::local("fleet"), &task).recovery
+        };
+        assert_eq!(
+            recovery_of(
+                serde_json::json!({"name": "t"}),
+                serde_json::json!({"harness": "claude", "workspace": []})
+            ),
+            Some(Recovery::Held),
+            "Fleet holds a Task whose spec names no dispatch"
+        );
+        assert_eq!(
+            recovery_of(
+                serde_json::json!({"name": "t", "deletionTimestamp": 1}),
+                serde_json::json!({"harness": "claude", "workspace": [], "dispatch": true})
+            ),
+            None,
+            "Fleet revives no Task it deletes"
+        );
         for (lost_reason, attention_reason, expected) in [
             ("CannotResume", "CannotResume", Recovery::CannotResume),
             ("WindowGone", "ReviveFailed", Recovery::Failing),
