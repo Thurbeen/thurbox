@@ -172,7 +172,7 @@ pub fn validate_spec(kind: &str, spec: &Value) -> Result<(), StoreError> {
     if s.host.trim().is_empty() {
         return Err(StoreError::Invalid("spec.host must not be empty".into()));
     }
-    if !s.brief.is_empty() && crate::signal::types_nothing(&s.brief) {
+    if !s.brief.is_empty() && s.brief.trim().is_empty() {
         return Err(StoreError::Invalid(
             "spec.brief is blank: leave it out for an interactive Task".into(),
         ));
@@ -208,7 +208,7 @@ pub fn validate_amendments(s: &TaskSpec) -> Result<(), StoreError> {
     let mut generation = 1;
     for (i, a) in s.amendments.iter().enumerate() {
         let at = format!("spec.amendments[{i}]");
-        if crate::signal::types_nothing(&a.text) {
+        if a.text.trim().is_empty() {
             return Err(StoreError::Invalid(format!("{at}.text must not be empty")));
         }
         if a.from.trim().is_empty() {
@@ -399,6 +399,41 @@ pub fn validate_spec_update(kind: &str, old: &Value, new: &Value) -> Result<(), 
         ));
     }
     Ok(())
+}
+
+pub fn validate_new_briefs(kind: &str, old: &Value, new: &Value) -> Result<(), StoreError> {
+    let known = briefs(kind, old);
+    for (at, brief) in briefs(kind, new) {
+        let is_new = !known.iter().any(|(_, b)| *b == brief);
+        if is_new && !brief.is_empty() && crate::signal::types_nothing(brief) {
+            return Err(StoreError::Invalid(format!(
+                "{at} is blank: leave it out for an interactive Task"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn briefs<'a>(kind: &str, spec: &'a Value) -> Vec<(String, &'a str)> {
+    let mut specs = match kind {
+        task::KIND => vec![("spec".to_string(), spec)],
+        cron_task::KIND | workflow::KIND => {
+            vec![("spec.template.spec".to_string(), &spec["template"]["spec"])]
+        }
+        _ => Vec::new(),
+    };
+    if kind == workflow::KIND {
+        let nodes = spec["nodes"].as_array().into_iter().flatten();
+        specs.extend(
+            nodes
+                .enumerate()
+                .map(|(i, node)| (format!("spec.nodes[{i}].spec"), &node["spec"])),
+        );
+    }
+    specs
+        .into_iter()
+        .filter_map(|(at, spec)| Some((format!("{at}.brief"), spec["brief"].as_str()?)))
+        .collect()
 }
 
 pub fn typed<T: DeserializeOwned>(kind: &str, spec: &Value) -> Result<T, StoreError> {
@@ -723,5 +758,30 @@ mod tests {
         let mut dispatched = old.clone();
         dispatched["dispatch"] = serde_json::json!(true);
         assert!(validate_spec_update(task::KIND, &old, &dispatched).is_ok());
+    }
+
+    #[test]
+    fn a_new_brief_holds_a_text_that_a_runtime_types_and_a_known_one_may_stay() {
+        let spec = |kind: &str, brief: &str| match kind {
+            task::KIND => serde_json::json!({ "brief": brief }),
+            cron_task::KIND => serde_json::json!({ "template": { "spec": { "brief": brief } } }),
+            _ => serde_json::json!({
+                "template": { "spec": {} },
+                "nodes": [{ "spec": { "brief": "Go." } }, { "spec": { "brief": brief } }],
+            }),
+        };
+        for (kind, says) in [
+            (task::KIND, "spec.brief is blank"),
+            (cron_task::KIND, "spec.template.spec.brief is blank"),
+            (workflow::KIND, "spec.nodes[1].spec.brief is blank"),
+        ] {
+            let blank = spec(kind, "\u{7}");
+            let refused = validate_new_briefs(kind, &Value::Null, &blank).unwrap_err();
+            assert!(refused.to_string().contains(says), "{refused}");
+            assert!(validate_new_briefs(kind, &blank, &blank).is_ok());
+            for fine in ["Go.", ""] {
+                assert!(validate_new_briefs(kind, &Value::Null, &spec(kind, fine)).is_ok());
+            }
+        }
     }
 }

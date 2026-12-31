@@ -133,22 +133,3 @@ fn amends_need_the_task_in_scope_a_known_uid_text_and_a_small_count() {
         .is_ok()
     );
 }
-
-#[test]
-fn an_append_or_amend_needs_a_text_that_a_runtime_types() {
-    let mut any = registration();
-    any.config.tasks = fleet_api::plugin::TaskAccess::Any;
-    let targets = BTreeMap::from([("Task/child".into(), object("Task", "child", "uid"))]);
-    let admitted =
-        |plan: Value| admit(plan, &any, &object("Issue", "one", "uid"), &targets).is_ok();
-    for (text, typed) in [
-        ("Look at the build.", true),
-        ("  ", false),
-        ("\u{7}\n", false),
-    ] {
-        let append = json!({"appends":[{"task":"child","uid":"uid","key":"k","text":text}]});
-        let amend = json!({"amends":[{"task":"child","uid":"uid","text":text,"ifGeneration":1}]});
-        assert_eq!(admitted(append), typed, "append {text:?}");
-        assert_eq!(admitted(amend), typed, "amend {text:?}");
-    }
-}

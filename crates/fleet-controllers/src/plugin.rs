@@ -114,16 +114,13 @@ pub fn admit(
     }
     for append in &plan.appends {
         target("Task", &append.task, &append.uid)?;
-        if append.key.is_empty()
-            || append.key.len() > 512
-            || fleet_api::signal::types_nothing(&append.text)
-        {
+        if append.key.is_empty() || append.key.len() > 512 || append.text.trim().is_empty() {
             return Err(refuse("appends: empty text or invalid key"));
         }
     }
     for amend in &plan.amends {
         target("Task", &amend.task, &amend.uid)?;
-        if fleet_api::signal::types_nothing(&amend.text) {
+        if amend.text.trim().is_empty() {
             return Err(refuse("amends: empty text"));
         }
     }

@@ -22,7 +22,8 @@ use fleet_api::listener::{self, Beat, ListenerStatus};
 use fleet_api::talk::{self, GatewayStatus};
 use fleet_api::task::{self, TaskStatus};
 use fleet_api::validate::{
-    validate_kind, validate_name, validate_object, validate_spec_update, validate_status,
+    validate_kind, validate_name, validate_new_briefs, validate_object, validate_spec_update,
+    validate_status,
 };
 use fleet_api::workflow;
 use fleet_api::{
@@ -922,6 +923,7 @@ impl Store for FileStore {
             }
         } else {
             validate_spec_update(kind, &obj.spec, &spec)?;
+            validate_new_briefs(kind, &obj.spec, &spec)?;
         }
         let labels = if let Some(mut labels) = labels {
             if labels.contains_key(fleet_api::plugin::CREATOR) {
@@ -1959,6 +1961,7 @@ impl FileStore {
 
     fn insert(&self, mut obj: Object, creator: Option<&str>) -> Result<Object, StoreError> {
         self.validate(&obj)?;
+        validate_new_briefs(&obj.kind, &Value::Null, &obj.spec)?;
         let m = &obj.metadata;
         if !m.uid.is_empty()
             || m.generation != 0
