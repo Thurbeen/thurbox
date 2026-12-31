@@ -155,15 +155,12 @@ fn use_grant(
     spec.env.extend(opened.env.clone());
     for spellings in [["NO_PROXY", "no_proxy"], ["no_proxy", "NO_PROXY"]] {
         let of_the_service = spellings.iter().find_map(|name| opened.env.get(*name));
-        let mut hosts = of_the_service
+        let hosts = of_the_service
             .cloned()
             .or_else(|| spellings.iter().find_map(|name| std::env::var(name).ok()))
             .unwrap_or_default();
-        if !hosts.is_empty() {
-            hosts.push(',');
-        }
         spec.env
-            .push((spellings[0].into(), format!("{hosts}127.0.0.1")));
+            .push((spellings[0].into(), with_this_machine(&hosts)));
     }
     let code = fleet_exec::in_the_foreground(&spec)
         .map_err(|e| fail(format!("could not start {}: {e}", argv[0])))?;
@@ -278,4 +275,12 @@ pub fn only_a_person(what: &str) -> Result<(), Failure> {
         message: format!("{what} is refused inside a Task"),
         hint: Some("a person runs it, in a terminal outside the Task".into()),
     })
+}
+
+fn with_this_machine(hosts_without_proxy: &str) -> String {
+    match hosts_without_proxy.trim() {
+        "" => "127.0.0.1".into(),
+        "*" => "*".into(),
+        hosts => format!("{hosts},127.0.0.1"),
+    }
 }

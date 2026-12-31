@@ -922,7 +922,7 @@ env = { SHOP_URL = "{url}", SHOP_TOKEN = "held-by-fleet" }
 - The command also gets the address in `FLEET_GRANT_URL`. Fleet adds
   `127.0.0.1` to the `NO_PROXY` of `env`, or else to the one that the command
   inherits. It does the same for `no_proxy`. When only one of the two is
-  set, both get its list.
+  set, both get its list. A list that is only `*` stays as it is.
 - To reach an `https` service, the broker uses the proxy in the environment of
   `fleet up`.
 - Some tools do not start without a token. Give them any text, as

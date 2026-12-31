@@ -12,7 +12,13 @@ const MASK: u8 = b'*';
 const BYTES_OF_A_BASE64_GROUP: usize = 3;
 const STARTS_OF_AN_ESCAPE: &[u8] = b"%&\\+";
 const MOST_DIGITS_OF_AN_HTML_NUMBER: usize = 7;
-const LONGEST_SPELLING_OF_A_BYTE: usize = "&#x".len() + MOST_DIGITS_OF_AN_HTML_NUMBER + ";".len();
+const NAMES_IN_HTML: &[(u8, &[u8])] = &[
+    (b'&', b"&amp;"),
+    (b'<', b"&lt;"),
+    (b'>', b"&gt;"),
+    (b'"', b"&quot;"),
+    (b'\'', b"&apos;"),
+];
 
 #[derive(Clone)]
 pub struct Forms {
@@ -45,17 +51,15 @@ impl Forms {
 
     fn longest_at_the_start_of(&self, text: &[u8]) -> Found {
         let mut longest = Found::default();
-        let mut known_starts = [None; 256];
+        let starts = readings(text, &mut longest.may_go_on);
         for form in self.all.iter() {
-            let first = form[0];
-            let can_start = *known_starts[usize::from(first)]
-                .get_or_insert_with(|| can_start_with(first, text));
-            if !can_start {
-                continue;
+            for (byte, length) in &starts {
+                if *byte == form[0] {
+                    let found = spelled_after(text, *length, &form[1..]);
+                    longest.length = longest.length.max(found.length);
+                    longest.may_go_on |= found.may_go_on;
+                }
             }
-            let found = spelled_at_the_start_of(text, form);
-            longest.length = longest.length.max(found.length);
-            longest.may_go_on |= found.may_go_on;
         }
         longest
     }
@@ -98,26 +102,28 @@ struct Found {
     may_go_on: bool,
 }
 
-fn can_start_with(byte: u8, text: &[u8]) -> bool {
-    text.len() < LONGEST_SPELLING_OF_A_BYTE || !spellings(byte, text, &mut false).is_empty()
-}
-
-fn spelled_at_the_start_of(text: &[u8], form: &[u8]) -> Found {
+fn spelled_after(text: &[u8], start: usize, form: &[u8]) -> Found {
     let mut may_go_on = false;
-    let mut ends = spellings(form[0], text, &mut may_go_on);
-    for byte in &form[1..] {
-        if ends.is_empty() {
-            break;
-        }
+    let mut ends = vec![start];
+    for byte in form {
         let mut next = Vec::new();
         for end in ends {
-            for length in spellings(*byte, &text[end..], &mut may_go_on) {
-                if !next.contains(&(end + length)) {
+            if let Some(read) = text.get(end).filter(|b| !STARTS_OF_AN_ESCAPE.contains(b)) {
+                if read == byte && !next.contains(&(end + 1)) {
+                    next.push(end + 1);
+                }
+                continue;
+            }
+            for (read, length) in readings(&text[end..], &mut may_go_on) {
+                if read == *byte && !next.contains(&(end + length)) {
                     next.push(end + length);
                 }
             }
         }
         ends = next;
+        if ends.is_empty() {
+            break;
+        }
     }
     Found {
         length: ends.into_iter().max().unwrap_or(0),
@@ -125,89 +131,68 @@ fn spelled_at_the_start_of(text: &[u8], form: &[u8]) -> Found {
     }
 }
 
-fn spellings(byte: u8, text: &[u8], may_go_on: &mut bool) -> Vec<usize> {
+fn readings(text: &[u8], may_go_on: &mut bool) -> Vec<(u8, usize)> {
     let Some(first) = text.first() else {
         *may_go_on = true;
         return Vec::new();
     };
-    if !STARTS_OF_AN_ESCAPE.contains(first) {
-        return if *first == byte { vec![1] } else { Vec::new() };
-    }
-    let mut lengths = Vec::new();
-    let mut as_written = |spelling: &[u8]| {
-        if text.starts_with(spelling) {
-            lengths.push(spelling.len());
-        } else if spelling.starts_with(text) {
-            *may_go_on = true;
+    let mut readings = vec![(*first, 1)];
+    match first {
+        b'+' => readings.push((b' ', 1)),
+        b'%' => readings.extend(number(text, "%", 16, 2..=2, "", may_go_on)),
+        b'\\' => {
+            match text.get(1) {
+                None => *may_go_on = true,
+                Some(next) if next.is_ascii_punctuation() => readings.push((*next, 2)),
+                Some(_) => {}
+            }
+            readings.extend(number(text, "\\u", 16, 4..=4, "", may_go_on));
+            readings.extend(number(text, "\\x", 16, 2..=2, "", may_go_on));
         }
-    };
-    as_written(&[byte]);
-    if byte.is_ascii_punctuation() {
-        as_written(&[b'\\', byte]);
-    }
-    match byte {
-        b' ' => as_written(b"+"),
-        b'&' => as_written(b"&amp;"),
-        b'<' => as_written(b"&lt;"),
-        b'>' => as_written(b"&gt;"),
-        b'"' => as_written(b"&quot;"),
-        b'\'' => as_written(b"&apos;"),
+        b'&' => {
+            for (byte, name) in NAMES_IN_HTML {
+                if text.starts_with(name) {
+                    readings.push((*byte, name.len()));
+                } else {
+                    *may_go_on |= name.starts_with(text);
+                }
+            }
+            let digits = 1..=MOST_DIGITS_OF_AN_HTML_NUMBER;
+            readings.extend(number(text, "&#", 10, digits.clone(), ";", may_go_on));
+            readings.extend(number(text, "&#x", 16, digits.clone(), ";", may_go_on));
+            readings.extend(number(text, "&#X", 16, digits, ";", may_go_on));
+        }
         _ => {}
     }
-    for number in [
-        Number::of("%", 16, 2..=2, ""),
-        Number::of("\\u", 16, 4..=4, ""),
-        Number::of("\\x", 16, 2..=2, ""),
-        Number::of("&#", 10, 1..=MOST_DIGITS_OF_AN_HTML_NUMBER, ";"),
-        Number::of("&#x", 16, 1..=MOST_DIGITS_OF_AN_HTML_NUMBER, ";"),
-        Number::of("&#X", 16, 1..=MOST_DIGITS_OF_AN_HTML_NUMBER, ";"),
-    ] {
-        lengths.extend(number.length_of(byte, text, may_go_on));
-    }
-    lengths
+    readings
 }
 
-struct Number {
-    before: &'static str,
+fn number(
+    text: &[u8],
+    before: &str,
     radix: u32,
     digits: RangeInclusive<usize>,
-    after: &'static str,
-}
-
-impl Number {
-    fn of(
-        before: &'static str,
-        radix: u32,
-        digits: RangeInclusive<usize>,
-        after: &'static str,
-    ) -> Number {
-        Number {
-            before,
-            radix,
-            digits,
-            after,
-        }
+    after: &str,
+    may_go_on: &mut bool,
+) -> Option<(u8, usize)> {
+    let Some(rest) = text.strip_prefix(before.as_bytes()) else {
+        *may_go_on |= before.as_bytes().starts_with(text);
+        return None;
+    };
+    let most = *digits.end();
+    let is_digit = |b: &&u8| char::from(**b).is_digit(radix);
+    let count = rest.iter().take(most).take_while(is_digit).count();
+    let (number, rest) = rest.split_at(count);
+    if rest.is_empty() && (count < most || !after.is_empty()) {
+        *may_go_on = true;
+        return None;
     }
-
-    fn length_of(&self, byte: u8, text: &[u8], may_go_on: &mut bool) -> Option<usize> {
-        let Some(rest) = text.strip_prefix(self.before.as_bytes()) else {
-            *may_go_on |= self.before.as_bytes().starts_with(text);
-            return None;
-        };
-        let most = *self.digits.end();
-        let is_digit = |b: &&u8| char::from(**b).is_digit(self.radix);
-        let count = rest.iter().take(most).take_while(is_digit).count();
-        let (digits, rest) = rest.split_at(count);
-        if rest.is_empty() && (count < most || !self.after.is_empty()) {
-            *may_go_on = true;
-            return None;
-        }
-        let digits = std::str::from_utf8(digits).ok()?;
-        let is_the_byte = self.digits.contains(&count)
-            && u32::from_str_radix(digits, self.radix) == Ok(u32::from(byte))
-            && rest.starts_with(self.after.as_bytes());
-        is_the_byte.then_some(self.before.len() + count + self.after.len())
+    if !digits.contains(&count) || !rest.starts_with(after.as_bytes()) {
+        return None;
     }
+    let number = std::str::from_utf8(number).ok()?;
+    let byte = u8::try_from(u32::from_str_radix(number, radix).ok()?).ok()?;
+    Some((byte, before.len() + count + after.len()))
 }
 
 fn packed_inside(value: &str) -> Vec<String> {
