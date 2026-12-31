@@ -236,9 +236,16 @@ When anything was written to the object since, a message in the inbox for
 example, it deletes nothing and exits 5. The program reads the object again and
 decides again. The flag does not go with `--now`.
 
+Once the object is marked, `fleet send` and `fleet amend` to that Task are
+refused with exit 1 and `is being deleted`. Nothing enters the Task's inbox
+between the mark and the release. A chat message in its thread stays in the
+Conversation.
+
 The flag says that the object is unchanged, not that nobody needs it. It does
-not see what no controller has written to the Task yet: a child's result, a
-forge comment, or a turn that just started.
+not see what no controller has written to the Task yet: a child's result, a new
+child Task, a forge comment, a chat message, or a turn that just started. A
+message that already waited in the inbox when the program read the Task is not a
+change either.
 
 Neither the bound nor `--now` applies when a spawn was attempted, no session
 is recorded, and Fleet cannot read the session lookup. Unknown is not absence.

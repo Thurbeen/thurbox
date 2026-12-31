@@ -63,7 +63,9 @@ fn a_delete_if_unchanged_keeps_a_task_that_got_a_message_since_it_was_read() {
     env.fleet(&["delete", "task", "t1", "--if-unchanged", &version(&env)])
         .ok()
         .stdout_has("marked for deletion");
-    env.fleet(&["send", "t1", "Too late."]).code(1);
+    env.fleet(&["send", "t1", "Too late."])
+        .code(1)
+        .stderr_has("being deleted");
 }
 
 #[test]
@@ -80,7 +82,11 @@ fn a_delete_if_unchanged_keeps_a_board_that_got_an_event_and_a_task_made_again()
     .ok();
     env.fleet(&["delete", "board", "ci", "--if-unchanged", &seen])
         .code(5);
-    env.fleet(&["get", "board", "ci"]).ok();
+    let read = env.fleet(&["get", "board", "ci"]).ok().json();
+    let seen = read["metadata"]["resourceVersion"].to_string();
+    env.fleet(&["delete", "board", "ci", "--if-unchanged", &seen])
+        .ok();
+    env.fleet(&["get", "board", "ci"]).code(3);
 
     let seen = env.get("t1")["metadata"]["resourceVersion"].to_string();
     delete_and_release(&env);
@@ -93,6 +99,9 @@ fn a_delete_if_unchanged_keeps_a_board_that_got_an_event_and_a_task_made_again()
 #[test]
 fn a_delete_if_unchanged_does_not_go_with_now() {
     let env = session_env("delete-if-unchanged-now");
+    env.fleet(&["delete", "--help"])
+        .ok()
+        .stdout_has("--if-unchanged <RESOURCE_VERSION>");
     env.fleet(&["delete", "task", "t1", "--now", "--if-unchanged", "1"])
         .code(2);
     assert!(env.get("t1")["metadata"]["deletionTimestamp"].is_null());
