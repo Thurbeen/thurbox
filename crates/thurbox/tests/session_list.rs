@@ -9,7 +9,7 @@ use thurbox::kernel::events::Event;
 use thurbox::kernel::host::{Click, KeyPress, LuaHost, Published, RenderContext};
 use thurbox::kernel::paint::{render as paint_node, PlaceholderSurfaces};
 use thurbox::kernel::registry::{Registry, Value};
-use thurbox::kernel::snapshot::{GitState, HostRow, SessionRow, Snapshot, StatusSource};
+use thurbox::kernel::snapshot::{Doing, GitState, HostRow, SessionRow, Snapshot, StatusSource};
 use thurbox::kernel::terminal::AgentMeta;
 use thurbox::kernel::theme::Themes;
 use thurbox::session::SessionState;
@@ -53,6 +53,7 @@ fn row(id: &str, name: &str) -> SessionRow {
         meta: Default::default(),
         deleting: None,
         state_why: None,
+        doing: None,
         keep_alive: false,
         status_source: None,
     }
@@ -1894,6 +1895,46 @@ fn the_terminal_title_stays_visible_and_aligns_on_wide_panels() {
     assert_eq!(column("Writing tests"), column("Reviewing"), "{wide:#?}");
     assert!(column("Writing tests") > column("beta-longer-name") + 16);
     assert!(!wide.iter().any(|line| line.contains('✳')), "{wide:#?}");
+}
+
+#[test]
+fn a_workers_own_line_is_drawn_before_its_terminal_title() {
+    let host = host();
+    let mut alpha = row("alpha", "alpha");
+    alpha.doing = Some(Doing {
+        text: "Writing the failing test".into(),
+        since_ms: None,
+    });
+    let mut gamma = row("gamma", "gamma");
+    gamma.state_why = Some("paused · idle".into());
+    gamma.doing = Some(Doing {
+        text: "Waiting for CI".into(),
+        since_ms: Some(0),
+    });
+    let world = Snapshot {
+        sessions: vec![alpha, row("beta", "beta"), gamma],
+        taken_at_ms: 7_200_000,
+        ..Snapshot::default()
+    };
+    let meta = with_activity(&world, &[("alpha", "✳ Export"), ("beta", "✳ Import")]);
+    publish_full(
+        &host,
+        &world,
+        &with_settings(&host, &[("show_window_title", true)]),
+        &[],
+        &Themes::load(None),
+        &meta,
+    );
+    let frame = frame_at(&host, 60, 7);
+    assert!(
+        frame[3].contains("○ Export  Writing the failing test"),
+        "the title setting still draws the title: {frame:#?}"
+    );
+    assert!(frame[4].contains("○ Import"), "{frame:#?}");
+    assert!(
+        frame[5].contains("paused · idle · Waiting for CI (2h ago)"),
+        "{frame:#?}"
+    );
 }
 
 #[test]

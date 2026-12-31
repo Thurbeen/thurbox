@@ -588,13 +588,19 @@ The controller acts on a request once:
 - After `Unsupported` or `RestartFailed`, a fresh restart gives back the
   conversation it moved to `status.retiredConversation`
   (`status.restartRetired`): no new conversation started. A conversation
-  that an earlier restart retired stays retired.
+  that an earlier restart retired stays retired. It also gives back the line
+  on what the worker does now (`status.restartRetiredDoing`), unless the
+  worker wrote a later one. The controller does this before it revives a
+  lost session, so the revive resumes that conversation.
 - A lost answer sets `Restarted=Unknown/RestartUnconfirmed`. The agent may
   run, or may be stopped. A stopped session reads `Paused=True/External`,
   and the next inbox entry or wake resumes it. After a fresh restart, the
   first report of a conversation, other than a retired one, sets
   `Restarted=True/Fresh` and owes the catch-up note.
 - In each case, run `fleet restart` again to ask for another restart.
+- A request made during a restart waits for the pass after the one that reads
+  the answer. Without `--fresh`, it then resumes the conversation that the
+  restarted agent has reported, if there is one.
 
 A pending request waits while the session is lost or gone, and while the
 Task is held.
@@ -606,7 +612,10 @@ reports its state. Each spawn gets `FLEET_SIGNAL_FILE` in its environment:
 `<data dir>/signals/<session key>.jsonl` for a session on this machine. The
 agent's [harness profile](#harness-profiles) installs hooks that run
 `fleet signal <state>`, which appends one JSON line to that file and does
-nothing when the variable is unset:
+nothing when the variable is unset. The worker itself runs
+`fleet signal doing "TEXT"`
+([what the worker does now](../resources/session.md#what-the-worker-does-now)).
+The hooks report these states:
 
 | State | Claude Code hook | Codex | Means |
 | --- | --- | --- | --- |

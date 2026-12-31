@@ -364,6 +364,8 @@
 ---@field worktrees integer
 ---@field repos string[]
 ---@field activity? string What the agent said about itself.
+---@field doing? string What a Fleet session's worker does now: the line it last gave `fleet signal doing`.
+---@field doing_since_ms? integer When Fleet first read that line, in ms since the epoch.
 ---@field notification? string
 ---@field meta? table<string, string> The session's `ui.*` meta keys, by full key (`meta["ui.note"]`). Untrusted text anyone with the CLI can write: one line, control and invisible characters stripped, at most 256 characters, 32 keys. Absent when it has none.
 ---@field display_order integer

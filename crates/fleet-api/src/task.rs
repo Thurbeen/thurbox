@@ -339,6 +339,10 @@ impl Phase {
     ];
 }
 
+fn is_no_line(seq: &u64) -> bool {
+    *seq == 0
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TaskStatus {
@@ -358,6 +362,10 @@ pub struct TaskStatus {
     pub agent_state: Option<AgentState>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub activity: Option<crate::screen::AgentActivity>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doing: Option<crate::signal::Doing>,
+    #[serde(default, skip_serializing_if = "is_no_line")]
+    pub retired_doing: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conversation: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -408,6 +416,8 @@ pub struct TaskStatus {
     pub retired_conversation: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub restart_retired: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restart_retired_doing: Option<crate::signal::Doing>,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub catch_ups: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]

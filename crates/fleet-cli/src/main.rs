@@ -9,6 +9,7 @@ mod service;
 mod supervisor;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsStr;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -387,7 +388,7 @@ enum Command {
         json: bool,
     },
     #[command(
-        about = "Report the agent's state from its own hook: appends to the file Fleet passed the session as FLEET_SIGNAL_FILE, and does nothing outside a session Fleet started"
+        about = "Report the agent's state from its own hook, or, with `doing TEXT`, what the worker does now in one short line: appends to the file Fleet passed the session as FLEET_SIGNAL_FILE, and does nothing outside a session Fleet started"
     )]
     Signal {
         state: SignalState,
@@ -397,7 +398,7 @@ enum Command {
         #[arg(long)]
         harness: Option<String>,
         #[arg(
-            help = "The hook's JSON, when it passes it as an argument; otherwise it is read from stdin when stdin is not a terminal"
+            help = "The hook's JSON, when it passes it as an argument; otherwise it is read from stdin when stdin is not a terminal. For `doing`, the line, which replaces the last one"
         )]
         payload: Option<String>,
     },
@@ -598,6 +599,7 @@ enum SignalState {
     Blocked,
     Idle,
     Prompt,
+    Doing,
 }
 
 #[derive(Debug, Subcommand)]
@@ -2039,6 +2041,7 @@ fn cmd_signal(
         SignalState::Blocked => State::Blocked,
         SignalState::Idle => State::Idle,
         SignalState::Prompt => State::Prompt,
+        SignalState::Doing => return cmd_doing(&file, payload),
     };
     let text = match payload {
         Some(p) => p.to_string(),
@@ -2080,14 +2083,28 @@ fn cmd_signal(
         ..Signal::from_hook_with(now, state, payload.as_ref(), &fields)
     }
     .with_login_failure(&login, payload.as_ref());
-    let on_place = file.to_string_lossy().starts_with("~/");
-    let file = fleet_runtime::signals::expand_home(Path::new(&file));
+    let file = writable_signal_file(&file)?;
+    fleet_runtime::signals::append(&file, &signal)
+        .map_err(|e| fail(format!("{}: {e}", file.display())))
+}
+
+fn cmd_doing(file: &OsStr, line: Option<&str>) -> Result<(), Failure> {
+    let line =
+        line.ok_or_else(|| fail("say what you do now, in one line: fleet signal doing \"TEXT\""))?;
+    let doing = fleet_api::signal::doing_text(line)?;
+    let file = writable_signal_file(file)?;
+    fleet_runtime::signals::append_doing(&file, doing)
+        .map_err(|e| fail(format!("{}: {e}", file.display())))
+}
+
+fn writable_signal_file(named: &OsStr) -> Result<PathBuf, Failure> {
+    let on_place = named.to_string_lossy().starts_with("~/");
+    let file = fleet_runtime::signals::expand_home(Path::new(named));
     if on_place && let Some(dir) = file.parent() {
         fleet_runtime::events::create_private_dir_all(dir)
             .map_err(|e| fail(format!("{}: {e}", dir.display())))?;
     }
-    fleet_runtime::signals::append(&file, &signal)
-        .map_err(|e| fail(format!("{}: {e}", file.display())))
+    Ok(file)
 }
 
 fn cmd_signal_read(length: bool, file: &Path, since: Option<u64>) -> Result<(), Failure> {
@@ -4620,13 +4637,23 @@ fn cmd_list(store: &dyn Store, kind: &str, json_out: bool) -> Result<(), Failure
         print_json(&serde_json::to_value(&objs).map_err(|e| fail(e.to_string()))?);
         return Ok(());
     }
-    println!("{:<40} {:<11} GENERATION", "NAME", "PHASE");
+    let tasks = kind == fleet_api::task::KIND;
+    let last_column = if tasks {
+        "GENERATION  DOING"
+    } else {
+        "GENERATION"
+    };
+    println!("{:<40} {:<11} {last_column}", "NAME", "PHASE");
     for o in &objs {
         let phase = o.status.get("phase").and_then(Value::as_str).unwrap_or("-");
-        println!(
-            "{:<40} {:<11} {}",
-            o.metadata.name, phase, o.metadata.generation
+        let row = format!(
+            "{:<40} {:<11} {:<10}  {}",
+            o.metadata.name,
+            phase,
+            o.metadata.generation,
+            o.status["doing"]["text"].as_str().unwrap_or_default()
         );
+        println!("{}", row.trim_end());
     }
     Ok(())
 }
@@ -4757,6 +4784,7 @@ fn status_summary(obj: &Object) -> Value {
         for k in [
             "session",
             "sessionState",
+            "doing",
             "workspace",
             "execution",
             "brief",
@@ -4885,6 +4913,9 @@ fn print_status(s: &Value) {
             s["session"]["host"].as_str().unwrap_or("-"),
             s["sessionState"].as_str().unwrap_or("(not yet observed)")
         );
+    }
+    if let Some(text) = s["doing"]["text"].as_str() {
+        println!("doing {text}");
     }
     if let Some(dir) = s["workspace"]["dirs"][0].as_str() {
         println!(

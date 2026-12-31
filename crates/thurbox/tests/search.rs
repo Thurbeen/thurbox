@@ -46,6 +46,7 @@ fn row(id: &str, name: &str, agent: &str, branch: &str) -> SessionRow {
         meta: Default::default(),
         deleting: None,
         state_why: None,
+        doing: None,
         keep_alive: false,
         status_source: None,
     }
@@ -1095,6 +1096,7 @@ fn many_row(n: usize) -> SessionRow {
         meta: Default::default(),
         deleting: None,
         state_why: None,
+        doing: None,
         keep_alive: false,
         status_source: None,
     }

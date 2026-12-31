@@ -1471,6 +1471,10 @@ or `Gone` has no `agentState`: what its agent last said is cleared, since
 no agent runs. TaskController is its only writer.
 `status.activity.source` says which source set `agentState`
 ([agent state](#agent-state)).
+A `doing` line in the file holds no state. TaskController writes the last
+one to `status.doing`, after the [secret check](secrets.md), and clears it on
+a current result or a fresh restart
+([what the worker does now](resources/session.md#what-the-worker-does-now)).
 `e2e_signal` covers state, an interactive session and pause,
 `e2e_delivery_proof` the prompt proof, and `e2e_harness` the profiles' argv
 and resume.

@@ -9,8 +9,8 @@ use std::time::Duration;
 use serde_json::Value;
 
 use super::{
-    repo_name, AgentRow, Deleting, FleetRow, FleetState, HostRow, SessionRow, SnapshotSource,
-    SourceRead, StatusSource,
+    repo_name, AgentRow, Deleting, Doing, FleetRow, FleetState, HostRow, SessionRow,
+    SnapshotSource, SourceRead, StatusSource,
 };
 use crate::fleet_link::FleetLink;
 use crate::session::SessionState;
@@ -929,6 +929,10 @@ pub fn row_of(link: &FleetLink, task: &Value) -> SessionRow {
                     }),
             }),
         keep_alive: spec["keepAlive"] == true,
+        doing: text(&status["doing"]["text"]).map(|text| Doing {
+            text,
+            since_ms: status["doing"]["at"].as_i64(),
+        }),
         state_why: state_why(
             session_state,
             status,
@@ -1572,11 +1576,19 @@ mod tests {
                 "metadata": {"name": "t"},
                 "spec": {"harness": "codex", "host": "local", "workspace": []},
                 "status": {"sessionState": session_state, "agentState": "attention",
-                           "activity": {"source": "screen", "rule": "codex/action-required", "at": 7}},
+                           "activity": {"source": "screen", "rule": "codex/action-required", "at": 7},
+                           "doing": {"text": "Writing the failing test", "at": 7}},
             })
         };
         let row = row_of(&FleetLink::local("fleet"), &task("Running"));
         assert_eq!(row.status, SessionState::Blocked);
+        assert_eq!(
+            row.doing,
+            Some(Doing {
+                text: "Writing the failing test".into(),
+                since_ms: Some(7),
+            })
+        );
         assert_eq!(
             row.status_source,
             Some(StatusSource {
