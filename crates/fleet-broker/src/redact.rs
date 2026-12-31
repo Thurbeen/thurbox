@@ -1,3 +1,4 @@
+use std::ops::RangeInclusive;
 use std::sync::Arc;
 
 use base64::Engine;
@@ -9,6 +10,8 @@ use crate::SHORTEST_VALUE;
 
 const MASK: u8 = b'*';
 const BYTES_OF_A_BASE64_GROUP: usize = 3;
+const STARTS_OF_AN_ESCAPE: &[u8] = b"%&\\+";
+const MOST_DIGITS_OF_AN_HTML_NUMBER: usize = 7;
 
 #[derive(Clone)]
 pub struct Forms {
@@ -20,14 +23,14 @@ impl Forms {
     pub fn of(value: &str) -> Forms {
         let mut forms = Vec::new();
         for text in std::iter::once(value.to_string()).chain(packed_inside(value)) {
-            let written = written_forms(&text).into_iter();
-            forms.extend(written.map(|f| Zeroizing::new(f.into_bytes())));
+            let packed = packed_forms(&text).into_iter().chain([text]);
+            forms.extend(packed.map(|f| Zeroizing::new(f.into_bytes())));
         }
         forms.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
         forms.dedup();
         let mut first_bytes = [false; 256];
-        for form in &forms {
-            first_bytes[usize::from(form[0])] = true;
+        for byte in forms.iter().map(|form| &form[0]).chain(STARTS_OF_AN_ESCAPE) {
+            first_bytes[usize::from(*byte)] = true;
         }
         Forms {
             all: Arc::new(forms),
@@ -39,18 +42,18 @@ impl Forms {
         self.first_bytes[usize::from(byte)]
     }
 
-    pub fn mask(&self, text: &mut [u8]) {
-        let mut at = 0;
-        while at < text.len() {
-            if !self.starts(text[at]) {
-                at += 1;
-                continue;
-            }
-            let found = self.all.iter().find(|form| text[at..].starts_with(form));
-            let length = found.map_or(0, |form| form.len());
-            text[at..at + length].fill(MASK);
-            at += length.max(1);
+    fn longest_at_the_start_of(&self, text: &[u8]) -> Found {
+        let mut longest = Found::default();
+        for form in self.all.iter() {
+            let found = spelled_at_the_start_of(text, form);
+            longest.length = longest.length.max(found.length);
+            longest.may_go_on |= found.may_go_on;
         }
+        longest
+    }
+
+    pub fn mask(&self, text: &mut [u8]) {
+        self.mask_until(text, |_| false);
     }
 
     pub fn masked(&self, text: &str) -> String {
@@ -60,24 +63,128 @@ impl Forms {
     }
 
     fn mask_what_is_whole(&self, text: &mut [u8]) -> usize {
+        self.mask_until(text, |found| found.may_go_on)
+    }
+
+    fn mask_until(&self, text: &mut [u8], stops: impl Fn(&Found) -> bool) -> usize {
         let mut at = 0;
         while at < text.len() {
             if !self.starts(text[at]) {
                 at += 1;
                 continue;
             }
-            let left = &text[at..];
-            let may_go_on =
-                |form: &Zeroizing<Vec<u8>>| form.len() > left.len() && form.starts_with(left);
-            if self.all.iter().any(may_go_on) {
+            let found = self.longest_at_the_start_of(&text[at..]);
+            if stops(&found) {
                 break;
             }
-            let found = self.all.iter().find(|form| left.starts_with(form));
-            let length = found.map_or(0, |form| form.len());
-            text[at..at + length].fill(MASK);
-            at += length.max(1);
+            text[at..at + found.length].fill(MASK);
+            at += found.length.max(1);
         }
         at
+    }
+}
+
+#[derive(Default)]
+struct Found {
+    length: usize,
+    may_go_on: bool,
+}
+
+fn spelled_at_the_start_of(text: &[u8], form: &[u8]) -> Found {
+    let mut may_go_on = false;
+    let mut ends = spellings(form[0], text, &mut may_go_on);
+    for byte in &form[1..] {
+        let mut next = Vec::new();
+        for end in ends {
+            for length in spellings(*byte, &text[end..], &mut may_go_on) {
+                if !next.contains(&(end + length)) {
+                    next.push(end + length);
+                }
+            }
+        }
+        ends = next;
+    }
+    Found {
+        length: ends.into_iter().max().unwrap_or(0),
+        may_go_on,
+    }
+}
+
+fn spellings(byte: u8, text: &[u8], may_go_on: &mut bool) -> Vec<usize> {
+    let mut lengths = Vec::new();
+    let mut as_written = |spelling: &[u8]| {
+        if text.starts_with(spelling) {
+            lengths.push(spelling.len());
+        } else if spelling.starts_with(text) {
+            *may_go_on = true;
+        }
+    };
+    as_written(&[byte]);
+    if byte.is_ascii_punctuation() {
+        as_written(&[b'\\', byte]);
+    }
+    match byte {
+        b' ' => as_written(b"+"),
+        b'&' => as_written(b"&amp;"),
+        b'<' => as_written(b"&lt;"),
+        b'>' => as_written(b"&gt;"),
+        b'"' => as_written(b"&quot;"),
+        b'\'' => as_written(b"&apos;"),
+        _ => {}
+    }
+    for number in [
+        Number::of("%", 16, 2..=2, ""),
+        Number::of("\\u", 16, 4..=4, ""),
+        Number::of("\\x", 16, 2..=2, ""),
+        Number::of("&#", 10, 1..=MOST_DIGITS_OF_AN_HTML_NUMBER, ";"),
+        Number::of("&#x", 16, 1..=MOST_DIGITS_OF_AN_HTML_NUMBER, ";"),
+        Number::of("&#X", 16, 1..=MOST_DIGITS_OF_AN_HTML_NUMBER, ";"),
+    ] {
+        lengths.extend(number.length_of(byte, text, may_go_on));
+    }
+    lengths
+}
+
+struct Number {
+    before: &'static str,
+    radix: u32,
+    digits: RangeInclusive<usize>,
+    after: &'static str,
+}
+
+impl Number {
+    fn of(
+        before: &'static str,
+        radix: u32,
+        digits: RangeInclusive<usize>,
+        after: &'static str,
+    ) -> Number {
+        Number {
+            before,
+            radix,
+            digits,
+            after,
+        }
+    }
+
+    fn length_of(&self, byte: u8, text: &[u8], may_go_on: &mut bool) -> Option<usize> {
+        let Some(rest) = text.strip_prefix(self.before.as_bytes()) else {
+            *may_go_on |= self.before.as_bytes().starts_with(text);
+            return None;
+        };
+        let most = *self.digits.end();
+        let is_digit = |b: &&u8| char::from(**b).is_digit(self.radix);
+        let count = rest.iter().take(most).take_while(is_digit).count();
+        let (digits, rest) = rest.split_at(count);
+        if rest.is_empty() && (count < most || !self.after.is_empty()) {
+            *may_go_on = true;
+            return None;
+        }
+        let digits = std::str::from_utf8(digits).ok()?;
+        let is_the_byte = self.digits.contains(&count)
+            && u32::from_str_radix(digits, self.radix) == Ok(u32::from(byte))
+            && rest.starts_with(self.after.as_bytes());
+        is_the_byte.then_some(self.before.len() + count + self.after.len())
     }
 }
 
@@ -100,39 +207,8 @@ fn packed_inside(value: &str) -> Vec<String> {
         .collect()
 }
 
-fn written_forms(value: &str) -> Vec<String> {
-    let percent = |all: bool, lower: bool| -> String {
-        let one = |b: u8| match b {
-            b if !all && (b.is_ascii_alphanumeric() || b"-_.~".contains(&b)) => {
-                char::from(b).to_string()
-            }
-            b if lower => format!("%{b:02x}"),
-            b => format!("%{b:02X}"),
-        };
-        value.bytes().map(one).collect()
-    };
-    let json = value.replace('\\', "\\\\").replace('"', "\\\"");
-    let html = value
-        .replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;");
-    let go_json = json
-        .replace('&', "\\u0026")
-        .replace('<', "\\u003c")
-        .replace('>', "\\u003e");
-    let mut forms = vec![
-        value.to_string(),
-        json.replace('/', "\\/"),
-        json,
-        html.replace('"', "&quot;").replace('\'', "&#39;"),
-        html.replace('"', "&#34;").replace('\'', "&#39;"),
-        html,
-        percent(false, false),
-        percent(false, true),
-        percent(true, false),
-        percent(true, true),
-        go_json,
-    ];
+fn packed_forms(value: &str) -> Vec<String> {
+    let mut forms = Vec::new();
     for bytes_before in 0..BYTES_OF_A_BASE64_GROUP {
         for engine in [&STANDARD, &URL_SAFE] {
             forms.extend(inside_base64(engine, bytes_before, value));
@@ -224,13 +300,53 @@ mod tests {
     #[test]
     fn the_usual_encodings_of_a_value_are_masked_wherever_they_are_split() {
         let value = "a\"b/c\\d+e=<&>'f";
-        for form in written_forms(value) {
+        for form in [
+            r#"a"b/c\d+e=<&>'f"#,
+            r#"a\"b/c\\d+e=<&>'f"#,
+            r#"a\"b\/c\\d+e=<&>'f"#,
+            r#"a\"b/c\\d+e=\u003c\u0026\u003e'f"#,
+            r#"a\u0022b\u002Fc\u005Cd\u002Be\u003D\u003C\u0026\u003E\u0027f"#,
+            r#"a\x22b/c\\d+e=\x3c\x26\x3e\'f"#,
+            r#"a"b/c\d+e=&lt;&amp;&gt;'f"#,
+            r#"a&quot;b/c\d+e=&lt;&amp;&gt;&#39;f"#,
+            r#"a&#34;b/c\d+e=&lt;&amp;&gt;&#39;f"#,
+            r#"a&quot;b/c\d+e=&lt;&amp;&gt;&#x27;f"#,
+            r#"a&quot;b/c\d+e=&lt;&amp;&gt;&#X27;f"#,
+            r#"a&quot;b/c\d+e=&lt;&amp;&gt;&#039;f"#,
+            r#"a&quot;b/c\d+e=&lt;&amp;&gt;&apos;f"#,
+            r#"a&quot;b&#x2F;c\d+e&#x3D;&lt;&amp;&gt;&#39;f"#,
+            r#"a&#34;b/c\d&#43;e=&#60;&#38;&#62;&#39;f"#,
+            r#"&#x61;&#x22;&#x62;&#x2f;&#x63;&#x5c;&#x64;&#x2b;&#x65;&#x3d;&#x3c;&#x26;&#x3e;&#x27;&#x66;"#,
+            "a%22b%2Fc%5Cd%2Be%3D%3C%26%3E%27f",
+            "a%22b%2fc%5cd%2be%3d%3c%26%3e%27f",
+            "a%22b/c%5Cd+e=%3C&%3E'f",
+            "%61%22%62%2F%63%5C%64%2B%65%3D%3C%26%3E%27%66",
+        ] {
             let text = format!("[{form}]");
             for at in 0..=text.len() {
                 let shown = through(value, &[&text[..at], &text[at..]]);
                 assert_eq!(shown.len(), text.len());
                 assert_eq!(shown.trim_matches(['[', ']', '*']), "", "{form} at {at}");
             }
+        }
+    }
+
+    #[test]
+    fn a_base64_form_is_masked_also_when_a_url_escapes_it() {
+        let value = "made>up?password~~";
+        let packed = STANDARD.encode(value);
+        let escaped = packed
+            .replace('+', "%2B")
+            .replace('/', "%2F")
+            .replace('=', "%3D");
+        assert_eq!(through(value, &[&escaped]), "*".repeat(escaped.len()));
+    }
+
+    #[test]
+    fn an_escape_of_other_text_passes_unchanged() {
+        let text = r#"{"note":"100% of a\nb &amp; c &#39; d &#0000000000039; %zz \u00e9"}"#;
+        for at in 0..=text.len() {
+            assert_eq!(through("aab-secret", &[&text[..at], &text[at..]]), text);
         }
     }
 

@@ -292,6 +292,11 @@ impl Keyring {
         self.start();
     }
 
+    pub fn make_the_session_collection_the_default(&self) {
+        let session = "/org/freedesktop/secrets/collection/session";
+        self.call("SetAlias", &["default", session]).expect("alias");
+    }
+
     pub fn unlock_as_a_person_does(&mut self) {
         self.daemon = None;
         self.start();

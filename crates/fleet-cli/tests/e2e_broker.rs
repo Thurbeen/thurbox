@@ -264,6 +264,23 @@ fn an_item_in_another_locked_collection_is_named_and_not_called_locked() {
 }
 
 #[test]
+fn a_new_value_replaces_the_item_in_the_collection_that_holds_it() {
+    let Some(rig) = Rig::new("broker-other-default") else {
+        return;
+    };
+    rig.allowed();
+    rig.keyring.make_the_session_collection_the_default();
+    let next = "marked-second-made-up-value";
+    rig.types(&["secret", "add", "shop-token"], next).ok();
+
+    rig.fetch("/one").ok();
+    assert_eq!(
+        rig.shop.seen()[0].header("authorization"),
+        Some(format!("Bearer {next}").as_str())
+    );
+}
+
+#[test]
 fn what_the_broker_cannot_use_it_refuses_and_says_why() {
     let Some(rig) = Rig::new("broker-unknown") else {
         return;

@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use secret_service::blocking::{Collection, SecretService};
+use secret_service::blocking::{Collection, Item, SecretService};
 use secret_service::{EncryptionType, Error};
 use zeroize::Zeroizing;
 
@@ -8,6 +8,7 @@ use crate::KEYRING;
 use crate::source::{Source, SourceError, Value};
 use crate::wire::SourceState;
 
+const CONTENT_TYPE: &str = "text/plain";
 const NO_KEYRING: &str = "this session has no keyring: no program answers as the Secret Service. Install and start one, such as GNOME Keyring, KWallet or KeePassXC";
 const NO_COLLECTION: &str =
     "the keyring has no default collection. Open your keyring program once and make one";
@@ -53,6 +54,22 @@ fn open_collection<'a>(service: &'a SecretService<'a>) -> Result<Collection<'a>,
     Ok(collection)
 }
 
+fn find<'a>(service: &'a SecretService<'a>, item: &str) -> Result<Option<Item<'a>>, SourceError> {
+    let mut found = service.search_items(attributes(item)?).map_err(failed)?;
+    if found.unlocked.len() > 1 {
+        return Err(SourceError::Setup(format!(
+            "the keyring has several items {item}; keep one"
+        )));
+    }
+    if found.unlocked.is_empty() && !found.locked.is_empty() {
+        open_collection(service)?;
+        return Err(SourceError::Setup(format!(
+            "{item} is in a locked collection that is not the default one. Unlock that collection in your keyring program"
+        )));
+    }
+    Ok(found.unlocked.pop())
+}
+
 impl Source for Keyring {
     fn name(&self) -> &'static str {
         KEYRING
@@ -70,24 +87,9 @@ impl Source for Keyring {
 
     fn read(&self, item: &str, _field: Option<&str>) -> Result<Value, SourceError> {
         let service = connect()?;
-        let found = service.search_items(attributes(item)?).map_err(failed)?;
-        let Some(first) = found.unlocked.first() else {
-            if found.locked.is_empty() {
-                return Err(SourceError::Setup(format!(
-                    "the keyring has no item {item}"
-                )));
-            }
-            open_collection(&service)?;
-            return Err(SourceError::Setup(format!(
-                "{item} is in a locked collection that is not the default one. Unlock that collection in your keyring program"
-            )));
-        };
-        if found.unlocked.len() > 1 {
-            return Err(SourceError::Setup(format!(
-                "the keyring has several items {item}; keep one"
-            )));
-        }
-        let bytes = Zeroizing::new(first.get_secret().map_err(failed)?);
+        let found = find(&service, item)?
+            .ok_or_else(|| SourceError::Setup(format!("the keyring has no item {item}")))?;
+        let bytes = Zeroizing::new(found.get_secret().map_err(failed)?);
         let text = std::str::from_utf8(&bytes)
             .map_err(|_| SourceError::Setup(format!("{item} is not text")))?;
         Value::new(Zeroizing::new(text.trim_end().to_string()))
@@ -96,6 +98,11 @@ impl Source for Keyring {
 
     fn save(&self, item: &str, label: &str, value: &Value) -> Result<(), SourceError> {
         let service = connect()?;
+        if let Some(old) = find(&service, item)? {
+            old.set_secret(value.expose().as_bytes(), CONTENT_TYPE)
+                .map_err(failed)?;
+            return old.set_label(label).map_err(failed);
+        }
         let replace_an_old_value = true;
         open_collection(&service)?
             .create_item(
@@ -103,7 +110,7 @@ impl Source for Keyring {
                 attributes(item)?,
                 value.expose().as_bytes(),
                 replace_an_old_value,
-                "text/plain",
+                CONTENT_TYPE,
             )
             .map(|_| ())
             .map_err(failed)
