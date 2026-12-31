@@ -246,7 +246,7 @@ fn a_locked_keyring_makes_a_new_broker_wait_and_no_running_task() {
 
 #[test]
 fn an_item_in_another_locked_collection_is_named_and_not_called_locked() {
-    let Some(mut rig) = Rig::new("broker-other") else {
+    let Some(mut rig) = Rig::new("broker-second-collection") else {
         return;
     };
     rig.secret();
