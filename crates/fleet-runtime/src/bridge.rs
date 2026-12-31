@@ -45,9 +45,11 @@ pub fn serve(
                 let wrote = match term_stream::read::<Up>(&mut from_view) {
                     Ok(Some(Up::Input(bytes))) => input.write_all(&bytes),
                     Ok(Some(Up::Paste(text))) if bracketed.load(Ordering::SeqCst) => {
-                        input.write_all(format!("\x1b[200~{text}\x1b[201~").as_bytes())
+                        input.write_all(term_stream::bracketed_paste(&text).as_bytes())
                     }
-                    Ok(Some(Up::Paste(text))) => input.write_all(text.as_bytes()),
+                    Ok(Some(Up::Paste(text))) => {
+                        input.write_all(term_stream::paste_text(&text).as_bytes())
+                    }
                     Ok(Some(Up::Resize(Size { rows, cols }))) => {
                         if pty.resize(rows, cols).is_ok()
                             && let Ok(mut w) = to_view.lock()
@@ -108,5 +110,20 @@ impl Modes {
         }
         let keep = seen.len().saturating_sub(Self::ON.len() - 1);
         self.tail = seen.split_off(keep);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_digest_and_a_paste_keep_the_same_characters() {
+        for c in '\0'..=char::MAX {
+            let text = c.to_string();
+            assert_eq!(
+                fleet_api::signal::typed_text(&text),
+                term_stream::paste_text(&text),
+                "{c:?}"
+            );
+        }
     }
 }

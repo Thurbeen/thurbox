@@ -116,10 +116,13 @@ fn relay_view(
             let sent = match frame {
                 Up::Input(bytes) => send(&upstream, channel, DATA, &bytes),
                 Up::Paste(text) if bracketed.load(Ordering::Relaxed) => {
-                    let wrapped = format!("\x1b[200~{text}\x1b[201~");
+                    let wrapped = term_stream::bracketed_paste(&text);
                     send(&upstream, channel, DATA, wrapped.as_bytes())
                 }
-                Up::Paste(text) => send(&upstream, channel, DATA, text.as_bytes()),
+                Up::Paste(text) => {
+                    let text = term_stream::paste_text(&text);
+                    send(&upstream, channel, DATA, text.as_bytes())
+                }
                 Up::Resize(Size { rows, cols }) => {
                     let mut size = cols.to_le_bytes().to_vec();
                     size.extend_from_slice(&rows.to_le_bytes());

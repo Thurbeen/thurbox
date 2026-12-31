@@ -111,7 +111,7 @@ Unknown.
 | `stop` | `key`, `release` (optional) | `"stopped"`, whether or not a process was there |
 | `pause` | `key` | `"paused"`, or `"none"` when no process holds the key and the key is not paused |
 | `list` | — | `{"keys": [...]}` |
-| `input` | `key`, `text`, `submit` | `"sent"`, or `"none"` when no process holds the key |
+| `input` | `key`, `text`, `submit` | `"sent"`, or `"none"` when no process holds the key. The runtime types `text` as [one paste](#one-paste) |
 | `capture` | `key`, `lines` (optional) | `{"screen": {"text", "cursorRow", "cursorCol", "foreground", "title"}}`, or `"none"`; `title` is the one the program set (OSC 0 or 2), and a runtime that cannot read it omits it |
 | `exec` | `argv`, `in` (`host`), `dir`, `timeoutMs`, `outputCap` | `{"exited": {"code", "stdout", "stderr"}}`, `{"timedOut": {"stdout", "stderr"}}` or `{"failed": {"why"}}` |
 | `attach` | `key` | `{"stream": {"argv"}}`, `{"tty": {"argv"}}`, or `"none"` when no process holds the key |
@@ -323,6 +323,21 @@ socket in, which a reboot empties. For a rollback to that version:
 - An earlier `runtime-mux` removes only its own mark. A key that it starts
   or stops after a rollback keeps its mark in the data directory, and reads
   as paused again after the next update.
+
+### One paste
+
+A runtime types the `text` of `input` and of a `paste` frame as one paste:
+
+- It drops each control character except tab, line feed and carriage return.
+  C0, DEL and C1 are control characters.
+- It keeps all other text as it is, line breaks and all scripts included.
+- After the text it sends Enter only when `submit` asks for it.
+- On psmux, runtime-mux types a long text as several pastes
+  ([psmux divergences](runtime-mux.md#psmux-divergences-from-tmux)).
+
+Fleet drops the same characters before it computes a prompt's digest
+([payload](../fleet/signal-contract.md#payload)). So the prompt that the agent
+reports proves the text that Fleet sent.
 
 ### Places (protocol version 2)
 
@@ -678,7 +693,7 @@ which carries every item in the output's order on one channel:
 | down | `0x07` | `state` | title and input modes as terminal bytes, to parse but not count as output |
 | down | `0x08` | `exit` | `{"known": {code}}`, `code` null for a signal, or `{"unknown": {why}}` |
 | up | `0x81` | `input` | bytes, sent as typed |
-| up | `0x82` | `paste` | text, bracketed when the program asked for it |
+| up | `0x82` | `paste` | text, bracketed when the program asked for it ([one paste](#one-paste)) |
 | up | `0x83` | `resize` | `{rows, cols}`: a request the holder of the screen arbitrates |
 | up | `0x84` | `detach` | empty: leave; the process keeps running |
 

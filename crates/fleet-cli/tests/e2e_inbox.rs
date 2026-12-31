@@ -555,3 +555,40 @@ fn after_a_drop_the_attention_names_an_entry_still_given_up_on() {
     assert!(message.contains(&first), "{attention:#}");
     assert!(!message.contains(&second), "{attention:#}");
 }
+
+#[test]
+fn a_text_that_a_runtime_types_nothing_of_is_refused() {
+    let env = briefed("inbox-types-nothing");
+    env.fleet(&["send", "t1", "\u{7} \u{1b}"])
+        .code(1)
+        .stderr_has("nothing to send: the text is empty");
+    env.fleet(&["amend", "t1", "--text", "\u{7}"])
+        .code(1)
+        .stderr_has("nothing to amend: the text is empty");
+    let mut blank = task("t2", true);
+    blank["spec"]["brief"] = json!("\u{7}");
+    env.apply(blank).code(1).stderr_has("spec.brief is blank");
+}
+
+#[test]
+fn a_stored_text_that_a_runtime_types_nothing_of_is_still_read() {
+    let env = briefed("inbox-stored-control-text");
+    env.fleet(&["amend", "t1", "--text", "Look again."]).ok();
+    env.apply(task("t2", false)).ok();
+    let store = |name: &str, change: &dyn Fn(&mut Value)| {
+        let path = env.object_path("Task", name);
+        let mut stored: Value =
+            serde_json::from_slice(&std::fs::read(&path).expect("record")).expect("json");
+        change(&mut stored);
+        std::fs::write(&path, stored.to_string()).expect("record");
+    };
+    store("t1", &|t| {
+        t["spec"]["amendments"][0]["text"] = json!("\u{7}")
+    });
+    store("t2", &|t| t["spec"]["brief"] = json!("\u{7}"));
+
+    env.fleet(&["list", "task"]).ok();
+    assert_eq!(env.get("t1")["spec"]["amendments"][0]["text"], "\u{7}");
+    assert_eq!(env.get("t2")["spec"]["brief"], "\u{7}");
+    env.fleet(&["delete", "task", "t2"]).ok();
+}

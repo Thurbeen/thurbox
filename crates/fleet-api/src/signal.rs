@@ -286,14 +286,25 @@ impl Reported {
 
 // A terminal may change a prompt's line endings and surrounding whitespace.
 pub fn prompt_digest(text: &str) -> String {
-    let normal = text.replace("\r\n", "\n");
+    let normal = typed_text(text).replace("\r\n", "\n").replace('\r', "\n");
     fnv(0xcbf2_9ce4_8422_2325, normal.trim().bytes())
+}
+
+pub fn typed_text(text: &str) -> String {
+    text.chars()
+        .filter(|c| !c.is_control() || matches!(c, '\t' | '\n' | '\r'))
+        .collect()
+}
+
+pub fn types_nothing(text: &str) -> bool {
+    typed_text(text).trim().is_empty()
 }
 
 // Claude Code 2.1.327 wraps only the tail of a long paste and may change blank lines at the split.
 pub fn loose_prompt_digest(text: &str, tag: &str) -> String {
+    let text = typed_text(text);
     let mut kept = String::with_capacity(text.len());
-    let mut rest = text;
+    let mut rest = text.as_str();
     while let Some((at, len)) = next_tag(rest, tag) {
         kept.push_str(&rest[..at]);
         rest = &rest[at + len..];
@@ -365,6 +376,26 @@ pub trait Signals {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_prompt_digest_reads_a_text_as_a_runtime_types_it() {
+        let sent = "a\x1b[31m\tb\r\x07\nc\u{9b}\rd";
+        let typed = "a[31m\tb\r\nc\rd";
+        assert_eq!(typed_text(sent), typed);
+        assert_eq!(prompt_digest(sent), prompt_digest(typed));
+        assert_eq!(
+            loose_prompt_digest(sent, "paste"),
+            loose_prompt_digest(typed, "paste")
+        );
+        assert_ne!(prompt_digest("a\tb"), prompt_digest("ab"));
+    }
+
+    #[test]
+    fn a_prompt_digest_reads_each_line_ending_as_one_line_break() {
+        assert_eq!(prompt_digest("10%\r20%"), prompt_digest("10%\n20%"));
+        assert_eq!(prompt_digest("a\r\nb"), prompt_digest("a\nb"));
+        assert_ne!(prompt_digest("a\r\rb"), prompt_digest("a\nb"));
+    }
 
     #[test]
     fn a_restart_drops_the_inbox_the_previous_process_reported() {

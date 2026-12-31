@@ -6,6 +6,7 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
 use anyhow::{bail, Context, Result};
+use term_stream::{bracketed_paste, paste_text};
 use tracing::{debug, info, warn};
 
 use crate::contract::{
@@ -253,10 +254,6 @@ pub(crate) fn parse_version(word: &str) -> Option<(u32, u32, u32)> {
         parts.next()??,
         parts.next().flatten().unwrap_or(0),
     ))
-}
-
-fn bracketed_paste(text: &str) -> String {
-    format!("\x1b[200~{text}\x1b[201~")
 }
 
 // tmux 3.7 runs a paste through vis(3) without `-S`; older tmux rejects it and pastes raw.
@@ -2805,7 +2802,7 @@ impl<M: TmuxCompatible> PaneIo for Server<M> {
         self.known_socket()?;
         let target = self.target(pane)?;
         self.refuse_exited(pane, &target)?;
-        for paste in M::paste_args(&target, text) {
+        for paste in M::paste_args(&target, &paste_text(text)) {
             self.paste_step(&paste)?;
         }
         if !submit {
@@ -2827,7 +2824,7 @@ impl<M: TmuxCompatible> PaneIo for Server<M> {
             self.transport.mux(),
             &self.socket(),
             &self.spell_target(pane),
-            text,
+            &paste_text(text),
         )?;
         self.admit_server()?;
         let secs = delay.as_secs().to_string();
