@@ -2397,6 +2397,7 @@ impl Manager<'_> {
                 text,
                 inbox: Some(argv),
             } => self.runtime.deliver(session, text, &effect.key, argv),
+            Action::Submit { session, text } => self.runtime.submit(session, text),
             Action::Release { session } => self.runtime.release(session),
             Action::Revive {
                 session,

@@ -272,13 +272,18 @@ Guarantees, each with its test:
   A send the runtime only queued, where the agent does not read it, sets
   `Briefed=False/BriefUndelivered` and raises `NeedsAttention`; it is never
   sent again and holds the inbox.
+  A brief that an idle agent did not take is submitted, not sent again: the
+  runtime presses Enter only on a composer that holds it. After 40 s idle, or
+  longer when the send had no answer, `NeedsAttention/BriefNotTaken` asks a
+  person. See
+  [a brief the agent did not take](controllers/task.md#a-brief-the-agent-did-not-take).
 - **Trust before the brief.** The brief is sent only after the runtime
   reports that the session's agent trusts its workspace. A known gap sets
   `WorkspaceTrusted=False`, raises `NeedsAttention/WorkspaceUntrusted` and
   is probed again after each wait. Unknown holds the brief and is probed
   again on the next pass. After one minute of Unknown, the message names the
-  cause to check: no hook report yet for the harness, `fleet attach` to see
-  its screen, and `fleet doctor` for its integration.
+  cause to check: no hook report yet for the harness, the Task's terminal to
+  see its screen, and `fleet doctor` for its integration.
   `NeedsAttention/BriefHeld` then carries the same message. A
   readiness wait (`Briefed=Unknown/ReadyUnknown`) does the same after one
   minute. The next brief sent clears the attention.
@@ -393,10 +398,12 @@ Guarantees, each with its test:
   (`Paused=False/PauseFailed`) is not tried again.
 - `fleet restart` sets `status.restartRequested` to `{at, fresh}`. A request
   newer than `status.restartRequestAnswered` plans one `Restart` under
-  `restart/<n>` on a Briefed or Concluded Task, or an interactive one in
-  Spawned, with `dispatch: true` whose
+  `restart/<n>` on a Spawned, Briefed or Concluded Task with
+  `dispatch: true` whose
   session is not known gone or lost. Idle time, the inbox and a pause do
-  not hold it back: a restart ends the agent's turn. The runtime's
+  not hold it back: a restart ends the agent's turn. In Spawned with a
+  brief, a request without `fresh` waits while it is unknown whether the
+  agent took the brief. The runtime's
   `restart` stops the agent with `pause` and starts it again under the
   same key, on `status.conversation`, or for `fresh` on the launch argv.
   A fresh restart moves `status.conversation` to
@@ -1014,8 +1021,8 @@ refused.
 - `status.restartRequested` is reached through one typed mutation,
   compare-and-swap under the lock: `request_restart` (`cli`, through the
   manager's `restart` verb, no lease) sets it to the request. It refuses a
-  deleting Task, a held Task and a Task that is not Briefed, Concluded or
-  an interactive Task in Spawned.
+  deleting Task, a held Task and a Task that is not Spawned, Briefed or
+  Concluded.
   It changes no other field. After the write, it replaces `wake` as
   `request_wake` does.
 - A Conversation's `status.received`, a Listener's `beats`, `refused`

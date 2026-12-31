@@ -2802,13 +2802,18 @@ impl<M: TmuxCompatible> PaneIo for Server<M> {
         self.known_socket()?;
         let target = self.target(pane)?;
         self.refuse_exited(pane, &target)?;
-        for paste in M::paste_args(&target, &paste_text(text)) {
-            self.paste_step(&paste)?;
+        let text = &paste_text(text);
+        if !text.is_empty() {
+            for paste in M::paste_args(&target, text) {
+                self.paste_step(&paste)?;
+            }
         }
         if !submit {
             return Ok(());
         }
-        std::thread::sleep(SEND_KEYS_ENTER_DELAY);
+        if !text.is_empty() {
+            std::thread::sleep(SEND_KEYS_ENTER_DELAY);
+        }
         self.one_shot("send-keys (Enter)", &["send-keys", "-t", &target, "Enter"])?;
         Ok(())
     }
@@ -2856,7 +2861,11 @@ impl<M: TmuxCompatible> PaneIo for Server<M> {
         self.known_socket()?;
         let start = format!("-{}", lines.min(MAX_CAPTURE_LINES));
         let target = self.target(pane)?;
-        let mut args = vec!["capture-pane", "-p", "-J", "-t", &target, "-S", &start];
+        let mut args = vec!["capture-pane", "-p", "-t", &target, "-S", &start];
+        let only_the_screen_its_cursor_row_counts = lines == 0;
+        if !only_the_screen_its_cursor_row_counts {
+            args.push("-J");
+        }
         if ansi {
             args.push("-e");
         }
@@ -2889,7 +2898,6 @@ impl<M: TmuxCompatible> PaneIo for Server<M> {
         let (Some(col), Some(row)) = (cell(0), cell(1)) else {
             return Ok(None);
         };
-        // `capture` joins wrapped lines, which would move the cursor's row.
         let row = row.to_string();
         let output = self.one_shot(
             "capture-pane (cursor row)",

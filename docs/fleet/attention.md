@@ -26,7 +26,7 @@ it. Each fact has one owner already, and a stored copy can drift
 
 | Item | When | Where to act |
 | --- | --- | --- |
-| Blocked | The agent waits on a permission or on input (`agentState: attention`). | `fleet attach TASK` |
+| Blocked | The agent waits on a permission or on input (`agentState: attention`). | The Task's terminal, for example in thurbox; `fleet status task TASK` shows its state |
 | Question | A declared Question has no answer in `status.answered`, and the Task has no parent. | `fleet send TASK --answers ID` |
 | Outcome | The result's outcome is `stuck` or `failed`, for the delivered brief's generation, and the Task has no parent. | The summary; then `fleet amend TASK`, `fleet restart TASK` or `fleet delete task TASK` |
 | Repair | The Task or its forge status has a `NeedsAttention` reason. | The fix for that reason |
@@ -64,7 +64,7 @@ new id.
 | Reason | Where to act |
 | --- | --- |
 | `DeliveryUnconfirmed`, `DeliveryFailed`, `DeliveryQueued` | `fleet send TASK --retry KEY` or `fleet send TASK --drop KEY`, for the inbox entry that Fleet gave up on |
-| `Stalled`, `WorkerGone`, `SessionLost`, `CannotResume` | `fleet restart TASK`, then `fleet status task TASK` |
+| `Stalled`, `WorkerGone`, `SessionLost`, `CannotResume`, `BriefNotTaken`, `RestartFailed`, `RestartUnconfirmed` | `fleet restart TASK`, then `fleet status task TASK` |
 | Any other reason | `fleet status task TASK` |
 
 The item's summary holds the condition's reason and message.

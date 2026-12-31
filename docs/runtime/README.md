@@ -54,7 +54,7 @@ process per call: `<program> <verb>`, a JSON request on stdin, and on stdout
 | `stop` | yes | a process already gone counts as stopped; `release: true` also removes the key's workspace |
 | `pause` | no | stops the key's process and keeps the key: `inspect` answers `Paused` until the next `start` or `stop` ([pause](#pause)) |
 | `list` | no | every key the runtime holds a process, a pause or a workspace for, for the collector |
-| `input` | no | types text, optionally submits |
+| `input` | no | types text, optionally submits; an empty `text` with `submit` presses only Enter |
 | `capture` | no | screen text, cursor, foreground process, title |
 | `exec` | no | a bounded command, `in: host` or `in: workspace` (inside the place), deadline and output cap |
 | `workspace` | no | `{key, urls}` → one directory per URL, as the process sees it ([workspaces](#workspaces)) |
@@ -112,7 +112,7 @@ Unknown.
 | `pause` | `key` | `"paused"`, or `"none"` when no process holds the key and the key is not paused |
 | `list` | — | `{"keys": [...]}` |
 | `input` | `key`, `text`, `submit` | `"sent"`, or `"none"` when no process holds the key. The runtime types `text` as [one paste](#one-paste) |
-| `capture` | `key`, `lines` (optional) | `{"screen": {"text", "cursorRow", "cursorCol", "foreground", "title"}}`, or `"none"`; `title` is the one the program set (OSC 0 or 2), and a runtime that cannot read it omits it |
+| `capture` | `key`, `lines` (optional) | `{"screen": {"text", "cursorRow", "cursorCol", "foreground", "title"}}`, or `"none"`; `title` is the one the program set (OSC 0 or 2), and a runtime that cannot read it omits it. With `lines` 0, `text` is the visible screen, one line for each row, so `cursorRow` counts its lines |
 | `exec` | `argv`, `in` (`host`), `dir`, `timeoutMs`, `outputCap` | `{"exited": {"code", "stdout", "stderr"}}`, `{"timedOut": {"stdout", "stderr"}}` or `{"failed": {"why"}}` |
 | `attach` | `key` | `{"stream": {"argv"}}`, `{"tty": {"argv"}}`, or `"none"` when no process holds the key |
 | `shell` | `key` | `{"stream": {"argv"}}`, `{"tty": {"argv"}}`, or `"none"` when no process holds the key ([the shell](#the-shell)) |

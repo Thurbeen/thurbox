@@ -4134,6 +4134,47 @@ fn only_the_cli_asks_for_a_pause_and_no_status_write_changes_it() {
 }
 
 #[test]
+fn a_task_that_waits_for_its_brief_can_be_asked_to_restart() {
+    let dir = Dir::new("restart-spawned");
+    let store = FileStore::open(&dir.0).unwrap();
+    let lease = store.acquire_lease("m", 60_000).unwrap();
+    let request = fleet_api::task::RestartRequest {
+        at: 7,
+        fresh: false,
+    };
+    let mut waits = task("waits-on-its-brief");
+    waits.spec["dispatch"] = json!(true);
+    let waits = store.create(waits, FieldManager::Apply).unwrap();
+    let spawned = TaskStatus {
+        phase: fleet_api::task::Phase::Spawned,
+        session: Some(fleet_api::task::SessionRef {
+            id: "s0".into(),
+            host: "local".into(),
+            key: "waits.u".into(),
+        }),
+        ..TaskStatus::default()
+    };
+    let waits = store
+        .update_status(
+            "Task",
+            "waits-on-its-brief",
+            serde_json::to_value(&spawned).unwrap(),
+            waits.metadata.resource_version,
+            FieldManager::TaskController,
+            Some(&lease),
+        )
+        .unwrap();
+    store
+        .request_restart(
+            "waits-on-its-brief",
+            request,
+            waits.metadata.resource_version,
+            FieldManager::Cli,
+        )
+        .expect("a Task that still waits for its brief can be restarted");
+}
+
+#[test]
 fn only_the_cli_asks_for_a_restart_of_a_briefed_dispatched_task_and_no_status_write_changes_it() {
     let dir = Dir::new("restart-request");
     let store = FileStore::open(&dir.0).unwrap();

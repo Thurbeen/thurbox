@@ -3468,3 +3468,477 @@ fn a_session_lost_in_a_failed_fresh_restart_is_revived_on_its_conversation_with_
     assert_eq!(cond(&st, "Restarted").reason, "RestartFailed");
     assert_eq!(st.doing, doing(9, "Testing"));
 }
+
+const BRIEF_KEY: &str = "task/t/u7/brief";
+const SUBMIT_KEY: &str = "task/t/u7/brief/submit";
+
+fn typed_brief(harness: &str) -> Object {
+    let mut st = TaskStatus {
+        phase: Phase::Spawned,
+        session: Some(session()),
+        brief_sends: 1,
+        conversation: Some("conv-1".into()),
+        ..TaskStatus::default()
+    };
+    st.intents.insert(
+        BRIEF_KEY.into(),
+        fleet_api::plan::Intent {
+            action: "brief".into(),
+            at: NOW - 20,
+            generation: 1,
+        },
+    );
+    st.prompts
+        .insert(BRIEF_KEY.into(), fleet_api::signal::prompt_digest("do it"));
+    st.receipts.insert(
+        BRIEF_KEY.into(),
+        receipt(
+            "brief",
+            Observation::Known(EffectOutcome::Delivered {
+                already: false,
+                via: Some("input".into()),
+                may_hold: true,
+            }),
+        ),
+    );
+    let mut obj = task(true, Some(st));
+    obj.spec["harness"] = json!(harness);
+    obj
+}
+
+fn reports(state: fleet_api::signal::State, prompt_at: Option<u64>) -> Observations {
+    Observations {
+        find: live(),
+        lost: Some(Observation::Known(false)),
+        workspace_trust: trusted(),
+        ready: Some(Observation::Known(true)),
+        signals: Some(Observation::Known(fleet_api::signal::Reported {
+            state: Some(state),
+            prompts: prompt_at
+                .map(|at| (fleet_api::signal::prompt_digest("do it"), at))
+                .into_iter()
+                .collect(),
+            ..Default::default()
+        })),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn a_brief_an_idle_agent_never_took_is_submitted_a_bounded_number_of_times_then_a_person_is_asked()
+{
+    use fleet_api::signal::State;
+    let mut obj = typed_brief("claude-code");
+    let mut submits = Vec::new();
+    for second in 0..=45 {
+        let now = NOW + second * 1_000;
+        let (plan, st) = run_at(&obj, reports(State::Idle, None), now);
+        for effect in &plan.effects {
+            assert_eq!(effect.key, SUBMIT_KEY);
+            assert!(
+                matches!(&effect.action, Action::Submit { text, .. } if text == "do it"),
+                "{effect:?}"
+            );
+            submits.push(second);
+        }
+        let asks = st
+            .conditions
+            .iter()
+            .any(|c| c.reason == "BriefNotTaken" && c.status == ConditionStatus::True);
+        assert_eq!(asks, second >= 40, "after {second} s");
+        assert_eq!((st.phase, st.brief_sends), (Phase::Spawned, 1));
+        obj = with_status(&obj, &st);
+    }
+    assert_eq!(submits, [10, 20, 30]);
+
+    let late = reports(State::Prompt, Some(NOW + 46_000));
+    let (plan, st) = run_at(&obj, late, NOW + 47_000);
+    assert!(plan.effects.is_empty(), "{plan:#?}");
+    assert_eq!(st.phase, Phase::Briefed);
+    assert_eq!(cond(&st, "NeedsAttention").status, ConditionStatus::False);
+    assert!(!st.intents.contains_key(SUBMIT_KEY) && st.delivery_attempts.is_empty());
+}
+
+#[test]
+fn a_brief_is_not_submitted_to_an_agent_that_works_or_reports_only_its_turns_end() {
+    use fleet_api::signal::State;
+    for (harness, state) in [
+        ("claude-code", State::Working),
+        ("claude-code", State::Blocked),
+        ("codex", State::Idle),
+    ] {
+        let mut obj = typed_brief(harness);
+        for second in [0, 60] {
+            let (plan, st) = run_at(&obj, reports(state, None), NOW + second * 1_000);
+            assert!(plan.effects.is_empty(), "{harness} {state:?}: {plan:#?}");
+            obj = with_status(&obj, &st);
+        }
+    }
+}
+
+#[test]
+fn a_restart_before_the_brief_was_taken_starts_afresh_and_briefs_the_new_agent() {
+    use fleet_api::signal::State;
+    let obj = typed_brief("claude-code");
+    let mut st: TaskStatus = serde_json::from_value(obj.status.clone()).unwrap();
+    st.restart_requested = Some(fleet_api::task::RestartRequest {
+        at: NOW - 5,
+        fresh: false,
+    });
+    st.not_before = Some(NOW + 60_000);
+    let (plan, mut st) = run(&with_status(&obj, &st), reports(State::Idle, None));
+    assert!(
+        matches!(
+            &plan.effects[..],
+            [e] if matches!(&e.action, Action::Restart { conversation: None, .. })
+        ),
+        "a conversation with no prompt cannot be resumed: {plan:#?}"
+    );
+
+    restart_receipt(&mut st, Observation::Known(EffectOutcome::Restarted));
+    let (plan, st) = run_at(&with_status(&obj, &st), reports(State::Idle, None), NOW + 1);
+    assert!(
+        matches!(&plan.effects[..], [e] if e.key == BRIEF_KEY && e.action.name() == "brief"),
+        "{plan:#?}"
+    );
+    assert_eq!((st.phase, st.brief_sends), (Phase::Spawned, 1));
+    assert_eq!(st.catch_up, None, "the brief itself is sent, not a note");
+}
+
+#[test]
+fn a_restart_asked_for_as_the_brief_is_reported_keeps_the_conversation_that_took_it() {
+    use fleet_api::signal::State;
+    let obj = typed_brief("claude-code");
+    let mut st: TaskStatus = serde_json::from_value(obj.status.clone()).unwrap();
+    st.restart_requested = Some(fleet_api::task::RestartRequest {
+        at: NOW - 5,
+        fresh: false,
+    });
+    let (plan, st) = run(
+        &with_status(&obj, &st),
+        reports(State::Prompt, Some(NOW - 3)),
+    );
+    assert!(plan.effects.is_empty(), "{plan:#?}");
+    assert_eq!(st.phase, Phase::Briefed);
+    assert_eq!(st.restart_request_answered, None, "the restart is next");
+    assert_eq!(st.conversation.as_deref(), Some("conv-1"));
+}
+
+fn with_restart_requested(obj: &Object, fresh: bool) -> (Object, TaskStatus) {
+    let mut st: TaskStatus = serde_json::from_value(obj.status.clone()).unwrap();
+    st.restart_requested = Some(fleet_api::task::RestartRequest { at: NOW - 5, fresh });
+    (with_status(obj, &st), st)
+}
+
+fn unreadable_reports() -> Observations {
+    Observations {
+        signals: Some(Observation::unknown("ssh: connection timed out")),
+        ..reports(fleet_api::signal::State::Idle, None)
+    }
+}
+
+#[test]
+fn a_restart_waits_while_nobody_can_tell_whether_the_brief_was_taken() {
+    use fleet_api::signal::State;
+    let (obj, _) = with_restart_requested(&typed_brief("claude-code"), false);
+    let (plan, st) = run(&obj, unreadable_reports());
+    assert!(plan.effects.is_empty(), "{plan:#?}");
+    assert_eq!(st.restart_request_answered, None);
+    assert_eq!(st.conversation.as_deref(), Some("conv-1"));
+    assert_eq!(st.retired_conversation, None);
+    let asked = cond(&st, "NeedsAttention");
+    assert_eq!(
+        (asked.status, asked.reason.as_str()),
+        (ConditionStatus::True, "BriefUnconfirmed")
+    );
+    assert!(
+        asked.message.contains("ssh: connection timed out")
+            && asked.message.contains("fleet restart t --fresh"),
+        "{asked:?}"
+    );
+    let held = with_status(&obj, &st);
+
+    let (plan, st) = run_at(&held, reports(State::Prompt, Some(NOW - 3)), NOW + 1);
+    assert!(plan.effects.is_empty(), "{plan:#?}");
+    assert_eq!(st.phase, Phase::Briefed);
+    assert_eq!(st.conversation.as_deref(), Some("conv-1"));
+    assert_eq!(cond(&st, "NeedsAttention").status, ConditionStatus::False);
+
+    let (plan, _) = run_at(&held, reports(State::Idle, None), NOW + 1);
+    assert!(
+        matches!(
+            &plan.effects[..],
+            [e] if matches!(&e.action, Action::Restart { conversation: None, .. })
+        ),
+        "{plan:#?}"
+    );
+}
+
+#[test]
+fn a_fresh_restart_does_not_wait_to_learn_whether_the_brief_was_taken() {
+    let (obj, _) = with_restart_requested(&typed_brief("claude-code"), true);
+    let (plan, st) = run(&obj, unreadable_reports());
+    assert!(
+        matches!(
+            &plan.effects[..],
+            [e] if matches!(&e.action, Action::Restart { conversation: None, .. })
+        ),
+        "{plan:#?}"
+    );
+    assert_eq!(st.retired_conversation.as_deref(), Some("conv-1"));
+}
+
+#[test]
+fn the_retry_that_an_unconfirmed_fresh_restart_asks_for_is_not_held() {
+    let (obj, mut st) = restarting_brief();
+    restart_receipt(&mut st, Observation::unknown("timed out"));
+    let (_, mut st) = run_at(&with_status(&obj, &st), unreadable_reports(), NOW + 1);
+    let asked = cond(&st, "NeedsAttention");
+    assert_eq!(asked.reason, "RestartUnconfirmed");
+    assert!(asked.message.contains("`fleet restart t` again"));
+
+    st.restart_requested = Some(fleet_api::task::RestartRequest {
+        at: NOW + 2,
+        fresh: false,
+    });
+    let (plan, st) = run_at(&with_status(&obj, &st), unreadable_reports(), NOW + 3);
+    assert!(
+        matches!(
+            &plan.effects[..],
+            [e] if matches!(&e.action, Action::Restart { conversation: None, .. })
+        ),
+        "{plan:#?}"
+    );
+    assert_eq!(st.restarts, 2);
+}
+
+#[test]
+fn a_retry_held_after_a_failed_restart_says_how_to_go_on() {
+    let (obj, mut st) = restarting_brief();
+    let failed = EffectOutcome::Failed {
+        why: "no window".into(),
+    };
+    restart_receipt(&mut st, Observation::Known(failed));
+    let (_, mut st) = run_at(&with_status(&obj, &st), unreadable_reports(), NOW + 1);
+    assert_eq!(cond(&st, "NeedsAttention").reason, "RestartFailed");
+    assert_eq!(st.conversation.as_deref(), Some("conv-1"));
+
+    st.restart_requested = Some(fleet_api::task::RestartRequest {
+        at: NOW + 2,
+        fresh: false,
+    });
+    for second in 3..6 {
+        let (plan, next) = run_at(&with_status(&obj, &st), unreadable_reports(), NOW + second);
+        assert!(plan.effects.is_empty(), "{plan:#?}");
+        let asked = cond(&next, "NeedsAttention");
+        assert_eq!(asked.reason, "BriefUnconfirmed");
+        assert!(asked.message.contains("fleet restart t --fresh"));
+        st = next;
+    }
+}
+
+#[test]
+fn a_restart_reads_the_answer_that_came_while_the_reports_were_unreadable() {
+    let (obj, mut st) = restarting_brief();
+    restart_receipt(&mut st, Observation::Known(EffectOutcome::Restarted));
+    let (_, st) = run_at(&with_status(&obj, &st), unreadable_reports(), NOW + 1);
+    assert_eq!(cond(&st, "Restarted").reason, "Fresh");
+}
+
+#[test]
+fn a_restart_keeps_the_conversation_of_a_brief_that_needs_no_proof() {
+    use fleet_api::signal::State;
+    let (obj, mut st) = with_restart_requested(&typed_brief("claude-code"), false);
+    st.prompts.clear();
+    let (plan, delivered) = run(&with_status(&obj, &st), reports(State::Idle, None));
+    assert!(plan.effects.is_empty(), "{plan:#?}");
+    assert_eq!(delivered.phase, Phase::Briefed);
+    assert_eq!(delivered.conversation.as_deref(), Some("conv-1"));
+
+    st.receipts.insert(
+        BRIEF_KEY.into(),
+        receipt("brief", Observation::unknown("timed out")),
+    );
+    let unread = Observations {
+        brief_delivered: Some(Observation::unknown("ssh: connection timed out")),
+        ..reports(State::Idle, None)
+    };
+    let (plan, held) = run(&with_status(&obj, &st), unread);
+    assert!(plan.effects.is_empty(), "{plan:#?}");
+    assert_eq!(held.restart_request_answered, None);
+    assert_eq!(held.conversation.as_deref(), Some("conv-1"));
+}
+
+fn restarting_brief() -> (Object, TaskStatus) {
+    let obj = typed_brief("claude-code");
+    let mut st: TaskStatus = serde_json::from_value(obj.status.clone()).unwrap();
+    st.restart_requested = Some(fleet_api::task::RestartRequest {
+        at: NOW - 5,
+        fresh: false,
+    });
+    let (_, st) = run(
+        &with_status(&obj, &st),
+        reports(fleet_api::signal::State::Idle, None),
+    );
+    (obj, st)
+}
+
+#[test]
+fn a_restart_with_no_answer_holds_the_brief_until_the_new_agent_is_seen_and_asks_meanwhile() {
+    use fleet_api::signal::State;
+    let (obj, mut st) = restarting_brief();
+    restart_receipt(&mut st, Observation::unknown("timed out"));
+    let (plan, st) = run_at(
+        &with_status(&obj, &st),
+        reports(State::Started, None),
+        NOW + 1,
+    );
+    assert!(plan.effects.is_empty(), "{plan:#?}");
+    assert_eq!(cond(&st, "NeedsAttention").reason, "RestartUnconfirmed");
+    assert!(
+        cond(&st, "NeedsAttention")
+            .message
+            .contains("fleet restart t")
+    );
+
+    let mut seen = reports(State::Idle, None);
+    if let Some(Observation::Known(r)) = &mut seen.signals {
+        r.conversation = Some("conv-2".into());
+    }
+    let (plan, st) = run_at(&with_status(&obj, &st), seen.clone(), NOW + 2);
+    assert!(
+        plan.effects.is_empty(),
+        "nothing is sent as the send is forgotten: {plan:#?}"
+    );
+    assert_eq!(cond(&st, "NeedsAttention").status, ConditionStatus::False);
+
+    let (plan, st) = run_at(&with_status(&obj, &st), seen, NOW + 3);
+    assert!(
+        matches!(&plan.effects[..], [e] if e.key == BRIEF_KEY),
+        "{plan:#?}"
+    );
+    assert!(st.intents.contains_key(BRIEF_KEY) && st.prompts.contains_key(BRIEF_KEY));
+}
+
+#[test]
+fn a_failed_restart_of_an_agent_without_its_brief_asks_for_another() {
+    use fleet_api::signal::State;
+    let (obj, mut st) = restarting_brief();
+    let failed = EffectOutcome::Failed {
+        why: "no window".into(),
+    };
+    restart_receipt(&mut st, Observation::Known(failed));
+    let (plan, st) = run_at(
+        &with_status(&obj, &st),
+        reports(State::Started, None),
+        NOW + 1,
+    );
+    assert!(plan.effects.is_empty(), "{plan:#?}");
+    assert_eq!(cond(&st, "NeedsAttention").reason, "RestartFailed");
+    assert_eq!(st.conversation.as_deref(), Some("conv-1"));
+}
+
+#[test]
+fn an_agent_that_took_another_text_is_not_said_to_be_waiting() {
+    use fleet_api::signal::State;
+    let obj = typed_brief("claude-code");
+    let (_, st) = run(&obj, reports(State::Idle, None));
+    let mut other = reports(State::Working, None);
+    if let Some(Observation::Known(r)) = &mut other.signals {
+        r.prompts.insert("edited".into(), NOW + 1);
+        r.prompt_seqs.insert("edited".into(), 9);
+    }
+    let (plan, st) = run_at(&with_status(&obj, &st), other, NOW + 60_000);
+    assert!(plan.effects.is_empty(), "{plan:#?}");
+    assert!(
+        cond(&st, "NeedsAttention")
+            .message
+            .contains("took another text"),
+        "{st:#?}"
+    );
+}
+
+#[test]
+fn a_brief_whose_send_had_no_answer_is_submitted_too() {
+    use fleet_api::signal::State;
+    let obj = typed_brief("claude-code");
+    let mut st: TaskStatus = serde_json::from_value(obj.status.clone()).unwrap();
+    st.receipts.insert(
+        BRIEF_KEY.into(),
+        receipt("brief", Observation::unknown("timed out")),
+    );
+    let mut submits = 0;
+    for second in (0..=150).step_by(30) {
+        let (plan, next) = run_at(
+            &with_status(&obj, &st),
+            reports(State::Idle, None),
+            NOW + second * 1_000,
+        );
+        submits += plan.effects.iter().filter(|e| e.key == SUBMIT_KEY).count();
+        assert_eq!(
+            plan.effects.len(),
+            plan.effects.iter().filter(|e| e.key == SUBMIT_KEY).count()
+        );
+        st = next;
+    }
+    assert_eq!(submits, 3);
+    assert_eq!(cond(&st, "NeedsAttention").reason, "BriefNotTaken");
+}
+
+#[test]
+fn an_unfinished_restart_still_asks_after_another_reason_came_and_went() {
+    use fleet_api::signal::State;
+    let (obj, mut st) = restarting_brief();
+    restart_receipt(&mut st, Observation::unknown("timed out"));
+    let silent = || reports(State::Started, None);
+    let (_, st) = run_at(&with_status(&obj, &st), silent(), NOW + 1);
+    let absent = Observations {
+        find: Some(Observation::Known(None)),
+        ..silent()
+    };
+    let (_, st) = run_at(&with_status(&obj, &st), absent, NOW + 2);
+    assert_eq!(cond(&st, "NeedsAttention").reason, "WorkerGone");
+
+    let (_, st) = run_at(&with_status(&obj, &st), silent(), NOW + 3);
+    assert_eq!(cond(&st, "NeedsAttention").reason, "RestartUnconfirmed");
+    assert_eq!(cond(&st, "NeedsAttention").status, ConditionStatus::True);
+}
+
+#[test]
+fn a_brief_reported_as_another_text_before_the_next_pass_is_not_said_to_be_waiting() {
+    use fleet_api::signal::State;
+    let obj = task(
+        true,
+        Some(TaskStatus {
+            phase: Phase::Spawned,
+            session: Some(session()),
+            ..TaskStatus::default()
+        }),
+    );
+    let (plan, mut st) = run(&obj, reports(State::Idle, None));
+    assert_eq!(plan.effects[0].key, BRIEF_KEY);
+    st.receipts.insert(
+        BRIEF_KEY.into(),
+        receipt(
+            "brief",
+            Observation::Known(EffectOutcome::Delivered {
+                already: false,
+                via: Some("input".into()),
+                may_hold: true,
+            }),
+        ),
+    );
+    let mut other = reports(State::Idle, None);
+    if let Some(Observation::Known(r)) = &mut other.signals {
+        r.prompts.insert("reworded".into(), NOW + 1);
+        r.prompt_seqs.insert("reworded".into(), 9);
+    }
+    let (plan, st) = run_at(&with_status(&obj, &st), other, NOW + 1_000);
+    assert!(plan.effects.is_empty(), "{plan:#?}");
+    assert!(
+        cond(&st, "NeedsAttention")
+            .message
+            .contains("took another text"),
+        "{st:#?}"
+    );
+}

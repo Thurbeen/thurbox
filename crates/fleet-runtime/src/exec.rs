@@ -6,7 +6,7 @@ use fleet_api::Observation;
 use fleet_api::event::{OutboxRead, outbox_file};
 use fleet_api::harness::{
     claude_initial_composer, claude_process, claude_trust_dialog, codex_initial_composer,
-    codex_process, codex_trust_dialog, copilot_initial_composer, copilot_process,
+    codex_process, codex_trust_dialog, composer_holds, copilot_initial_composer, copilot_process,
     copilot_trust_dialog, kimi_initial_composer, kimi_process, profile,
 };
 use fleet_api::plan::{EffectOutcome, SpawnSpec};
@@ -1152,6 +1152,28 @@ impl Runtime for ExecRuntime {
                 why: "no process holds the session's key".into(),
             },
         })
+    }
+
+    fn submit(&self, session: &SessionRef, text: &str) -> Observation<EffectOutcome> {
+        let held = |captured: Captured| match captured {
+            Captured::Screen {
+                text: screen,
+                cursor_row: Some(row),
+                cursor_col: Some(col),
+                ..
+            } => usize::try_from(row)
+                .ok()
+                .zip(usize::try_from(col).ok())
+                .is_some_and(|(row, col)| composer_holds(&screen, row, col, text)),
+            _ => false,
+        };
+        match self.capture(session).map(held) {
+            Observation::Known(true) => self.brief(session, "", ""),
+            Observation::Known(false) => Observation::Known(EffectOutcome::Failed {
+                why: "the agent's composer does not show the brief".into(),
+            }),
+            Observation::Unknown { why } => Observation::Unknown { why },
+        }
     }
 
     fn deliver(

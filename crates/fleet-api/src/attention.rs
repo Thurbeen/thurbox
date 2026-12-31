@@ -324,12 +324,16 @@ impl Facts<'_> {
     fn blocked(&mut self) {
         match self.worker() {
             Worker::Blocked => {
-                let act = self.commands(&["fleet attach TASK"]);
+                let act = self.commands(&["fleet status task TASK"]);
                 let since = self.st.activity.as_ref().map(|a| a.at);
                 self.raise(
                     "Blocked",
                     ItemKind::Blocked,
-                    "The agent waits on a permission or on input.".into(),
+                    format!(
+                        "The agent waits on a permission or on input: open the terminal of \
+                         Task {}, for example in thurbox, and answer it there.",
+                        self.name
+                    ),
                     act,
                     since,
                 );
@@ -450,9 +454,12 @@ impl Facts<'_> {
                     &format!("fleet send TASK --drop {key}"),
                 ])
             }
-            ("Task", "Stalled" | "WorkerGone" | "SessionLost" | "CannotResume", _) => {
-                self.commands(&["fleet restart TASK", "fleet status task TASK"])
-            }
+            (
+                "Task",
+                "Stalled" | "WorkerGone" | "SessionLost" | "CannotResume" | "BriefNotTaken"
+                | "RestartFailed" | "RestartUnconfirmed",
+                _,
+            ) => self.commands(&["fleet restart TASK", "fleet status task TASK"]),
             _ => self.commands(&["fleet status task TASK"]),
         }
     }
@@ -924,7 +931,7 @@ mod tests {
             .iter()
             .find(|i| i.kind == ItemKind::Blocked)
             .unwrap();
-        assert_eq!(blocked.act.commands, vec!["fleet attach t"]);
+        assert_eq!(blocked.act.commands, vec!["fleet status task t"]);
     }
 
     #[test]

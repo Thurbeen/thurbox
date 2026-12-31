@@ -1,7 +1,7 @@
 [crates.fleet-api]
 role = "pure"
 deps = []
-external = ["serde", "serde_json", "serde_path_to_error", "thiserror", "toml", "croner", "chrono", "regex"]
+external = ["serde", "serde_json", "serde_path_to_error", "thiserror", "toml", "croner", "chrono", "regex", "unicode-width"]
 probes = ["fleet-store", "fleet-controllers", "fleet-exec", "fleet-runtime", "fleet-forge", "fleet-plugin", "fleet-gateway", "fleet-broker", "otel-env"]
 
 [crates.fleet-controllers]

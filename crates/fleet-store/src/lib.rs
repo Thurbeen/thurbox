@@ -1262,11 +1262,10 @@ impl Store for FileStore {
             )));
         }
         let mut st = task_status(&obj)?;
-        let restartable = match st.phase {
-            task::Phase::Briefed | task::Phase::Concluded => true,
-            task::Phase::Spawned => spec.is_interactive(),
-            _ => false,
-        };
+        let restartable = matches!(
+            st.phase,
+            task::Phase::Spawned | task::Phase::Briefed | task::Phase::Concluded
+        );
         if st.session.is_none() || !restartable {
             return Err(StoreError::Forbidden(format!(
                 "{} has no session to restart yet: it is {:?}",
