@@ -3684,17 +3684,18 @@ fn a_message_claude_codes_socket_refuses_is_typed_instead() {
     );
 }
 
-const DIALOG_CLAUDE: &str = r#"#!/bin/bash
+const DIALOG_CLAUDE: &str = r#"#!/bin/sh
 ask() {
   printf '\033[2J\033[HDo you want to proceed?\n > 1. Yes\n   2. No\n\nEsc to cancel\n'
   touch asked
-  until [ -e closed ]; do
-    if IFS= read -r -t 0.2 key; then printf 'answer\n' >> answers.log; fi
-  done
-  printf '\033[2J\033[Hready\n'
+  ( until [ -e closed ]; do sleep 0.1; done; printf '\033[2J\033[Hready\n' ) &
 }
 fleet signal idle
 while IFS= read -r line; do
+  if [ -e asked ] && ! [ -e closed ]; then
+    printf 'answer\n' >> answers.log
+    continue
+  fi
   text=$(printf '%s' "$line" | tr -d '\033' | sed 's/\[20[01]~//g')
   printf '%s\n' "$text" >> typed.log
   fleet signal prompt "{\"prompt\":\"$text\",\"session_id\":\"conv-1\"}"
