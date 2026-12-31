@@ -322,7 +322,7 @@ impl Rig {
         env.set_var("DBUS_SESSION_BUS_ADDRESS", &keyring.address);
         let mut cfg = fs::read_to_string(&env.config).expect("config");
         cfg.push_str(&format!(
-            "\n[broker.services.shop]\nurl = \"http://127.0.0.1:{}/api\"\nheader = \"Authorization: Bearer {{secret}}\"\nenv = {{ SHOP_URL = \"{{url}}\", SHOP_TOKEN = \"held-by-fleet\" }}\n",
+            "\n[broker.services.shop]\nurl = \"http://127.0.0.1:{}/api\"\nheader = \"Authorization: Bearer {{secret}}\"\nenv = {{ SHOP_URL = \"{{url}}\", SHOP_TOKEN = \"held-by-fleet\", NO_PROXY = \"internal.example\" }}\n",
             shop.port
         ));
         fs::write(&env.config, cfg).expect("config");

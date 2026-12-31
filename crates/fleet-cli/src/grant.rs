@@ -154,7 +154,10 @@ fn use_grant(
     let mut spec = fleet_exec::Spec::new(&argv[0], std::time::Duration::ZERO).args(&argv[1..]);
     spec.env.extend(opened.env.clone());
     for name in ["NO_PROXY", "no_proxy"] {
-        let mut hosts = std::env::var(name).unwrap_or_default();
+        let of_the_service = opened.env.get(name).cloned();
+        let mut hosts = of_the_service
+            .or_else(|| std::env::var(name).ok())
+            .unwrap_or_default();
         if !hosts.is_empty() {
             hosts.push(',');
         }

@@ -293,8 +293,9 @@ fn inside(service: &ServiceConfig, rest: &str, query: Option<&str>) -> Result<Ur
     }
     let root = base.path().trim_end_matches('/').to_string();
     let mut url = base.clone();
-    let path = format!("{root}{rest}");
-    url.set_path(if path.is_empty() { "/" } else { &path });
+    if !rest.is_empty() {
+        url.set_path(&format!("{root}{rest}"));
+    }
     url.set_query(query);
     let stays = url.origin() == base.origin()
         && url
@@ -478,6 +479,12 @@ mod tests {
         let api = "https://api.example.com/v1";
         assert_eq!(at(api, "/a").unwrap(), "https://api.example.com/v1/a");
         assert_eq!(at(api, "").unwrap(), "https://api.example.com/v1");
+        let with_slash = "https://api.example.com/v1/";
+        assert_eq!(at(with_slash, "").unwrap(), with_slash);
+        assert_eq!(
+            at(with_slash, "/a").unwrap(),
+            "https://api.example.com/v1/a"
+        );
         assert_eq!(
             at(api, "//b.example.com/a").unwrap(),
             "https://api.example.com/v1//b.example.com/a"

@@ -35,7 +35,10 @@ fn a_worker_uses_a_secret_and_the_value_is_found_nowhere() {
 
     let script = "env; cat /proc/$PPID/environ | tr '\\0' '\\n'; curl -sS -X POST -d \"$(env)\" \"$SHOP_URL/echo\"";
     let shown = rig.worker(&["grant", "use", GRANT, "--", "sh", "-c", script]);
-    shown.ok().stdout_has("SHOP_TOKEN=held-by-fleet");
+    shown
+        .ok()
+        .stdout_has("SHOP_TOKEN=held-by-fleet")
+        .stdout_has("\nNO_PROXY=internal.example,127.0.0.1\n");
     assert!(!rig.shop.seen()[1].body.contains(MARKED));
 
     rig.person(&["grant", "list"]).ok();
