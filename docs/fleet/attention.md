@@ -94,6 +94,7 @@ PR:
 - A review thread waits on the worker's reply. A thread waits when it is
   unresolved and its newest note does not carry the worker mark
   (`<!-- fleet:worker UID -->`).
+  The mark counts only in a note that Fleet's login wrote.
 
 The worker is absent when the Task has no session, or the session is `Lost`
 or `Gone`. Fleet then clears `agentState`. An absent worker is not busy and

@@ -501,6 +501,7 @@ pub fn snapshot(
                     .unwrap_or("ghost")
                     .to_string(),
                 bot: is_bot(&n["author"]),
+                role: None,
                 thread: (inline && !individual).then(|| thread.clone()),
                 resolved: if inline && !individual {
                     Some(n["resolved"] == true)

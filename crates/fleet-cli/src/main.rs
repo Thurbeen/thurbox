@@ -20,6 +20,7 @@ use fleet_api::change_request::ChangeRequestDefaults;
 use fleet_api::follow::ForgeDefaults;
 use fleet_api::forge::Forge;
 use fleet_api::gateway::Gateway;
+use fleet_api::inbox::Sender;
 use fleet_api::result::{Outcome, TaskResult};
 use fleet_api::runtime::Runtime;
 use fleet_api::secret_text::SecretText;
@@ -1674,7 +1675,7 @@ fn run(cli: Cli) -> Result<(), Failure> {
                     store,
                     &SystemClock,
                     &task,
-                    &current_user(),
+                    &current_sender(),
                     &Message {
                         text: &text,
                         answers: &answers,
@@ -1755,7 +1756,7 @@ fn run(cli: Cli) -> Result<(), Failure> {
                 secrets: secrets.policy()?,
                 ..AmendRequest::default()
             };
-            let done = amend(store, &SystemClock, &task, &current_user(), &request)?;
+            let done = amend(store, &SystemClock, &task, &current_sender(), &request)?;
             if json {
                 print_json(&serde_json::to_value(&done).map_err(|e| fail(e.to_string()))?);
             } else {
@@ -2628,6 +2629,15 @@ fn wait_unless_stopped(
         std::thread::sleep(std::time::Duration::from_millis(25));
     }
     !stopped.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+fn current_sender() -> Sender {
+    use fleet_api::signal::{TASK_ENV, TASK_UID_ENV};
+    let var = |name| std::env::var(name).ok().filter(|v| !v.is_empty());
+    match (var(TASK_ENV), var(TASK_UID_ENV)) {
+        (Some(task), Some(_)) => Sender::Task(task),
+        _ => Sender::Person(current_user()),
+    }
 }
 
 fn current_user() -> String {

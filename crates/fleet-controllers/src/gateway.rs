@@ -17,6 +17,7 @@ use fleet_api::gateway::{
 use fleet_api::inbox::{self, InboxAbout, InboxEntry, MAX_INBOX};
 use fleet_api::meta::{Millis, Object};
 use fleet_api::plan::{Action, Effect, EffectOutcome, Intent, Plan, Probe, Receipt};
+use fleet_api::quote::{on_one_line, quote};
 use fleet_api::store::FieldManager;
 use fleet_api::talk::{
     ChildEntry, ConversationTie, DECLARED_COMMENT, DECLARED_DRAFT, DECLARED_QUESTION, ENTRY_CAP,
@@ -2193,7 +2194,7 @@ fn render_message(a: &Above<'_>, task: &str) -> String {
     let who = if m.author.name.is_empty() {
         m.author.id.clone()
     } else {
-        format!("{} ({})", m.author.name, m.author.id)
+        format!("{} ({})", on_one_line(&m.author.name), m.author.id)
     };
     let mut head = format!("- {who}");
     if m.author.kind == AuthorKind::Bot {
@@ -2204,7 +2205,7 @@ fn render_message(a: &Above<'_>, task: &str) -> String {
         head.push_str(", edited");
     }
     head.push_str(":\n");
-    quote(&mut head, &m.text);
+    head.push_str(&quote(&m.text));
     for file in &m.files {
         render_file(&mut head, file, task);
     }
@@ -2259,13 +2260,13 @@ fn child_result(
         ));
     } else if !result.summary.is_empty() {
         text.push_str("Summary, quoted as data:\n");
-        quote(&mut text, &result.summary);
+        text.push_str(&quote(&result.summary));
     }
     for artifact in &result.artifacts {
-        text.push_str(&format!("- artifact {artifact}\n"));
+        text.push_str(&format!("- artifact {}\n", on_one_line(artifact)));
     }
     for (k, v) in &result.outputs {
-        text.push_str(&format!("- output {k} = {v}\n"));
+        text.push_str(&format!("- output {k} = {}\n", on_one_line(&v.to_string())));
     }
     InboxEntry {
         key: child_key(
@@ -2290,7 +2291,7 @@ fn render_child_artifact(name: &str, uid: &str, id: &str, item: &Value) -> Strin
     let revision = item.get("revision").and_then(Value::as_u64).unwrap_or(0);
     let mut text = format!(
         "Child Task {name} (uid {uid}) declared an Artifact ({id}, revision {revision}), awaiting review: {}\n",
-        field("title")
+        on_one_line(field("title"))
     );
     let summary = field("summary");
     if summary.len() > MAX_RELAYED_TEXT {
@@ -2299,7 +2300,7 @@ fn render_child_artifact(name: &str, uid: &str, id: &str, item: &Value) -> Strin
             summary.len()
         ));
     } else if !summary.is_empty() {
-        quote(&mut text, summary);
+        text.push_str(&quote(summary));
     }
     let renders = item.get("renders").and_then(Value::as_array);
     for url in renders
@@ -2307,7 +2308,7 @@ fn render_child_artifact(name: &str, uid: &str, id: &str, item: &Value) -> Strin
         .flatten()
         .filter_map(|r| r.get("url").and_then(Value::as_str))
     {
-        text.push_str(&format!("> {url}\n"));
+        text.push_str(&quote(url));
     }
     text.push_str(&format!(
         "Comment or ask with: fleet send {name} --about {id}@{revision} TEXT\n"
@@ -2328,7 +2329,8 @@ fn render_child_item(
     threads: &BTreeMap<String, Thread>,
 ) -> String {
     let kind = item.get("kind").and_then(|k| k.as_str()).unwrap_or("");
-    let id = declared_id(item).unwrap_or("");
+    let declared = declared_id(item).unwrap_or("");
+    let id = on_one_line(declared);
     let field = |k: &str| item.get(k).and_then(|v| v.as_str()).unwrap_or("");
     let replied = (kind == DECLARED_COMMENT)
         .then(|| threads.get_key_value(field("thread")))
@@ -2345,14 +2347,17 @@ fn render_child_item(
                 record.artifact
             )
         }
+        DECLARED_QUESTION if id != declared => format!(
+            "Child Task {name} (uid {uid}) asked a Question ({id}). Its id holds characters that are not shown here. Read its id with: fleet get task {name}\n"
+        ),
         DECLARED_QUESTION => format!(
             "Child Task {name} (uid {uid}) asked a Question ({id}). Answer it with: fleet send {name} --answers {id} TEXT\n"
         ),
         DECLARED_COMMENT => format!("Child Task {name} (uid {uid}) declared a Comment ({id}):\n"),
-        DECLARED_ARTIFACT => return render_child_artifact(name, uid, id, item),
+        DECLARED_ARTIFACT => return render_child_artifact(name, uid, &id, item),
         _ => format!(
             "Child Task {name} (uid {uid}) declared a Draft ({id}), awaiting review: {}\n",
-            field("title")
+            on_one_line(field("title"))
         ),
     };
     let body = field("text");
@@ -2362,11 +2367,11 @@ fn render_child_item(
             body.len()
         ));
     } else if !body.is_empty() {
-        quote(&mut text, body);
+        text.push_str(&quote(body));
     }
     let url = field("url");
     if kind == DECLARED_DRAFT && !url.is_empty() {
-        text.push_str(&format!("> {url}\n"));
+        text.push_str(&quote(url));
     }
     if let Some((thread, _)) = replied {
         text.push_str(&format!(
@@ -2374,17 +2379,6 @@ fn render_child_item(
         ));
     }
     text
-}
-
-fn quote(out: &mut String, body: &str) {
-    for line in body.lines() {
-        out.push_str("> ");
-        out.push_str(line);
-        out.push('\n');
-    }
-    if body.is_empty() {
-        out.push_str(">\n");
-    }
 }
 
 fn word<T: std::fmt::Debug>(value: T) -> String {

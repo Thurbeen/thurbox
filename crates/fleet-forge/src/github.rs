@@ -2,9 +2,9 @@ use std::ffi::OsString;
 use std::time::Duration;
 
 use fleet_api::forge::{
-    Branches, CONFLICTS, ChangeObservation, ChangeRef, ChangeSnapshot, ChangeState, Checks,
-    Expected, FailingCheck, Forge, HeadSeen, Mergeable, Note, NoteKind, Review, ReviewDecision,
-    ReviewState, Threads, Uncertainty,
+    AuthorRole, Branches, CONFLICTS, ChangeObservation, ChangeRef, ChangeSnapshot, ChangeState,
+    Checks, Expected, FailingCheck, Forge, HeadSeen, Mergeable, Note, NoteKind, Review,
+    ReviewDecision, ReviewState, Threads, Uncertainty,
 };
 use fleet_api::plan::EffectOutcome;
 use fleet_api::{Millis, Observation};
@@ -26,9 +26,9 @@ const QUERY: &str = "query($owner: String!, $name: String!, $number: Int!, $with
       mergeStateStatus @include(if: $withCore)
       headRefOid @include(if: $withCore)
       commits(last: 1) @include(if: $withCore) { nodes { commit { oid statusCheckRollup { contexts(first: 100) { pageInfo { hasNextPage } nodes { __typename ... on CheckRun { name status conclusion detailsUrl databaseId checkSuite { app { databaseId } workflowRun { workflow { databaseId } } } } ... on StatusContext { context state targetUrl } } } } } } }
-      reviews(first: 100, after: $reviewsAfter) @include(if: $withReviews) { pageInfo { hasNextPage endCursor } nodes { id state body url createdAt lastEditedAt author { login __typename } commit { oid } } }
-      comments(first: 100, after: $commentsAfter) @include(if: $withComments) { pageInfo { hasNextPage endCursor } nodes { id body url createdAt lastEditedAt author { login __typename } } }
-      reviewThreads(first: 100, after: $threadsAfter) @include(if: $withThreads) { pageInfo { hasNextPage endCursor } nodes { id isResolved comments(first: 100) { pageInfo { hasNextPage } nodes { id body url path line originalLine createdAt lastEditedAt author { login __typename } } } } }
+      reviews(first: 100, after: $reviewsAfter) @include(if: $withReviews) { pageInfo { hasNextPage endCursor } nodes { id state body url createdAt lastEditedAt authorAssociation author { login __typename } commit { oid } } }
+      comments(first: 100, after: $commentsAfter) @include(if: $withComments) { pageInfo { hasNextPage endCursor } nodes { id body url createdAt lastEditedAt authorAssociation author { login __typename } } }
+      reviewThreads(first: 100, after: $threadsAfter) @include(if: $withThreads) { pageInfo { hasNextPage endCursor } nodes { id isResolved comments(last: 100) { nodes { id body url path line originalLine createdAt lastEditedAt authorAssociation author { login __typename } } } } }
     }
   }
 }";
@@ -437,6 +437,19 @@ fn author(v: &Value) -> (String, bool) {
     )
 }
 
+fn role(v: &Value) -> Option<AuthorRole> {
+    match v["authorAssociation"].as_str()? {
+        "OWNER" => Some(AuthorRole::Owner),
+        "MEMBER" => Some(AuthorRole::Member),
+        "COLLABORATOR" => Some(AuthorRole::Collaborator),
+        "CONTRIBUTOR" => Some(AuthorRole::Contributor),
+        "FIRST_TIMER" | "FIRST_TIME_CONTRIBUTOR" | "MANNEQUIN" | "NONE" => {
+            Some(AuthorRole::Outsider)
+        }
+        _ => None,
+    }
+}
+
 fn millis(v: &Value, field: &str) -> Result<Millis, String> {
     v[field]
         .as_str()
@@ -609,6 +622,7 @@ pub fn snapshot(
             kind: NoteKind::Review,
             author: login,
             bot,
+            role: role(r),
             thread: None,
             resolved: None,
             path: None,
@@ -629,6 +643,7 @@ pub fn snapshot(
             kind: NoteKind::Comment,
             author: login,
             bot,
+            role: role(c),
             thread: None,
             resolved: None,
             path: None,
@@ -651,9 +666,6 @@ pub fn snapshot(
         if !resolved {
             unresolved += 1;
         }
-        if t["comments"]["pageInfo"]["hasNextPage"] == true {
-            return Err("a thread with more than 100 comments; the read is incomplete".into());
-        }
         for c in t["comments"]["nodes"].as_array().into_iter().flatten() {
             let (login, bot) = author(c);
             notes.push(Note {
@@ -664,6 +676,7 @@ pub fn snapshot(
                 kind: NoteKind::Inline,
                 author: login,
                 bot,
+                role: role(c),
                 thread: Some(thread.clone()),
                 resolved: Some(resolved),
                 path: c["path"].as_str().map(str::to_string),
@@ -934,6 +947,41 @@ mod tests {
             (NoteKind::Inline, Some("t1"), Some(false), Some(3))
         );
         assert_eq!(n.edited_at, Some(1_792_845_000_000));
+    }
+
+    #[test]
+    fn a_thread_past_one_page_gives_its_newest_comments() {
+        let threads = vec![
+            json!({"id": "t1", "isResolved": false, "comments": {"pageInfo": {"hasNextPage": true}, "nodes": [
+                {"id": "c101", "body": "newest", "url": "u", "path": "src/a.rs", "line": 3, "originalLine": 2, "createdAt": "2026-10-24T12:00:00Z", "lastEditedAt": null, "author": {"login": "ann", "__typename": "User"}}
+            ]}}),
+        ];
+        let s = snapshot(&core(json!({})), &[], &[], &threads).unwrap();
+        assert_eq!(s.threads.unresolved, 1);
+        assert_eq!(s.notes[0].id, "c101");
+        assert!(QUERY.contains("isResolved comments(last: 100) { nodes {"));
+    }
+
+    #[test]
+    fn a_note_carries_its_authors_role() {
+        let role = |association: Value| {
+            let comment = json!({"id": "c1", "body": "", "url": "u", "createdAt": "2026-10-24T12:00:00Z", "lastEditedAt": null, "authorAssociation": association, "author": {"login": "ann", "__typename": "User"}});
+            let s = snapshot(&core(json!({})), &[], &[comment], &[]).unwrap();
+            s.notes[0].role
+        };
+        assert_eq!(role(json!("OWNER")), Some(AuthorRole::Owner));
+        assert_eq!(role(json!("MEMBER")), Some(AuthorRole::Member));
+        assert_eq!(role(json!("COLLABORATOR")), Some(AuthorRole::Collaborator));
+        assert_eq!(role(json!("CONTRIBUTOR")), Some(AuthorRole::Contributor));
+        for outside in ["NONE", "FIRST_TIMER", "FIRST_TIME_CONTRIBUTOR", "MANNEQUIN"] {
+            assert_eq!(
+                role(json!(outside)),
+                Some(AuthorRole::Outsider),
+                "{outside}"
+            );
+        }
+        assert_eq!(role(Value::Null), None);
+        assert_eq!(QUERY.matches("authorAssociation author {").count(), 3);
     }
 
     #[test]

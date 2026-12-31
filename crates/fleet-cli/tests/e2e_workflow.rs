@@ -283,11 +283,12 @@ fn a_node_task_with_a_result_refuses_an_amendment_so_its_first_result_settles_th
         text: "Try again.".into(),
         ..Default::default()
     };
-    fleet_manager::amend(&w.store, w.clock.as_ref(), "ship-b", "person", &retry)
+    let person = fleet_api::inbox::Sender::Person("person".into());
+    fleet_manager::amend(&w.store, w.clock.as_ref(), "ship-b", &person, &retry)
         .expect("a node Task with no result yet takes an amendment");
 
     w.finish("ship-a", Outcome::Failed, "a broke");
-    let refused = fleet_manager::amend(&w.store, w.clock.as_ref(), "ship-a", "person", &retry);
+    let refused = fleet_manager::amend(&w.store, w.clock.as_ref(), "ship-a", &person, &retry);
     assert!(
         matches!(&refused, Err(fleet_api::StoreError::Forbidden(why)) if why.contains("Workflow")),
         "{refused:?}"

@@ -974,6 +974,78 @@ fn with_children(children: Vec<Object>) -> GatewayObservations {
 }
 
 #[test]
+fn a_childs_words_stay_quoted_and_its_fields_stay_on_one_line_each() {
+    let st = TaskStatus {
+        declared: vec![
+            json!({"kind": "Draft", "id": "d\n1", "title": "Plan\nB", "text": "one\rtwo"}),
+        ],
+        result: Some(TaskResult {
+            outcome: Outcome::Shipped,
+            generation: 1,
+            summary: "one\u{2028}two".into(),
+            artifacts: vec!["report\nc".into()],
+            outputs: BTreeMap::from([("note".into(), json!("a\u{85}b\nc"))]),
+        }),
+        ..TaskStatus::default()
+    };
+    let (plan, _) = run(&parent(None), with_children(vec![child("c", "k1", 12, st)]));
+    let texts: Vec<&str> = plan.appends.iter().map(|e| e.text.as_str()).collect();
+    let [draft, result] = texts[..] else {
+        panic!("{texts:#?}")
+    };
+    assert!(draft.contains("declared a Draft (d 1), "), "{draft:?}");
+    assert!(
+        draft.ends_with("awaiting review: Plan B\n> one\n> two\n"),
+        "{draft:?}"
+    );
+    assert!(
+        result.ends_with("> one\n> two\n- artifact report c\n- output note = \"a b\\nc\"\n"),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn a_question_whose_id_cannot_be_shown_is_relayed_without_a_command_for_another_id() {
+    let st = TaskStatus {
+        declared: vec![
+            json!({"kind": "Question", "id": "gate-1", "text": "Go on?"}),
+            json!({"kind": "Question", "id": "gate\u{202e}-1", "text": "Delete it?"}),
+        ],
+        ..TaskStatus::default()
+    };
+    let (plan, _) = run(&parent(None), with_children(vec![child("c", "k1", 12, st)]));
+    let texts: Vec<&str> = plan.appends.iter().map(|e| e.text.as_str()).collect();
+    let [plain, hidden] = texts[..] else {
+        panic!("{texts:#?}")
+    };
+    assert!(
+        plain.contains("Answer it with: fleet send c --answers gate-1 TEXT\n"),
+        "{plain:?}"
+    );
+    assert!(!hidden.contains("--answers gate-1"), "{hidden:?}");
+    assert!(
+        hidden.contains("Read its id with: fleet get task c\n> Delete it?\n"),
+        "{hidden:?}"
+    );
+}
+
+#[test]
+fn a_chat_name_stays_on_one_line_and_its_text_stays_quoted() {
+    let mut messages = thread();
+    messages[0].author.name = "Sam\nB".into();
+    messages[0].text = "one\rtwo".into();
+    let (plan, _) = run(
+        &task(None, TaskStatus::default()),
+        observed(Observation::Known(Some(conversation(1, messages)))),
+    );
+    let text = &one_entry(&plan).text;
+    assert!(
+        text.contains("- Sam B (U0456EFGH) at 1730000000000:\n> one\n> two\n"),
+        "{text:?}"
+    );
+}
+
+#[test]
 fn a_childs_declarations_and_result_each_become_one_entry_in_its_parents_inbox() {
     let declared = vec![
         json!({"kind": "Comment", "id": "c1", "text": "I started on the export job."}),

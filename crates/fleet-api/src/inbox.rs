@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::event::TASK_SOURCE_PREFIX;
 use crate::meta::Millis;
 use crate::plan::effect_key;
 
@@ -12,6 +13,30 @@ pub const MAX_DELIVERIES: usize = 100;
 pub const CLI_SOURCE_PREFIX: &str = "cli/";
 
 pub const FORGE_SOURCE_PREFIX: &str = "forge/";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Sender {
+    Person(String),
+    Task(String),
+}
+
+impl Sender {
+    pub fn source(&self) -> Result<String, String> {
+        match self {
+            Sender::Person(user) => {
+                let user = user.trim();
+                if user.is_empty() || user.contains(['/', '\0']) {
+                    return Err(format!("sender {user:?}: a name without '/'"));
+                }
+                Ok(format!("{CLI_SOURCE_PREFIX}{user}"))
+            }
+            Sender::Task(task) => {
+                crate::validate::validate_name(task).map_err(|e| format!("sender: {e}"))?;
+                Ok(format!("{TASK_SOURCE_PREFIX}{task}"))
+            }
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -63,6 +88,15 @@ pub struct Deliveries {
     pub receipts: Vec<DeliveryReceipt>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub revisions: BTreeMap<String, u64>,
+}
+
+impl InboxEntry {
+    pub fn message(&self, may_be_command: bool) -> String {
+        match self.from.strip_prefix(TASK_SOURCE_PREFIX) {
+            Some(task) if !may_be_command => format!("From Task {task}:\n{}", self.text),
+            _ => self.text.clone(),
+        }
+    }
 }
 
 impl Deliveries {

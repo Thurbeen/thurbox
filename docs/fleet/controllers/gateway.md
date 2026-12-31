@@ -266,7 +266,8 @@ Rules:
    screenshot.
 2. The adapter reads the file's id, name, type and size from the message.
    It notes why Fleet cannot fetch the file when the message alone says so.
-3. The relay quotes the message. Under the message, the entry has one line
+3. The relay quotes the message, under the
+   [rules for quoted text](forge.md#quoted-text). Under the message, the entry has one line
    per file. Each line names the file and gives one of these:
    - the command that fetches the file,
      `fleet gateway file TASK FILE_ID`;

@@ -436,8 +436,10 @@ Guarantees, each with its test:
   --now`, which sets `status.releaseRequestedAt` and ends the wait. The
   workspace clean still preserves uncommitted work.
 - **Inbox.** `fleet send TASK TEXT` appends `{key, from, text, queuedAt}` to
-  `status.inbox` as `cli/<user>`, under `task/<name>/<uid>/send/<n>`, `n`
-  the resourceVersion appended against. The oldest entry not given up on is
+  `status.inbox` as `cli/<user>`, or as `task/<name>` inside a Task, under
+  `task/<name>/<uid>/send/<n>`, `n` the resourceVersion appended against. A
+  message from `task/<name>` is delivered under the line `From Task <name>:`,
+  unless it is an agent command. The oldest entry not given up on is
   delivered as the brief is: to a session observed ready on that pass, under
   its key as the runtime intent key, one entry per pass, at most three
   sends. It goes to the agent's own inbox when its harness profile has an
@@ -579,8 +581,8 @@ ChangeRequest. Guarantees, each with its test in `forge_controller`,
   attempt. The effect is never repeated to find out.
 
 Conditions, under `status.forge.conditions`: `Following`, `Settled`,
-`NeedsAttention` (`RelayGap`, `ChangeGone`, `MarkReadyFailed`,
-`PolicyUnknown`; `Multiple` when more than one is open, with one line per
+`NeedsAttention` (`RelayGap`, `ChangeGone`, `ChangeUnreadable`,
+`MarkReadyFailed`, `PolicyUnknown`; `Multiple` when more than one is open, with one line per
 entry in the message; False with `Resolved` once all clear).
 
 ## ChangeRequest
@@ -989,8 +991,8 @@ refused.
   or `deliveries`, an `about.revision` at or below the mirror's
   (`about.uid`) highest delivered one, an append while more than 20
   entries are still to deliver, a deleting Task, a source not under the
-  caller's prefix (`cli/`, `forge/`, `gateway/`, `grant/`), and an `answers` id that
-  names no declared Question, and records the entry's `answers` in
+  caller's prefix (`cli/` or `task/`, `forge/`, `gateway/`, `grant/`), and an
+  `answers` id that names no declared Question, and records the entry's `answers` in
   `status.answered`, first answer wins; `record_relay` (ForgeController,
   GatewayController or TaskController, under the lease) replaces the
   writer's own field, `status.forge`, `status.gateway` or

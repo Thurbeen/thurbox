@@ -47,6 +47,7 @@ fn note(id: &str, at: u64, body: &str) -> Note {
         kind: NoteKind::Comment,
         author: "ann".into(),
         bot: false,
+        role: None,
         thread: None,
         resolved: None,
         path: None,
@@ -795,4 +796,18 @@ fn the_configured_defaults_apply_when_the_spec_names_none() {
         Some(NOW + DEFAULT_POLL_MS),
         "the resource's poll default"
     );
+}
+
+#[test]
+fn a_note_that_only_gains_a_role_is_not_new() {
+    let mut open = snapshot(ChangeState::Open);
+    open.notes = vec![note("n1", 10, "first")];
+    let (_, before) = run(&object(None), seen(open.clone()));
+    open.notes[0].role = Some(fleet_api::forge::AuthorRole::Member);
+    let (_, after) = run_at(&object(Some(&before)), seen(open), NOW + 1_000_000);
+    assert_eq!(
+        after.notes[0].role,
+        Some(fleet_api::forge::AuthorRole::Member)
+    );
+    assert_eq!(after.notes[0].seq, before.notes[0].seq);
 }
