@@ -2329,7 +2329,8 @@ fn render_child_item(
     threads: &BTreeMap<String, Thread>,
 ) -> String {
     let kind = item.get("kind").and_then(|k| k.as_str()).unwrap_or("");
-    let id = on_one_line(declared_id(item).unwrap_or(""));
+    let declared = declared_id(item).unwrap_or("");
+    let id = on_one_line(declared);
     let field = |k: &str| item.get(k).and_then(|v| v.as_str()).unwrap_or("");
     let replied = (kind == DECLARED_COMMENT)
         .then(|| threads.get_key_value(field("thread")))
@@ -2346,6 +2347,9 @@ fn render_child_item(
                 record.artifact
             )
         }
+        DECLARED_QUESTION if id != declared => format!(
+            "Child Task {name} (uid {uid}) asked a Question ({id}). Its id holds characters that are not shown here. Read its id with: fleet get task {name}\n"
+        ),
         DECLARED_QUESTION => format!(
             "Child Task {name} (uid {uid}) asked a Question ({id}). Answer it with: fleet send {name} --answers {id} TEXT\n"
         ),

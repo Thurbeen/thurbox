@@ -1005,6 +1005,31 @@ fn a_childs_words_stay_quoted_and_its_fields_stay_on_one_line_each() {
 }
 
 #[test]
+fn a_question_whose_id_cannot_be_shown_is_relayed_without_a_command_for_another_id() {
+    let st = TaskStatus {
+        declared: vec![
+            json!({"kind": "Question", "id": "gate-1", "text": "Go on?"}),
+            json!({"kind": "Question", "id": "gate\u{202e}-1", "text": "Delete it?"}),
+        ],
+        ..TaskStatus::default()
+    };
+    let (plan, _) = run(&parent(None), with_children(vec![child("c", "k1", 12, st)]));
+    let texts: Vec<&str> = plan.appends.iter().map(|e| e.text.as_str()).collect();
+    let [plain, hidden] = texts[..] else {
+        panic!("{texts:#?}")
+    };
+    assert!(
+        plain.contains("Answer it with: fleet send c --answers gate-1 TEXT\n"),
+        "{plain:?}"
+    );
+    assert!(!hidden.contains("--answers gate-1"), "{hidden:?}");
+    assert!(
+        hidden.contains("Read its id with: fleet get task c\n> Delete it?\n"),
+        "{hidden:?}"
+    );
+}
+
+#[test]
 fn a_chat_name_stays_on_one_line_and_its_text_stays_quoted() {
     let mut messages = thread();
     messages[0].author.name = "Sam\nB".into();
