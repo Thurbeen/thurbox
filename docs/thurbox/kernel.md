@@ -197,7 +197,7 @@ records the path each mod's own `command` was built with, and
 `Command::requires`/`Command::refusal` decide whether that mod holds what
 the command needs before the loop applies it — `run` for a URL opened
 unasked, `sessions` for every verb that drives an
-agent or loses something for good. Every variant answers in one exhaustive
+agent, clones a repository or loses something for good. Every variant answers in one exhaustive
 `match` with no catch-all arm, so a new verb does not compile until it decides. An
 `action` runs the declaring mod's handler, so every request carries the
 chain of mods it came through (`LuaHost::acting_for`, `api::requester`) and is

@@ -801,7 +801,7 @@ pub static GRANTED: Class = Class {
         leaf("run", "boolean").opt(),
         leaf("program", "boolean").opt(),
         leaf("sessions", "boolean").opt().doc(
-            "Verbs that drive an agent or lose something for good are applied (docs/thurbox/mods.md).",
+            "Verbs that drive an agent, clone a repository or lose something for good are applied (docs/thurbox/mods.md).",
         ),
         leaf("files", "boolean").opt().doc("`files` is present."),
     ],

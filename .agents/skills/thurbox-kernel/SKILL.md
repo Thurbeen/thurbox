@@ -463,8 +463,9 @@ them out, per call; `layout.lua` has an env that never holds either.
 
 **Driving sessions needs `sessions`.** `Command::requires` is an exhaustive match
 with no catch-all (a new verb must decide; `every_verb_states_what_it_requires`
-pins each): `send`, `create`, `mod` and `delete` (Fleet has no undo
-window, so every delete is for good) need `sessions`; `open` needs
+pins each): `send`, `create`, `pause`, `restart`, `mod` and `delete` (Fleet has
+no undo window, so every delete is for good) need `sessions`, and so does a `bookmark`
+that clones; `open` needs
 `run`; `program` needs `program`; an `action` naming `kernel.paste` needs
 `sessions`, and every request carries the chain of mods it came through
 (`LuaHost::acting_for`, `drain_requests`), allowed only with what every member

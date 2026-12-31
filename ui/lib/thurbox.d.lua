@@ -664,7 +664,7 @@
 ---@class (exact) thurbox.Granted
 ---@field run? boolean
 ---@field program? boolean
----@field sessions? boolean Verbs that drive an agent or lose something for good are applied (docs/thurbox/mods.md).
+---@field sessions? boolean Verbs that drive an agent, clone a repository or lose something for good are applied (docs/thurbox/mods.md).
 ---@field files? boolean `files` is present.
 
 --- Everything readable. Rebuilt each publish; a group whose inputs did not move
@@ -818,7 +818,7 @@ function require(name) end
 ---@class (exact) thurbox.cmd.Bookmark
 ---@field repo string The path to remember or forget.
 ---@field action "add"|"remove"|"parent"|"create"|"init"|"clone" `create`/`init`/`clone` make the directory first (it must not exist, or be empty), then remember it.
----@field text? string The URL to clone, for `clone`.
+---@field text? string The URL to clone, for `clone`, which needs the `sessions` capability.
 ---@field host? string
 
 ---@class (exact) thurbox.cmd.Focus

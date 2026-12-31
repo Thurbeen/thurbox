@@ -1553,12 +1553,14 @@ authority, not a per-host sandbox.
 
 ## Driving sessions and reading files
 
-`command` is every mod's, but some of its verbs drive an agent or lose something
-for good, and those need the `sessions` capability:
+`command` is every mod's, but some of its verbs drive an agent, clone a
+repository or lose something for good, and those need the `sessions` capability:
 
 - `send` types into an agent.
 - `create` launches an agent.
-- `delete` with `force = true`.
+- `pause` stops an agent. `restart` stops it and starts it again.
+- `delete`, with or without `force`: Fleet has no undo window.
+- `bookmark` with `action = "clone"` fetches a repository from a URL.
 - `mod` restores or removes a file of the interface. `plugin` is its deprecated
   spelling; `command.failed` still names either one `plugin`.
 - `action` naming `kernel.paste` types the clipboard into the focused agent.
@@ -1576,8 +1578,7 @@ name.
 without a click. `program` needs `program`. Every other verb needs no capability, and
 the kernel lists each one's answer explicitly, so a new verb cannot slip through
 by default. A mod that does not declare the capability has the command refused
-with a message naming it, and `command.failed` carries it. A `delete` without
-`force` needs no capability; Fleet has no undo window, so it deletes the Task like a forced one.
+with a message naming it, and `command.failed` carries it.
 
 `files.list` and `files.read` need the `files` capability, and are absent unless
 the mod declares it, as `run` is. A session's directory holds its `.env` files and keys, and
