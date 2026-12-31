@@ -2198,10 +2198,12 @@ mod tests {
         dialogs: Option<fleet_api::screen::DialogLook<'_>>,
     ) -> (std::path::PathBuf, Observation<EffectOutcome>) {
         use std::os::unix::fs::PermissionsExt;
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static DELIVERIES: AtomicU32 = AtomicU32::new(0);
         let dir = std::env::temp_dir().join(format!(
             "fleet-exec-deliver-{}-{}",
             std::process::id(),
-            exec.map_or(0, str::len)
+            DELIVERIES.fetch_add(1, Ordering::Relaxed)
         ));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("dir");
