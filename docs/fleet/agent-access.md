@@ -8,7 +8,8 @@ out. The access ends with the Task.
 ![You save the token in your keyring and allow the Grant. The worker sends a request without the token to the broker. The broker checks the Grant, adds the token and sends the request to the service](agent-access.svg)
 
 The broker runs on Linux, WSL included. The Task must run on the same machine
-as `fleet up`: a Task on an ssh place cannot reach the broker. It cannot sign in to GitHub yet.
+as `fleet up`: a Task on an ssh place cannot reach the broker. The broker
+cannot sign in to GitHub yet.
 
 ## 1. Name the service
 
@@ -130,8 +131,8 @@ yet.
 ## What is not verified
 
 The tests use a private `gnome-keyring-daemon` with made-up tokens. Nobody has
-verified the broker with the keyring of a real desktop session, with KWallet or
-with KeePassXC.
+verified the broker with the keyring of a real desktop session, with KWallet,
+with KeePassXC or on WSL.
 
 ## Reference
 

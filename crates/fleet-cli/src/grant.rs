@@ -153,15 +153,17 @@ fn use_grant(
     })?;
     let mut spec = fleet_exec::Spec::new(&argv[0], std::time::Duration::ZERO).args(&argv[1..]);
     spec.env.extend(opened.env.clone());
-    for name in ["NO_PROXY", "no_proxy"] {
-        let of_the_service = opened.env.get(name).cloned();
+    for spellings in [["NO_PROXY", "no_proxy"], ["no_proxy", "NO_PROXY"]] {
+        let of_the_service = spellings.iter().find_map(|name| opened.env.get(*name));
         let mut hosts = of_the_service
-            .or_else(|| std::env::var(name).ok())
+            .cloned()
+            .or_else(|| spellings.iter().find_map(|name| std::env::var(name).ok()))
             .unwrap_or_default();
         if !hosts.is_empty() {
             hosts.push(',');
         }
-        spec.env.push((name.into(), format!("{hosts}127.0.0.1")));
+        spec.env
+            .push((spellings[0].into(), format!("{hosts}127.0.0.1")));
     }
     let code = fleet_exec::in_the_foreground(&spec)
         .map_err(|e| fail(format!("could not start {}: {e}", argv[0])))?;
