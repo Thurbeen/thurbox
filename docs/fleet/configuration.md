@@ -898,6 +898,42 @@ On Unix, the files have mode 600; on Windows, they inherit the data
 directory's ACL. They stay on this machine, and no telemetry carries their
 content.
 
+### The `[broker]` section
+
+The services that the [broker](architecture.md#the-broker) can send a secret
+to. [Give an agent access without giving it the secret](agent-access.md) shows
+how to use them.
+
+```toml
+[broker.services.shop]
+url = "https://api.example.com"
+header = "Authorization: Bearer {secret}"
+env = { SHOP_URL = "{url}", SHOP_TOKEN = "held-by-fleet" }
+```
+
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `url` | yes | The service's address: a scheme, a host and an optional path. It is `https`. Plain `http` is only for an IP address of this machine, such as `http://127.0.0.1:8080`. |
+| `header` | yes | The header that carries the secret, as `NAME: VALUE`, with one `{secret}`. Not `Host`, `Content-Length`, `Connection`, `Transfer-Encoding`, `Expect` or `Upgrade`. |
+| `env` | no | Variables for the command that `fleet grant use` runs. `{url}` becomes the address of the pass. `{secret}` and names that start with `FLEET_` are refused here. |
+
+- `<name>` is the `--service` of `fleet grant ask`. The broker matches the
+  whole name. `github` is Fleet's own name, and the config refuses it.
+- The command also gets the address in `FLEET_GRANT_URL`. Fleet adds
+  `127.0.0.1` to the `NO_PROXY` of `env`, or else to the one that the command
+  inherits. It does the same for `no_proxy`. When only one of the two is
+  set, both get its list.
+- To reach an `https` service, the broker uses the proxy in the environment of
+  `fleet up`.
+- Some tools do not start without a token. Give them any text, as
+  `SHOP_TOKEN` does above. The broker removes the `Authorization` and `Cookie`
+  headers of a request before it adds its own.
+- With a service here, `--lease-ttl-ms` must be 3000 or more. A runtime, a
+  forge or a gateway can need more.
+- `fleet up` reads this section at its start. Restart it after a change. The
+  restart ends the access of the commands that use a Grant. It does not stop
+  the commands.
+
 ### The `[forge]` section
 
 The forges that [ChangeRequests](resources/change-request.md) are

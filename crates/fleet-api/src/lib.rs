@@ -22,6 +22,9 @@
 //! ```compile_fail
 //! use otel_env::Telemetry;
 //! ```
+//! ```compile_fail
+//! use fleet_broker::Client;
+//! ```
 
 pub mod archive;
 pub mod artifact;

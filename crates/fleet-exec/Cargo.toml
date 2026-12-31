@@ -12,5 +12,9 @@ publish.workspace = true
 process-wrap = { workspace = true }
 portable-pty.workspace = true
 
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1.7", features = ["process"] }
+signal-hook = { version = "0.4.7", features = ["extended-siginfo"] }
+
 [lints]
 workspace = true

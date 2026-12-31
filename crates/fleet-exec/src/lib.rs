@@ -10,6 +10,9 @@ use std::time::{Duration, Instant};
 use process_wrap::std::{ChildWrapper, CommandWrap};
 
 pub mod children;
+mod kept;
+
+pub use kept::{Kept, in_the_foreground, keep};
 
 pub const OUTPUT_CAP: usize = 16 * 1024 * 1024;
 

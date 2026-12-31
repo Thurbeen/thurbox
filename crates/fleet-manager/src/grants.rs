@@ -1,9 +1,12 @@
 use fleet_api::grant;
 use fleet_api::task;
 use fleet_api::{LeaseToken, Millis, Object, Observation, StoreError};
-use fleet_controllers::{GrantController, GrantInput};
+use fleet_controllers::{GrantController, GrantInput, stopped_waiting};
 
+use crate::grant_verbs::{Teller, tell};
 use crate::{Manager, RunReport, Step, telemetry};
+
+const HANGS_AFTER_MS: Millis = 500;
 
 impl Manager<'_> {
     pub(crate) fn sweep_grants(
@@ -20,6 +23,7 @@ impl Manager<'_> {
             }
         };
         let mut busy = false;
+        let mut broker_hangs = false;
         for obj in grants.iter().filter(|g| GrantController::due(g)) {
             let task = self.task_of_grant(obj);
             let now = self.clock.now();
@@ -27,10 +31,13 @@ impl Manager<'_> {
             if in_use && self.broker.is_some() {
                 *lease = self.store.renew_lease(lease, ttl)?;
             }
+            let readiness = self.readiness_of(obj, in_use && !broker_hangs);
+            broker_hangs |= matches!(readiness, Observation::Unknown { .. })
+                && self.clock.now().saturating_sub(now) >= HANGS_AFTER_MS;
             let input = GrantInput {
                 object: obj,
                 task,
-                readiness: self.readiness_of(obj, in_use),
+                readiness,
                 now,
             };
             let status = match GrantController.reconcile(&input) {
@@ -42,6 +49,12 @@ impl Manager<'_> {
                 }
             };
             *lease = self.store.renew_lease(lease, ttl)?;
+            if let Some(since) = stopped_waiting(&obj.status, &status)
+                && let Err(e) = self.tell_that_it_can_be_used(obj, since, lease)
+            {
+                self.tally(Err(e), &obj.key(), report)?;
+                continue;
+            }
             let step = telemetry::reconcile(
                 "GrantController",
                 obj,
@@ -51,6 +64,27 @@ impl Manager<'_> {
             busy |= self.tally(step, &obj.key(), report)?;
         }
         Ok(busy)
+    }
+
+    fn tell_that_it_can_be_used(
+        &self,
+        grant: &Object,
+        waited_since: Millis,
+        lease: &LeaseToken,
+    ) -> Result<(), StoreError> {
+        let name = &grant.metadata.name;
+        let text = format!(
+            "Grant {name} can be used now: run a command with `fleet grant use {name} -- COMMAND`."
+        );
+        let what = format!("ready-{waited_since}");
+        tell(
+            self.store,
+            self.clock,
+            grant,
+            &what,
+            Teller::Controller(lease),
+            text,
+        )
     }
 
     fn task_of_grant(&self, obj: &Object) -> Observation<Option<Object>> {

@@ -779,6 +779,11 @@ jobs:
       - uses: cocogitto/cocogitto-action@52d0023b4396897f1815648e553db2ab8d782f3a # v4.2.0
         with:
           install-only: true
+      - name: Install a keyring for the broker's tests
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dbus gnome-keyring libglib2.0-bin
       - run: cargo clippy -p 'fleet-*' -p arch-rules --locked --all-targets --all-features -- -D warnings
       - run: cargo nextest run -p 'fleet-*' --locked --all-features --profile ci --no-fail-fast -E 'not binary(e2e_runtime_exec)'
       - run: cargo test -p 'fleet-*' -p arch-rules --locked --all-features --doc

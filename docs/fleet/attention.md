@@ -33,8 +33,8 @@ it. Each fact has one owner already, and a stored copy can drift
 | Review | A counted PR is ready (not a draft), not approved, and the worker is not busy. | The PR URL |
 | Checks | Checks failed on a counted PR's current head (draft or ready), the failure reached the worker, and the worker is idle. | The PR URL and the failing checks' URLs |
 | Merge | A counted PR is approved, its checks are `passed`, it is mergeable, and the worker is not busy. | The PR URL |
-| Access | A [Grant](resources/grant.md) of the Task has no answer, and the Task has not ended. | `fleet grant allow GRANT` or `fleet grant refuse GRANT` |
-| Unlock | An allowed Grant's `Ready` condition is `False`: the place that holds the secret is locked, needs a sign-in, or the broker does not run. | `fleet status grant GRANT` |
+| Access | A [Grant](resources/grant.md) of the Task has no answer, and the Task has not ended. | `fleet grant allow GRANT`, with `--secret NAME` for a service that is not `github`; or `fleet grant refuse GRANT` |
+| Unlock | An allowed Grant's `Ready` condition is `False`: the place that holds the secret is locked or needs a sign-in, something is not set up, or the broker does not run. The reason `CannotBeUsed` raises no item. | `fleet status grant GRANT` |
 
 Each item has an id:
 

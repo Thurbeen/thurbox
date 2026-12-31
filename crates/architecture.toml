@@ -2,13 +2,13 @@
 role = "pure"
 deps = []
 external = ["serde", "serde_json", "serde_path_to_error", "thiserror", "toml", "croner", "chrono", "regex"]
-probes = ["fleet-store", "fleet-controllers", "fleet-exec", "fleet-runtime", "fleet-forge", "fleet-plugin", "fleet-gateway", "otel-env"]
+probes = ["fleet-store", "fleet-controllers", "fleet-exec", "fleet-runtime", "fleet-forge", "fleet-plugin", "fleet-gateway", "fleet-broker", "otel-env"]
 
 [crates.fleet-controllers]
 role = "pure"
 deps = ["fleet-api"]
 external = ["serde_json"]
-probes = ["fleet-store", "fleet-runtime", "fleet-forge", "fleet-plugin", "fleet-manager", "fleet-exec", "fleet-gateway", "otel-env"]
+probes = ["fleet-store", "fleet-runtime", "fleet-forge", "fleet-plugin", "fleet-manager", "fleet-exec", "fleet-gateway", "fleet-broker", "otel-env"]
 
 [crates.fleet-exec]
 role = "adapter"
@@ -34,13 +34,17 @@ deps = ["fleet-api", "fleet-exec"]
 role = "adapter"
 deps = ["fleet-api", "fleet-exec"]
 
+[crates.fleet-broker]
+role = "adapter"
+deps = ["fleet-api"]
+
 [crates.fleet-manager]
 role = "orchestration"
 deps = ["fleet-api", "fleet-controllers"]
 
 [crates.fleet-cli]
 role = "edge"
-deps = ["fleet-api", "fleet-manager", "fleet-runtime", "fleet-store", "fleet-forge", "fleet-plugin", "fleet-gateway", "fleet-exec", "otel-env"]
+deps = ["fleet-api", "fleet-manager", "fleet-runtime", "fleet-store", "fleet-forge", "fleet-plugin", "fleet-gateway", "fleet-broker", "fleet-exec", "otel-env"]
 dev_deps = ["term-stream"]
 forbidden_methods = [
   "create", "create_fenced", "update_spec", "update_status", "append_inbox", "resolve_inbox", "record_delivery",
@@ -406,3 +410,15 @@ applies_to = ["pure", "adapter", "orchestration", "edge", "tooling"]
 path = "fleet_api::plugin::Plugins"
 allowed = ["fleet-api", "fleet-plugin", "fleet-manager", "fleet-cli"]
 why = "only the manager may invoke plugin observer and effect calls"
+
+[[restricted]]
+applies_to = ["pure", "adapter", "orchestration", "edge", "tooling"]
+path = "secret_service"
+allowed = ["fleet-broker"]
+why = "one process reads a secret's value: the broker"
+
+[[restricted]]
+applies_to = ["pure", "adapter", "orchestration", "edge", "tooling"]
+path = "reqwest"
+allowed = ["fleet-broker"]
+why = "one process sends a secret out: the broker"

@@ -255,8 +255,13 @@ impl Facts<'_> {
             return;
         }
         if spec.decision.is_none() {
+            let which = if spec.needs_a_secret() {
+                " --secret NAME"
+            } else {
+                ""
+            };
             let act = self.commands(&[
-                &format!("fleet grant allow {name}"),
+                &format!("fleet grant allow {name}{which}"),
                 &format!("fleet grant refuse {name}"),
             ]);
             let mut summary = format!(
@@ -269,7 +274,9 @@ impl Facts<'_> {
             let rest = format!("Access/{name}");
             return self.raise(&rest, ItemKind::Access, summary, act, None);
         }
-        let Some(ready) = condition(&st.conditions, grant::READY) else {
+        let Some(ready) = condition(&st.conditions, grant::READY)
+            .filter(|ready| ready.reason != grant::CANNOT_BE_USED)
+        else {
             return;
         };
         let rest = format!("Unlock/{name}");

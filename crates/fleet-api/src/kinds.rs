@@ -111,7 +111,10 @@ pub fn may_retire_conversation_task(by: &FieldManager) -> bool {
 pub fn may_append_inbox(by: FieldManager) -> bool {
     matches!(
         by,
-        FieldManager::Cli | FieldManager::ForgeController | FieldManager::GatewayController
+        FieldManager::Cli
+            | FieldManager::ForgeController
+            | FieldManager::GatewayController
+            | FieldManager::GrantController
     )
 }
 
@@ -149,6 +152,7 @@ pub fn inbox_source_prefix(by: FieldManager) -> Option<&'static str> {
         FieldManager::Cli => Some(crate::inbox::CLI_SOURCE_PREFIX),
         FieldManager::ForgeController => Some(crate::inbox::FORGE_SOURCE_PREFIX),
         FieldManager::GatewayController => Some(crate::talk::GATEWAY_SOURCE_PREFIX),
+        FieldManager::GrantController => Some(grant::GRANT_SOURCE_PREFIX),
         FieldManager::TaskController => Some(crate::subscription::BOARD_SOURCE_PREFIX),
         _ => None,
     }

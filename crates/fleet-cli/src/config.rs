@@ -35,6 +35,8 @@ pub struct Config {
     pub telemetry: Option<otel_env::TelemetryConfig>,
     #[serde(default)]
     pub archive: ArchiveConfig,
+    #[serde(default)]
+    pub broker: fleet_broker::BrokerConfig,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -252,6 +254,10 @@ impl Config {
                 .validate()
                 .map_err(|e| format!("config {}: {e}", path.display()))?;
         }
+        config
+            .broker
+            .validate()
+            .map_err(|e| format!("config {}: {e}", path.display()))?;
         for (name, plugin) in &config.plugins {
             fleet_api::validate::validate_name(name).map_err(|e| e.to_string())?;
             if !Path::new(&plugin.program).is_absolute()
@@ -400,6 +406,7 @@ impl Config {
             gateway_briefs: BTreeMap::new(),
             telemetry: None,
             archive: ArchiveConfig::default(),
+            broker: Default::default(),
         }
     }
 }

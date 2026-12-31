@@ -26,6 +26,7 @@ same sweep as the Task controller, through the Forge port.
 | [fleet-forge](../../crates/fleet-forge/src/lib.rs) | Reading one change through `gh`, `glab`, `az`, externally authenticated `curl`, or the file-backed fake forge, and taking a supported draft out of draft after a fresh read | One bounded observation is complete or Unknown; a write either preserves the head/state guard or fails closed; the only crate that knows a forge CLI's name. |
 | [fleet-gateway](../../crates/fleet-gateway/src/lib.rs) | Reading and writing one chat thread through Slack's Web API or Discord's REST API by `curl`, through a [connector](connectors.md) program, or through the file-backed fake platform | Every answer is Known or Unknown; a refused write fails closed; the only crate that knows a chat client's name. |
 | [fleet-plugin](../../crates/fleet-plugin/src/lib.rs) | Bounded calls to a registered plugin process through the `Plugins` port | The only crate that runs a plugin; every call is one bounded process through fleet-exec. |
+| [fleet-broker](../../crates/fleet-broker/src/lib.rs) | Sending the requests of an allowed Grant with its secret; reading the secret from the keyring; the log of uses; the `Broker` port | The only crate that reads a secret's value. It writes no resource. It runs as a process of its own, on Linux only. |
 | [fleet-exec](../../crates/fleet-exec/src/lib.rs) | Bounded process execution; a lease holder's record of the process groups it runs | The only production process spawner; timeout/unwind kills the process tree; the next lease holder stops the groups a holder dead on this boot recorded. |
 | [otel-env](../../crates/otel-env/src/lib.rs) | The OpenTelemetry SDK and its OTLP/HTTP exporter, installed when a config file's `[telemetry]` table or the `OTEL_*` variables ask; trace context to a child as `TRACEPARENT`; shared with the other programs | The only crate that names the SDK or the exporter; export never changes a command's outcome, and shutdown is bounded. |
 
@@ -45,6 +46,71 @@ edges, purity, restricted process and telemetry APIs, permitted status
 writers and the holders of the Forge port, including negative fixtures. The
 CLI may wire adapters, but only manager verbs may perform resource
 mutations, and only the manager performs the mark-ready effect.
+
+## The broker
+
+`fleet up` starts the broker as a child process and starts it again when it
+stops. The two share the store directory and a socket in `<data dir>/broker/`.
+The broker stops when `fleet up` stops.
+
+```mermaid
+sequenceDiagram
+    participant W as Worker's command
+    participant U as fleet grant use
+    participant B as Broker
+    participant S as Store
+    participant K as Keyring
+    participant A as Service
+    U->>B: open GRANT (socket)
+    B->>B: which Task is the caller in?
+    B->>S: is the Grant allowed?
+    B->>K: read the item, once for each Grant
+    B-->>U: address with a new pass
+    U->>W: start, with the address
+    W->>B: request, no secret
+    B->>B: is the caller in the Grant's Task?
+    B->>S: is the Grant still allowed?
+    B->>B: write the log entry
+    B->>A: request with the secret
+    A-->>B: answer
+    B-->>W: answer, the value masked
+    W-->>U: exit code
+    U->>B: close: the pass ends
+```
+
+- **The caller.** The broker finds the process behind each connection, on the
+  socket and on the pass's address. It reads `FLEET_TASK_UID` from that process
+  and its parents. The process must be in one Task, the Grant's. A person's
+  command, such as `fleet secret add`, must be in none. The broker refuses a
+  process that it cannot read, and a connection from another user of the
+  machine. It skips a parent that Linux hides, such as a login program.
+- **The pass.** It ends with the command of `fleet grant use`. A request that
+  still runs is cut then. When the Grant ends, the broker refuses the next
+  request at once, and cuts one that runs within a few seconds. When it cannot
+  read the Grant or its Task, it refuses the next request at once, and cuts one
+  that runs after 10 seconds without a check. The pass ends then, so the
+  command must run `fleet grant use` again. A client that stops reading an
+  answer can delay the cut. It gets only what was already on its way.
+- **The request.** It goes to the service's `url` only. The broker refuses
+  `..` in a path, `CONNECT` and `TRACE`. It does not follow a redirect.
+  When it had to wait for the keyring, it reads the Grant again before it
+  sends.
+- **The answer.** The broker replaces the value with `*` in headers and body,
+  also when some or all of its characters are escaped once, in a usual way,
+  for JSON, HTML or a URL, or it is base64. Inside a longer base64 text, up to
+  three characters at each end of the value can stay. The broker cannot find a
+  value that the service changes in another way.
+  It drops `Set-Cookie`. It asks for an answer that is not compressed, and
+  returns 502 for one that is, because it cannot look into it.
+- **The log.** `uses.ndjson` has one line for each use and each refusal of a
+  Grant: the time, the Grant, the Task, the method, the host and the path. A
+  request to an address that is no longer good has no Grant, so it has no line.
+  The log has no query, header or body. At 8 MiB it becomes `uses.1.ndjson`,
+  and the older one goes. The files have mode 600.
+
+One broker runs for each store: a second one stops. This is no wall against a
+hostile program of your user, which can read an open keyring and change its
+own environment.
 
 ## Desired state, observations and effects
 

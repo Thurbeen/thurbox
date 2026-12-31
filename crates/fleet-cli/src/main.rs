@@ -1,8 +1,10 @@
 mod attention;
 mod bootstrap;
+mod broker;
 mod config;
 mod grant;
 mod migrate;
+mod secret;
 mod service;
 mod supervisor;
 
@@ -356,6 +358,18 @@ enum Command {
         #[command(subcommand)]
         command: GrantCommand,
     },
+    #[command(
+        about = "Secrets that Fleet never stores: add one to your keyring, see and unlock the places that hold them. `fleet list secrets` lists the names"
+    )]
+    Secret {
+        #[command(subcommand)]
+        command: SecretCommand,
+    },
+    #[command(
+        about = "Serve the secrets of allowed Grants until stdin closes: what `fleet up` starts beside itself"
+    )]
+    #[command(hide = true)]
+    Broker,
     #[command(about = "Events on a Board: publish one, or list, wait for or watch what it holds")]
     Event {
         #[command(subcommand)]
@@ -724,7 +738,23 @@ enum GrantCommand {
     },
     #[command(about = "Take back an allowed Grant and tell its worker; refused inside a Task")]
     End { grant: String },
-    #[command(about = "List the Grants that are asked or allowed")]
+    #[command(
+        about = "Inside a Task, run one command with an allowed Grant: the broker adds the secret to its requests, and the command never sees it"
+    )]
+    Use {
+        grant: String,
+        #[arg(help = "The command and its arguments")]
+        #[arg(last = true, required = true)]
+        argv: Vec<String>,
+    },
+    #[command(about = "Every use of a Grant, and every refusal: time, Task, method, host and path")]
+    Log {
+        grant: String,
+        #[arg(help = "Print the uses as a JSON array")]
+        #[arg(long)]
+        json: bool,
+    },
+    #[command(about = "List the Grants that are asked or allowed, with the last use")]
     List {
         #[arg(help = "List the refused and ended Grants too")]
         #[arg(long)]
@@ -733,6 +763,29 @@ enum GrantCommand {
         #[arg(long)]
         json: bool,
     },
+}
+
+#[derive(Debug, Subcommand)]
+enum SecretCommand {
+    #[command(
+        about = "Keep a value in your keyring under a name that Grants can use, or replace it. The value is asked without showing it, or read from stdin; refused inside a Task"
+    )]
+    Add {
+        name: String,
+        #[arg(help = "The name that people read; by default NAME")]
+        #[arg(long)]
+        label: Option<String>,
+    },
+    #[command(about = "The places the broker can read secrets from, and whether each is open")]
+    Sources {
+        #[arg(help = "Print the sources as a JSON array")]
+        #[arg(long)]
+        json: bool,
+    },
+    #[command(
+        about = "Open a locked source; it asks for its password itself, and Fleet does not see it. Refused inside a Task"
+    )]
+    Unlock { source: String },
 }
 
 #[derive(Debug, Subcommand)]
@@ -910,6 +963,16 @@ struct Failure {
     hint: Option<String>,
 }
 
+impl Failure {
+    fn code_of_the_command(code: u8) -> Failure {
+        Failure {
+            code,
+            message: String::new(),
+            hint: None,
+        }
+    }
+}
+
 impl From<StoreError> for Failure {
     fn from(e: StoreError) -> Failure {
         let (code, hint) = match &e {
@@ -1050,7 +1113,9 @@ fn main() -> ExitCode {
     let command = || match run(cli) {
         Ok(()) => 0,
         Err(f) => {
-            error(&f.message);
+            if !f.message.is_empty() {
+                error(&f.message);
+            }
             if let Some(h) = f.hint {
                 eprintln!("hint: {h}");
             }
@@ -1111,6 +1176,8 @@ fn subject(command: &Command) -> Vec<KeyValue> {
         Command::Init
         | Command::Migrate { .. }
         | Command::Up { .. }
+        | Command::Broker
+        | Command::Secret { .. }
         | Command::Apply { .. }
         | Command::Watch { .. }
         | Command::Attention { .. }
@@ -1745,6 +1812,8 @@ fn run(cli: Cli) -> Result<(), Failure> {
                 .max(forge.as_ref().map_or(0, |f| f.operation_bound()))
                 .max(gateway.as_ref().map_or(0, |g| g.operation_bound()))
                 .max(fleet_api::plugin::Plugins::operation_bound(&plugins));
+            let broker = fleet_broker::Client::for_the_manager(&data_dir, &config.broker);
+            let bound = bound.max(fleet_api::grant::Broker::operation_bound(&broker));
             let lease_ttl_ms = lease_for(bound, lease_ttl_ms)?;
             if let Some(named) = holder
                 .as_deref()
@@ -1768,7 +1837,7 @@ fn run(cli: Cli) -> Result<(), Failure> {
                 forge_defaults: relay_defaults(&config),
                 plugins: Some((&plugins, &registrations)),
                 gateway: gateway_side(&config, gateway.as_ref()),
-                broker: None,
+                broker: Some(&broker),
             };
             let report = manager.run(RunOptions {
                 max_passes,
@@ -1801,7 +1870,13 @@ fn run(cli: Cli) -> Result<(), Failure> {
             }
         }
         Command::Gateway { command } => cmd_gateway(store, &config, command),
-        Command::Grant { command } => grant::cmd_grant(store, command),
+        Command::Grant { command } => {
+            grant::cmd_grant(store, &fleet_broker::Client::new(&data_dir), command)
+        }
+        Command::Secret { command } => {
+            secret::cmd_secret(store, &fleet_broker::Client::new(&data_dir), command)
+        }
+        Command::Broker => broker::cmd_broker(&config, &data_dir),
         Command::Event { command } => cmd_event(store, command, queued),
         Command::Attach { task, json, wake } => {
             let signals = open_signals(&data_dir)?;
@@ -2407,13 +2482,15 @@ fn serve_up(
     for line in &down {
         eprintln!("{line}");
     }
+    let client = fleet_broker::Client::for_the_manager(data_dir, &config.broker);
     let ttl = lease_for(
         runtime
             .operation_bound()
             .max(forge.as_ref().map_or(0, |f| f.operation_bound()))
             .max(gateway.as_ref().map_or(0, |g| g.operation_bound()))
             .max(poll_ms.saturating_mul(2))
-            .max(plugins.0.operation_bound()),
+            .max(plugins.0.operation_bound())
+            .max(fleet_api::grant::Broker::operation_bound(&client)),
         lease_ttl_ms,
     )?;
     let stopped = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -2434,7 +2511,7 @@ fn serve_up(
         forge_defaults: relay_defaults(config),
         plugins: Some(plugins),
         gateway: gateway_side(config, gateway.as_ref()),
-        broker: None,
+        broker: Some(&client),
     };
     println!(
         "reconciling all Tasks; config {}; Ctrl-C stops Fleet and retains sessions",
@@ -2444,6 +2521,7 @@ fn serve_up(
         println!("Fleet stopped; Tasks and sessions retained");
         return Ok(());
     }
+    let mut broker = broker::Kept::beside_the_manager(client.clone(), config_path, data_dir);
     let mut last = Vec::new();
     let mut wake_before_sweep = file_store.last_wake();
     let mut profiles = ProfileWatch::new(harness_dir(Some(config_path)));
@@ -2453,6 +2531,7 @@ fn serve_up(
             lease_ttl: ttl,
         },
         |report| {
+            broker.start_again_if_gone();
             if let Some(paused) = &report.paused {
                 if record.state != ManagerState::Paused {
                     record.state = ManagerState::Paused;
@@ -3945,9 +4024,9 @@ fn lease_for(bound: u64, asked: Option<u64>) -> Result<u64, Failure> {
         Some(ms) if ms < bound.saturating_mul(2) => Err(Failure {
             code: exit::ERROR,
             message: format!(
-                "the manager lease ({ms} ms) must be at least twice one runtime operation ({bound} ms): it is renewed only once half of it is left, and must still outlast the operation then"
+                "the manager lease ({ms} ms) must be at least twice the longest operation ({bound} ms): it is renewed only once half of it is left, and must still outlast the operation then"
             ),
-            hint: Some("raise --lease-ttl-ms or lower runtime.callTimeoutMs".into()),
+            hint: Some("raise --lease-ttl-ms; a lower runtime.callTimeoutMs helps when a call of the runtime is the longest".into()),
         }),
         Some(ms) => Ok(ms),
         None => Ok(DEFAULT_LEASE_MS.max(bound.saturating_mul(2))),

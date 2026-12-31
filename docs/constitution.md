@@ -134,7 +134,9 @@ every crate's `Cargo.toml` stays `0.0.0-dev`.
 
 No component reads, stores or forwards a coding agent's credentials. Fleet
 sends none to a runtime or a host; thurbox reads no agent account; a runtime
-uses the host's own.
+uses the host's own. A secret for another service is read by one process only,
+Fleet's broker, for a Grant that a person allowed. The broker keeps it in
+memory and sends it to that service only. An agent never gets it.
 
 ## Per component
 
@@ -259,8 +261,10 @@ fixtures.
 #### F2. One process spawner, always bounded
 
 `fleet-exec` is the only production process spawner. Every call has a bound,
-and timeout or unwind kills the whole process tree. `arch-rules` checks the
-restricted process APIs.
+and timeout or unwind kills the whole process tree. Two calls have an owner in
+place of a time: the broker, which stops with the `fleet up` that keeps it, and
+the command of `fleet grant use`, which its caller waits for. `arch-rules`
+checks the restricted process APIs.
 
 #### F3. An effect has an intent and a receipt
 

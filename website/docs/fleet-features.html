@@ -74,6 +74,17 @@ breadcrumb: 'Fleet features'
   question the Task declared. A worker reports its outcome with <code>fleet result</code>.
 </p>
 
+<h2 id="agent-access">
+  Access without the secret
+  <a href="#agent-access" class="heading-anchor">#</a>
+</h2>
+<p>
+  An agent asks for access to a service, and you allow it for that one Task. Fleet's broker adds
+  the token to each request, so the agent never holds it, and the access ends with the Task. The
+  token stays in your keyring. It works on Linux; GitHub sign-in is not there yet. See
+  <a href="fleet/agent-access.html">Give an agent access without giving it the secret</a>.
+</p>
+
 <h2 id="scheduled-tasks">
   Scheduled Tasks
   <a href="#scheduled-tasks" class="heading-anchor">#</a>

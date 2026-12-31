@@ -58,8 +58,26 @@ Grant, its Task and the time, and has no effect. An Unknown Task never ends
 a Grant, and an ended Grant never opens again. `fleet_api::grant::Broker` is
 the port through which a broker reports whether an allowed Grant can be
 used, and `fleet_api::grant::allows` is the check a broker makes before each
-use. No adapter implements the port yet. `e2e_grant` holds both to that with
-a stand-in.
+use. `e2e_grant` holds both to that with a stand-in. When `Ready` goes from
+`False` to `True`, GrantController appends one entry to the Task's inbox, from
+`grant/<name>`, under the lease. The time at which the wait began is in its
+key, so a repeat adds nothing. The entry goes before the status write.
+
+`fleet-broker` implements the port. [The broker](architecture.md#the-broker)
+gives these guarantees, and `e2e_broker` holds it to them on a private keyring
+with a marked value:
+
+- The value is in no store file, archive, launch snapshot, log, environment,
+  screen or checkout.
+- A pass works only while the command of its `fleet grant use` runs. A request
+  that still runs is cut then, and also after its Grant ends.
+- The broker reads the Grant again before each request. When it cannot read
+  the Grant, it refuses.
+- A caller that is not in the Grant's Task gets no pass, and cannot use one
+  that it saw.
+- The broker writes the log entry before it sends the request. When it cannot
+  write the entry, it does not send.
+- When the broker or `fleet up` stops, nothing goes out.
 
 The [Gateway controller](controllers/gateway.md) is three controllers over
 the `Gateway` port in `fleet_api::gateway`. The `fleet-gateway` adapter
@@ -959,12 +977,12 @@ refused.
   `fleet reconcile --holder` refuses a name of that shape.
 - `status.inbox` is reached through three typed mutations, each named by
   its caller and compare-and-swap under the lock: `append_inbox` (`cli`,
-  through the manager's `send` verb, no lease; or `forge-controller` or
-  `gateway-controller`, under the lease) refuses a key already in `inbox`
+  through the manager's `send` verb, no lease; or `forge-controller`,
+  `gateway-controller` or `grant-controller`, under the lease) refuses a key already in `inbox`
   or `deliveries`, an `about.revision` at or below the mirror's
   (`about.uid`) highest delivered one, an append while more than 20
   entries are still to deliver, a deleting Task, a source not under the
-  caller's prefix (`cli/`, `forge/`, `gateway/`), and an `answers` id that
+  caller's prefix (`cli/`, `forge/`, `gateway/`, `grant/`), and an `answers` id that
   names no declared Question, and records the entry's `answers` in
   `status.answered`, first answer wins; `record_relay` (ForgeController,
   GatewayController or TaskController, under the lease) replaces the
@@ -1587,10 +1605,11 @@ account's Gateway intents.
 ## The command line
 
 `fleet
-init|migrate|up|apply|get|list|status|result|declare|send|pause|keep-alive|restart|amend|label|delete|attach|shell|watch|attention|reconcile|archive|grant|event|gateway|version|signal|term-bridge|runtime|integration|service|doctor`.
+init|migrate|up|apply|get|list|status|result|declare|send|pause|keep-alive|restart|amend|label|delete|attach|shell|watch|attention|reconcile|archive|grant|secret|event|gateway|version|signal|term-bridge|runtime|integration|service|doctor`.
 Exit codes:
 0 ok, 1 refused, 2 usage, 3 not found, 4 Unknown, 5 conflict, 6 lease, 7 timed out,
 78 `fleet up` refused for a reason no retry can fix (config, store format).
+`fleet grant use` exits with the code of its command.
 `apply`, `get`, `list`, `status` and `delete` take `changerequest`,
 `conversation`, `listener`, `login`, `crontask`, `workflow`, `board`, `grant`
 and `secret` as well as `task`, `taskconfig` and `envprovider`; `status changerequest NAME
@@ -1642,7 +1661,7 @@ An Unknown observation raises no item and clears no item, and an unreadable
 store prints only a warning. `crates/fleet-cli/tests/e2e_attention.rs` and
 the table tests of `fleet_api::attention` hold the command to the item table.
 
-`fleet grant ask`, `allow`, `refuse`, `end` and `list` are on the
+`fleet grant ask`, `allow`, `refuse`, `end`, `use`, `log` and `list` are on the
 [Grant page](resources/grant.md#commands). `ask` exits 1 outside a Task, and
 when the session's uid is not the uid of the stored Task. The answers exit 1
 inside a Task and on a Grant that ended in another way, and 3 on a missing Grant or

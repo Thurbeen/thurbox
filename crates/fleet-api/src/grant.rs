@@ -9,7 +9,9 @@ use crate::validate::parse;
 
 pub const KIND: &str = "Grant";
 pub const READY: &str = "Ready";
+pub const CANNOT_BE_USED: &str = "CannotBeUsed";
 pub const GITHUB: &str = "github";
+pub const GRANT_SOURCE_PREFIX: &str = "grant/";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -91,16 +93,20 @@ pub struct GrantStatus {
     pub conditions: Vec<Condition>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum Readiness {
     Ready,
-    SourceLocked,
+    SourceLocked(String),
     SignInNeeded,
+    SetupNeeded(String),
+    CannotBeUsed(String),
     BrokerDown,
 }
 
 pub trait Broker {
     fn readiness(&self, grant: &Object) -> Observation<Readiness>;
+    fn operation_bound(&self) -> Millis;
 }
 
 impl Phase {
@@ -117,17 +123,7 @@ impl GrantStatus {
 
 impl GrantSpec {
     pub fn validate(&self) -> Result<(), String> {
-        let slug = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
-        if self.service.is_empty()
-            || self.service.len() > 40
-            || !self.service.chars().all(slug)
-            || self.service.starts_with('-')
-            || self.service.ends_with('-')
-        {
-            return Err(
-                "spec.service: use 1-40 lowercase letters, digits or '-', such as github".into(),
-            );
-        }
+        validate_service(&self.service).map_err(|e| format!("spec.service: {e}"))?;
         for (field, text) in [("scope", &self.scope), ("reason", &self.reason)] {
             if text.trim().is_empty() || text.len() > 1000 || text.contains(char::is_control) {
                 return Err(format!(
@@ -152,6 +148,20 @@ impl GrantSpec {
             return Err("spec.decision.secret: a refused Grant names no Secret".into());
         }
         Ok(())
+    }
+
+    pub fn needs_a_secret(&self) -> bool {
+        self.service != GITHUB
+    }
+
+    pub fn how_to_use(&self, name: &str) -> String {
+        if self.needs_a_secret() {
+            format!(
+                "Run a command with it: `fleet grant use {name} -- COMMAND`. The broker adds the secret to the command's requests; you never see it."
+            )
+        } else {
+            "It records the answer only: the broker cannot sign in to GitHub yet, so it hands out no access.".into()
+        }
     }
 
     pub fn rights(&self) -> Option<&'static str> {
@@ -222,6 +232,19 @@ impl GrantSpec {
             Observation::Unknown { .. } => None,
         }
     }
+}
+
+pub fn validate_service(name: &str) -> Result<(), String> {
+    let slug = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
+    if name.is_empty()
+        || name.len() > 40
+        || !name.chars().all(slug)
+        || name.starts_with('-')
+        || name.ends_with('-')
+    {
+        return Err("use 1-40 lowercase letters, digits or '-', such as github".into());
+    }
+    Ok(())
 }
 
 fn is_one_repository(scope: &str) -> bool {
@@ -302,6 +325,16 @@ pub fn allows(
         return Err("could not tell whether the Task still runs".into());
     }
     Ok(())
+}
+
+pub fn date_of(at: Millis) -> String {
+    i64::try_from(at)
+        .ok()
+        .and_then(chrono::DateTime::from_timestamp_millis)
+        .map_or_else(
+            || at.to_string(),
+            |t| t.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        )
 }
 
 pub fn parse_until(text: &str) -> Result<Millis, String> {
