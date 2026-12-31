@@ -14,6 +14,9 @@ on:
 env:
   PACKAGE_CHANNELS_MAJOR: "2"
 
+permissions:
+  contents: read
+
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
@@ -32,6 +35,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: false
           fetch-depth: 0  # Full history for cocogitto
 
       - name: Check for releasable commits
@@ -176,6 +180,7 @@ jobs:
       - name: Checkout code at tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: false
           ref: ${{ needs.check-release.outputs.version }}
 
       - name: Install Rust
@@ -224,6 +229,7 @@ jobs:
       - name: Checkout code at tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: false
           ref: ${{ needs.check-release.outputs.version }}
 
       - name: Download all artifacts
@@ -254,6 +260,7 @@ jobs:
       - name: Checkout code at tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: false
           ref: ${{ needs.check-release.outputs.version }}
           fetch-depth: 0
 
@@ -316,6 +323,7 @@ jobs:
       - name: Checkout code at tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: false
           ref: ${{ needs.check-release.outputs.version }}
 
       - name: Bump pkgver to the release version
@@ -352,6 +360,7 @@ jobs:
       - name: Checkout code at tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: false
           ref: ${{ needs.check-release.outputs.version }}
 
       - name: Download release checksums
@@ -408,6 +417,7 @@ jobs:
       - name: Checkout code at tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: false
           ref: ${{ needs.check-release.outputs.version }}
 
       - name: Check throttle window
@@ -515,6 +525,7 @@ jobs:
       - name: Checkout code at tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: false
           ref: ${{ needs.check-release.outputs.version }}
 
       - name: Decide whether to submit

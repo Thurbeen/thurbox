@@ -258,14 +258,30 @@ the tree it names:
   the suite asserts on their content;
 - `rust` lists the configs that decide its verdicts (`clippy.toml`,
   `deny.toml`, `.config/nextest.toml`) and the vendored crossterm;
-- `fleet` lists every crate's manifest, the skills and `cog.toml`, which its
-  tests read;
+- `fleet` lists every crate's manifest, the skills, `cog.toml` and every
+  workflow, which its tests read;
 - `pr_title` lists `cog.toml`, which declares the types and scopes the checker
   enforces;
 - `release_line` lists `src/update/version_check.rs`, which holds the
   constant the gate reads;
 - `nix` lists every input of the thurbox build, so a new `include_str!` outside
   the package's source set fails there.
+
+### Workflow rights
+
+`repository_workflows` in `crates/fleet-dev/tests/` holds every file in
+`.github/workflows/` to these rules:
+
+- The top of the workflow grants read rights only. A job that needs more has
+  its own `permissions`, and that block replaces the top one, so it also lists
+  `contents: read` when the job checks out.
+- A job that writes is in the test's `JOBS_THAT_WRITE` list, with its scopes.
+- A checkout sets `persist-credentials: false`. Only `create-tag` in `cd.yml`
+  keeps them, because it pushes the tag.
+- Every action is pinned to a commit.
+
+Put the action's version in a comment beside the commit, because Renovate
+reads it. The test does not check the comment.
 
 ### CI jobs
 
