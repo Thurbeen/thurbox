@@ -2517,7 +2517,7 @@ const ASKING_CLAUDE: &str = r#"#!/bin/sh
 printf '\033[H\033[J'
 cat "$PWD/screen"
 printf '\033[%s;2H' "$(grep -n '❯' "$PWD/screen" | cut -d: -f1)"
-( while ! [ -e "$PWD/trusted" ]; do sleep 0.1; done; fleet signal idle ) &
+( while ! [ -e "$PWD/trusted" ]; do sleep 0.1; done; printf '\033[H\033[J────\n❯ \n'; fleet signal idle ) &
 while IFS= read -r line; do
   line=$(printf '%s' "$line" | tr -d '\033' | sed 's/\[20[01]~//g')
   printf '%s\n' "$line" >> "$PWD/typed.log"
@@ -3682,6 +3682,71 @@ fn a_message_claude_codes_socket_refuses_is_typed_instead() {
         status["deliveries"]["receipts"][0]["deliveredVia"], "input",
         "{status:#}"
     );
+}
+
+const DIALOG_CLAUDE: &str = r#"#!/bin/bash
+ask() {
+  printf '\033[2J\033[HDo you want to proceed?\n > 1. Yes\n   2. No\n\nEsc to cancel\n'
+  touch asked
+  until [ -e closed ]; do
+    if IFS= read -r -t 0.2 key; then printf 'answer\n' >> answers.log; fi
+  done
+  printf '\033[2J\033[Hready\n'
+}
+fleet signal idle
+while IFS= read -r line; do
+  text=$(printf '%s' "$line" | tr -d '\033' | sed 's/\[20[01]~//g')
+  printf '%s\n' "$text" >> typed.log
+  fleet signal prompt "{\"prompt\":\"$text\",\"session_id\":\"conv-1\"}"
+  fleet signal idle
+  [ -e asked ] || ask
+done
+"#;
+
+#[test]
+fn a_message_waits_while_the_agent_shows_a_dialog_and_arrives_after_it() {
+    let (Some(program), Some(_)) = (runtime_mux(), tmux()) else {
+        return;
+    };
+    let sockets = Sockets::new("dialog");
+    let mut env = mux_env("runtime-mux-dialog", &program, &sockets);
+    stand_in(&mut env, "claude", "claude", DIALOG_CLAUDE);
+    let work = env.root.join("work").join("t1");
+    fs::create_dir_all(&work).expect("workspace");
+    let mut task = support::task("t1", true);
+    task["spec"]["brief"] = json!("Find the cause.");
+    task["spec"]["workspace"] = json!([format!("file://{}", work.display())]);
+    env.apply(json!([task])).ok();
+    reconcile_until(&env, "the dialog", |env| {
+        env.get("t1")["status"]["phase"] == "Briefed" && work.join("asked").is_file()
+    });
+
+    env.fleet(&["send", "t1", "are you there?"]).ok();
+    for _ in 0..3 {
+        env.expire_wait("t1");
+        env.reconcile().ok();
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        env.reconcile().ok();
+    }
+    assert!(
+        !work.join("answers.log").exists(),
+        "nothing answered the dialog"
+    );
+    let status = env.get("t1")["status"].clone();
+    assert_eq!(status["inbox"].as_array().map(Vec::len), Some(1));
+    assert!(status["deliveryAttempts"].is_null(), "{status:#}");
+    support::assert_condition(&status, "MessageHeld", "True", "DialogOpen");
+
+    fs::write(work.join("closed"), "").expect("the person answers");
+    reconcile_until(&env, "the message delivered", |env| {
+        env.get("t1")["status"]["deliveries"]["receipts"]
+            .as_array()
+            .is_some_and(|r| !r.is_empty())
+    });
+    let typed = fs::read_to_string(work.join("typed.log")).unwrap_or_default();
+    assert_eq!(typed, "Find the cause.\nare you there?\n");
+    let status = env.get("t1")["status"].clone();
+    support::assert_condition(&status, "MessageHeld", "False", "NothingHeld");
 }
 
 const COMMAND_CLAUDE: &str = r#"#!/bin/bash

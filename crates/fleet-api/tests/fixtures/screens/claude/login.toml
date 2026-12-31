@@ -1,0 +1,31 @@
+# Claude Code 2.1.358, `/login` typed at its composer, 100 columns.
+state = "blocked"
+rule = "claude/login"
+title = ""
+text = '''
+ ▐▛███▛█   Claude Code v2.1.358
+▝▜██████▀  Opus 5.6 · API Usage Billing
+ ▝▝   ▝▝   /home/me/project
+
+▎ Auto mode is now Claude Code's default permission mode.
+▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for
+▎ risky actions and prompt injection before executing, runs the ones it assesses as lower-risk, and
+▎ blocks the rest.
+▎ https://code.claude.com/docs/en/permission-modes
+
+❯ /login
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  Login
+
+  Claude Code can be used with your Claude subscription or billed based on API usage through your
+  Console account.
+
+  Select login method:
+
+  ❯ 1. Claude account with subscription · Individual, Team, or Enterprise
+    2. Anthropic Console account · API usage billing
+    3. 3rd-party platform · Bedrock, Microsoft Foundry, Google Vertex AI
+
+  esc to cancel
+'''

@@ -357,6 +357,52 @@ fn the_brief_waits_for_a_ready_session() {
     assert_eq!(st.brief_sends, 1);
 }
 
+fn after_dialog(plan: &fleet_api::plan::Plan) -> bool {
+    matches!(
+        plan.effects[0].action,
+        Action::Brief {
+            after_dialog: true,
+            ..
+        }
+    )
+}
+
+#[test]
+fn a_brief_held_for_an_open_dialog_waits_and_spends_no_send() {
+    const KEY: &str = "task/t/u7/brief";
+    let obj = spawned(|st| {
+        st.brief_sends = 1;
+        st.intents.insert(KEY.into(), intent(NOW - 5));
+        st.receipts.insert(
+            KEY.into(),
+            receipt(
+                "brief",
+                Observation::Known(EffectOutcome::Held {
+                    why: "the agent shows a dialog".into(),
+                }),
+            ),
+        );
+    });
+    let obs = || Observations {
+        find: live(),
+        ready: Some(Observation::Known(true)),
+        workspace_trust: trusted(),
+        ..Default::default()
+    };
+    let (plan, st) = run(&obj, obs());
+    assert!(plan.effects.is_empty(), "it waits");
+    assert_eq!(st.brief_sends, 0);
+    let briefed = st.conditions.iter().find(|c| c.type_ == "Briefed").unwrap();
+    assert_eq!(briefed.reason, "DialogOpen");
+
+    let mut waiting = obj.clone();
+    waiting.status = serde_json::to_value(&st).unwrap();
+    let (plan, st) = run_at(&waiting, obs(), st.not_before.expect("a time"));
+    assert_eq!(plan.effects.len(), 1, "then Fleet looks again");
+    assert!(after_dialog(&plan));
+    assert_eq!(st.brief_sends, 1);
+}
+
 #[test]
 fn a_brief_without_a_known_receipt_asks_the_session_and_never_resends_blind() {
     let obj = spawned(|st| {
@@ -1171,6 +1217,15 @@ fn three_unreadable_delivery_probes_give_the_entry_up_unsent() {
                 ..Default::default()
             },
         );
+        fleet_api::condition::set_condition(
+            &mut st.conditions,
+            "MessageHeld",
+            ConditionStatus::True,
+            "DialogOpen",
+            "",
+            1,
+            NOW - 5,
+        );
     });
     let (plan, st) = run(
         &obj,
@@ -1184,6 +1239,7 @@ fn three_unreadable_delivery_probes_give_the_entry_up_unsent() {
     );
     assert!(plan.effects.is_empty());
     assert_eq!(cond(&st, "NeedsAttention").reason, "DeliveryUnconfirmed");
+    assert_eq!(cond(&st, "MessageHeld").status, ConditionStatus::False);
     assert_eq!(st.phase, Phase::Briefed, "a read never stalls the Task");
     let attempt = &st.delivery_attempts["task/t/u7/send/1"];
     assert!(attempt.failed, "given up, so later entries go past it");
@@ -1238,6 +1294,83 @@ fn a_refused_inbox_send_waits_then_needs_fresh_readiness() {
         NOW + RETRY_DELAY_MS,
     );
     assert!(plan.effects.is_empty(), "a retry still needs readiness");
+}
+
+#[test]
+fn a_message_held_for_an_open_dialog_waits_in_the_inbox_and_spends_no_send() {
+    const KEY: &str = "task/t/u7/send/1";
+    let obj = briefed_with(&[KEY], |st| {
+        st.intents.insert(KEY.into(), intent(NOW - 5));
+        st.receipts.insert(
+            KEY.into(),
+            receipt(
+                "brief",
+                Observation::Known(EffectOutcome::Held {
+                    why: "the agent shows a dialog".into(),
+                }),
+            ),
+        );
+        st.delivery_attempts.insert(
+            KEY.into(),
+            fleet_api::inbox::DeliveryAttempt {
+                sends: 1,
+                ..Default::default()
+            },
+        );
+    });
+    let obs = || Observations {
+        find: live(),
+        ready: Some(Observation::Known(true)),
+        workspace_trust: trusted(),
+        ..Default::default()
+    };
+    let (plan, st) = run(&obj, obs());
+    assert!(plan.effects.is_empty(), "it waits");
+    assert_eq!(st.inbox.len(), 1);
+    let held = |st: &TaskStatus| {
+        st.conditions
+            .iter()
+            .find(|c| c.type_ == "MessageHeld")
+            .map(|c| (c.status, c.reason.clone()))
+    };
+    assert_eq!(
+        held(&st),
+        Some((ConditionStatus::True, "DialogOpen".into()))
+    );
+    assert!(!st.delivery_attempts.contains_key(KEY));
+    assert!(!st.intents.contains_key(KEY) && !st.receipts.contains_key(KEY));
+    let again = st.not_before.expect("a time to look again");
+    assert!(again > NOW && again < NOW + RETRY_DELAY_MS);
+
+    let mut waiting = obj.clone();
+    waiting.status = serde_json::to_value(&st).unwrap();
+    let (plan, sent) = run_at(&waiting, obs(), again);
+    assert_eq!(plan.effects.len(), 1, "then Fleet looks again");
+    assert!(after_dialog(&plan));
+    assert_eq!(sent.delivery_attempts[KEY].sends, 1);
+
+    for answer in [
+        EffectOutcome::Delivered {
+            already: false,
+            via: Some("input".into()),
+            may_hold: true,
+        },
+        EffectOutcome::Queued { why: "busy".into() },
+        EffectOutcome::Failed { why: "gone".into() },
+    ] {
+        let mut typed = sent.clone();
+        typed.receipts.insert(
+            KEY.into(),
+            receipt("brief", Observation::Known(answer.clone())),
+        );
+        waiting.status = serde_json::to_value(&typed).unwrap();
+        let (_, st) = run_at(&waiting, obs(), again);
+        assert_eq!(
+            held(&st).map(|(s, _)| s),
+            Some(ConditionStatus::False),
+            "{answer:?}"
+        );
+    }
 }
 
 #[test]
@@ -3856,6 +3989,56 @@ fn an_agent_that_took_another_text_is_not_said_to_be_waiting() {
             .contains("took another text"),
         "{st:#?}"
     );
+}
+
+#[test]
+fn a_text_the_agent_took_while_the_brief_was_held_does_not_count_against_the_brief() {
+    use fleet_api::signal::State;
+    let idle_after_another_text = || {
+        let mut seen = reports(State::Idle, None);
+        if let Some(Observation::Known(r)) = &mut seen.signals {
+            r.prompts.insert("hello".into(), NOW + 1);
+            r.prompt_seqs.insert("hello".into(), 9);
+        }
+        seen
+    };
+    let obj = typed_brief("claude-code");
+    let (_, mut st) = run(&obj, reports(State::Idle, None));
+    let held = EffectOutcome::Held {
+        why: "the agent shows a dialog".into(),
+    };
+    st.receipts
+        .insert(BRIEF_KEY.into(), receipt("brief", Observation::Known(held)));
+    let (_, st) = run(&with_status(&obj, &st), reports(State::Idle, None));
+    let looks_again = st.not_before.expect("a time");
+
+    let (plan, mut st) = run_at(
+        &with_status(&obj, &st),
+        idle_after_another_text(),
+        looks_again,
+    );
+    assert!(
+        matches!(&plan.effects[..], [e] if e.key == BRIEF_KEY),
+        "{plan:#?}"
+    );
+    let typed: TaskStatus = serde_json::from_value(obj.status.clone()).unwrap();
+    st.receipts
+        .insert(BRIEF_KEY.into(), typed.receipts[BRIEF_KEY].clone());
+    let (_, st) = run_at(
+        &with_status(&obj, &st),
+        idle_after_another_text(),
+        looks_again + 1_000,
+    );
+    let (plan, st) = run_at(
+        &with_status(&obj, &st),
+        idle_after_another_text(),
+        looks_again + 12_000,
+    );
+    assert!(
+        matches!(&plan.effects[..], [e] if e.key == SUBMIT_KEY),
+        "{plan:#?}"
+    );
+    assert!(st.conditions.iter().all(|c| c.reason != "BriefNotTaken"));
 }
 
 #[test]

@@ -7,6 +7,13 @@ region = "bottom_lines(12)"
 contains = ["Do you want to proceed?", "Esc to cancel"]
 
 [[rule]]
+id = "login"
+state = "blocked"
+priority = 900
+region = "bottom_lines(12)"
+contains = ["Select login method:", "esc to cancel"]
+
+[[rule]]
 id = "trust"
 state = "blocked"
 priority = 900

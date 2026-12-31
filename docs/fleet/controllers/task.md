@@ -182,6 +182,8 @@ concludes nothing.
 | Spawned, Briefed or Concluded | Oldest entry is a child's Question that `status.gateway.children.<child>.answered` names | unchanged | Record its receipt without a send. The Question has its answer. |
 | Briefed | Amendment entry delivered | Briefed | Set `status.brief` to the entry's key and generation. |
 | Concluded | Amendment entry delivered | Briefed | Set `status.brief` to the entry's key and generation, and `Concluded=False/Amended`. Keep the old result. |
+| Spawned, Briefed or Concluded | Known Held receipt for an entry or a catch-up note: the agent shows a dialog | unchanged | Set `MessageHeld=True/DialogOpen`. Forget the intent and the receipt, and give back the send. Look again after 5 seconds. The entry stays in `status.inbox`, and later entries wait behind it. The next answer that is not Held sets `MessageHeld=False/NothingHeld`. |
+| Spawned | Known Held receipt for the brief | Spawned | The same, with `Briefed=False/DialogOpen` in place of `MessageHeld`. |
 | Spawned, Briefed or Concluded | Entry send refused (Known failure) | unchanged | Wait, then send again under the same key to a session observed ready; at most 3 sends. |
 | Spawned, Briefed or Concluded | Entry delivery unreadable after an ambiguous send | unchanged | Wait, then read the journal again. After 3 unreadable reads, raise `NeedsAttention/DeliveryUnconfirmed` naming the entry. The entry stays, marked failed, and is never sent again. Later entries are still delivered. |
 | Spawned, Briefed or Concluded | A fourth send of one entry would be needed | unchanged | `NeedsAttention/DeliveryFailed` naming the entry; the entry stays, marked failed, and later entries are still delivered. |
@@ -294,6 +296,7 @@ are last recorded observations; absence of a condition is not a True value.
 | Restarted | The last `fleet restart` started the agent again: `Resumed` on its conversation, `Fresh` on a new one. False with `Unsupported` when the runtime cannot pause, and nothing was stopped, and with `RestartFailed`. Unknown with `RestartUnconfirmed` when the answer was lost. The phase does not change. |
 | Paused | The runtime holds the session with its agent stopped. `Idle` when Fleet paused it while its agent was idle; `Requested` when Fleet paused it for `fleet pause`; `External` when Fleet found it stopped. False with `Resumed` once the agent runs again, and with `PauseFailed` after a pause that did not happen. The phase does not change. |
 | LoginHeld | `LoginBroken`: the Task's harness has an open incident on its place ([Login](../resources/login.md)). The Task does not spawn, send its brief, deliver its inbox or type a note until the incident closes. False with `LoginWorks` once it closes. Unknown with `LoginUnreadable` while the Login cannot be read: the spawn waits 1 s and tries again. |
+| MessageHeld | `DialogOpen`: the agent shows a dialog, and a message waits until it closes. |
 | NeedsAttention | Reason is Stalled, WorkerGone, BriefUnconfirmed, ReleaseFailed, DeliveryFailed, DeliveryUnconfirmed, DeliveryQueued, BriefUndelivered, BriefNotTaken, RestartFailed, RestartUnconfirmed, InboxFull, WorkspaceUnsupported, TrustUnmapped, WorkspaceUntrusted, BriefHeld, ReviveFailed, CannotResume, ResumeFailed, CleanFailed or HarnessUnknown. |
 
 A Task whose agent's last report is a turn that failed on the login
@@ -1311,6 +1314,7 @@ return `Observation<T>`; a refused effect is
 | `find` | Host and session key | Optional session under that key, or Unknown. |
 | `ready` | `SessionRef` | Whether the session's agent can take a message now. A working turn can take one; a dialog that holds the agent cannot. |
 | `workspace_trust` | `SessionRef`, the Task's workspace and the `ready` workspace Fleet made, if any | `Trusted { how }`, `Untrusted { gap, why }` with gap `Unsupported` or `Mismatch`, or Unknown. |
+| `deliver` | As `brief`, with the argv of the agent's own inbox and the harness's screen rules, both optional | As `brief`, or `Held { why }`: the text had to be typed, and the screen showed a dialog. Nothing was typed. |
 | `brief` | Session, text and intent key | `Delivered { already, via, may_hold }`, `Queued { why }`, or Failed/Unknown. `via` names the runtime's route. `may_hold` is true when the route can hold the text behind an approval dialog. `Queued` means the runtime kept the text where its agent does not read it. |
 | `submit` | Session and the brief's text | `Delivered` after it pressed Enter on a composer that holds the text, `Failed` when the screen does not show that and nothing was pressed, or Unknown. |
 | `brief_delivered` | Session and intent key | Whether that brief was delivered, or Unknown. |

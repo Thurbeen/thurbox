@@ -444,6 +444,18 @@ pub enum Captured {
     None,
 }
 
+impl Captured {
+    fn into_screen(self) -> Option<fleet_api::screen::Screen> {
+        match self {
+            Captured::Screen { text, title, .. } => Some(fleet_api::screen::Screen {
+                text,
+                title: title.unwrap_or_default(),
+            }),
+            Captured::None => None,
+        }
+    }
+}
+
 enum FirstScreen {
     TrustDialog,
     CodexComposer,
@@ -654,6 +666,31 @@ impl ExecRuntime {
             Started::Started { .. } => done,
             Started::Failed { why } => EffectOutcome::Failed { why },
         })
+    }
+
+    fn brief_unless_a_dialog_is_open(
+        &self,
+        session: &SessionRef,
+        text: &str,
+        intent_key: &str,
+        dialogs: Option<fleet_api::screen::DialogLook<'_>>,
+    ) -> Observation<EffectOutcome> {
+        let held =
+            dialogs.and_then(
+                |look| match self.capture(session).map(Captured::into_screen) {
+                    Observation::Known(Some(screen)) if look.rules.shows_a_dialog(&screen) => {
+                        Some("the agent shows a dialog".to_string())
+                    }
+                    Observation::Unknown { why } if look.seen_open => Some(format!(
+                        "the agent showed a dialog, and its screen cannot be read: {why}"
+                    )),
+                    _ => None,
+                },
+            );
+        if let Some(why) = held {
+            return Observation::Known(EffectOutcome::Held { why });
+        }
+        self.brief(session, text, intent_key)
     }
 
     fn capture(&self, session: &SessionRef) -> Observation<Captured> {
@@ -1181,15 +1218,21 @@ impl Runtime for ExecRuntime {
         session: &SessionRef,
         text: &str,
         intent_key: &str,
-        inbox: &[String],
+        inbox: Option<&[String]>,
+        dialogs: Option<fleet_api::screen::DialogLook<'_>>,
     ) -> Observation<EffectOutcome> {
+        let Some(inbox) = inbox else {
+            return self.brief_unless_a_dialog_is_open(session, text, intent_key, dialogs);
+        };
         let rt = match self.program(&session.host) {
             Ok(rt) => rt,
             Err(why) => return Observation::unknown(why),
         };
         match rt.declared() {
             Observation::Known(m) if m.verbs.iter().any(|v| v == "exec") => {}
-            Observation::Known(_) => return self.brief(session, text, intent_key),
+            Observation::Known(_) => {
+                return self.brief_unless_a_dialog_is_open(session, text, intent_key, dialogs);
+            }
             Observation::Unknown { why } => return Observation::Unknown { why },
         }
         let argv: Vec<&str> = inbox.iter().map(String::as_str).collect();
@@ -1202,7 +1245,7 @@ impl Runtime for ExecRuntime {
                 })
             }
             Observation::Known(Executed::Exited { .. } | Executed::Failed { .. }) => {
-                self.brief(session, text, intent_key)
+                self.brief_unless_a_dialog_is_open(session, text, intent_key, dialogs)
             }
             Observation::Known(Executed::TimedOut { .. }) => {
                 Observation::unknown("the agent's inbox did not answer in time")
@@ -1263,13 +1306,7 @@ impl Runtime for ExecRuntime {
         {
             return screen.clone();
         }
-        let screen = self.capture(session).map(|captured| match captured {
-            Captured::Screen { text, title, .. } => Some(fleet_api::screen::Screen {
-                text,
-                title: title.unwrap_or_default(),
-            }),
-            Captured::None => None,
-        });
+        let screen = self.capture(session).map(Captured::into_screen);
         let mut screens = screens();
         screens.retain(|_, (at, _)| now.duration_since(*at) < SCREEN_REUSE);
         screens.insert(session.id.clone(), (now, screen.clone()));
@@ -2152,6 +2189,14 @@ mod tests {
     }
 
     fn delivering(exec: Option<&str>) -> (std::path::PathBuf, Observation<EffectOutcome>) {
+        delivering_to_a_screen(exec, r#"{"known":"none"}"#, None)
+    }
+
+    fn delivering_to_a_screen(
+        exec: Option<&str>,
+        capture: &str,
+        dialogs: Option<fleet_api::screen::DialogLook<'_>>,
+    ) -> (std::path::PathBuf, Observation<EffectOutcome>) {
         use std::os::unix::fs::PermissionsExt;
         let dir = std::env::temp_dir().join(format!(
             "fleet-exec-deliver-{}-{}",
@@ -2181,6 +2226,7 @@ mod tests {
         )
         .expect("answer");
         std::fs::write(dir.join("input"), r#"{"known":"sent"}"#).expect("answer");
+        std::fs::write(dir.join("capture"), capture).expect("answer");
         if let Some(answer) = exec {
             std::fs::write(dir.join("exec"), answer).expect("answer");
         }
@@ -2193,7 +2239,8 @@ mod tests {
             host: "local".into(),
             key: "k".into(),
         };
-        let outcome = runtime.deliver(&session, "hi", "task/t/u/send/1", &["post".into()]);
+        let post = ["post".to_string()];
+        let outcome = runtime.deliver(&session, "hi", "task/t/u/send/1", Some(&post), dialogs);
         (dir, outcome)
     }
 
@@ -2249,6 +2296,37 @@ mod tests {
         let (dir, outcome) = delivering(None);
         assert_eq!(outcome, typed());
         assert_eq!(verbs_sent(&dir), ["input"]);
+    }
+
+    #[test]
+    fn a_text_is_typed_unless_the_screen_shows_a_dialog() {
+        let look = |seen_open| {
+            fleet_api::screen::rules("claude")
+                .map(|rules| fleet_api::screen::DialogLook { rules, seen_open })
+        };
+        let screen = |text: &str| json!({"known": {"screen": {"text": text}}}).to_string();
+        let dialog = screen("Do you want to proceed?\n 1. Yes\n\nEsc to cancel");
+        let (dir, outcome) = delivering_to_a_screen(None, &dialog, look(false));
+        assert!(
+            matches!(outcome, Observation::Known(EffectOutcome::Held { .. })),
+            "{outcome:?}"
+        );
+        assert_eq!(verbs_sent(&dir), ["capture"]);
+        for other in [screen("ready"), r#"{"unknown":{"why":"no answer"}}"#.into()] {
+            let (dir, outcome) = delivering_to_a_screen(None, &other, look(false));
+            assert_eq!(outcome, typed(), "{other}");
+            assert_eq!(verbs_sent(&dir), ["capture", "input"], "{other}");
+        }
+        let unread = r#"{"unknown":{"why":"no answer"}}"#;
+        let (dir, outcome) = delivering_to_a_screen(None, unread, look(true));
+        assert!(
+            matches!(outcome, Observation::Known(EffectOutcome::Held { .. })),
+            "a dialog that was open is taken as open until a screen says otherwise: {outcome:?}"
+        );
+        assert_eq!(verbs_sent(&dir), ["capture"]);
+        let (dir, outcome) = delivering_to_a_screen(None, &screen("ready"), look(true));
+        assert_eq!(outcome, typed());
+        assert_eq!(verbs_sent(&dir), ["capture", "input"]);
     }
 
     #[test]
