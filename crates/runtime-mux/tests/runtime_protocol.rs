@@ -740,6 +740,34 @@ fn input_hands_the_text_to_tmux_outside_its_arguments() {
 }
 
 #[test]
+fn start_keeps_every_line_of_an_argument_and_of_a_value_in_the_environment() {
+    let Some(rt) = Runtime::new() else { return };
+    let dir = tempfile::tempdir().expect("dir");
+    let value = "one\n# two\n\n%if three\n  \"four\" $HOME \\\nit's ~ #{pid};\nfive";
+    let argument = "~ six\nseven";
+    let answer = rt.call(
+        "start",
+        json!({
+            "protocol": 1,
+            "key": "env.lines",
+            "argv": ["sh", "-c", "printf %s \"$LINES_OF$1\" > part; mv part out; exec sleep 300", "sh", argument],
+            "env": {"LINES_OF": value},
+            "dir": dir.path(),
+        }),
+    );
+    started(&answer);
+    let out = dir.path().join("out");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !out.exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(
+        std::fs::read_to_string(&out).unwrap(),
+        format!("{value}{argument}")
+    );
+}
+
+#[test]
 fn capture_reads_the_title_the_process_sets() {
     let Some(rt) = Runtime::new() else { return };
     started(&rt.start(

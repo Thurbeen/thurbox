@@ -3786,6 +3786,15 @@ fn tmux_command_text<'a>(words: impl Iterator<Item = &'a std::ffi::OsStr>) -> Op
         let word = word.to_str()?;
         line.push(match word {
             ";" => ";".to_string(),
+            _ if word.contains('\n') => {
+                let escaped = word
+                    .replace('\\', "\\\\")
+                    .replace('"', "\\\"")
+                    .replace('$', "\\$")
+                    .replace('~', "\\~")
+                    .replace('\n', "\\n");
+                format!("\"{escaped}\"")
+            }
             _ => format!("'{}'", word.replace('\'', "'\\''")),
         });
     }
@@ -4006,14 +4015,20 @@ mod tests {
         let words = [
             "new-window",
             "-e",
-            "SECRET=it's $HOME ~ `x` #c\nline2",
+            "ONE=it's $HOME",
+            "SECRET=it's $HOME ~ `x` \"q\" \\ #c\n# line2",
+            "~ a\nb",
             ";",
             "set-option",
             "#{pane_id}",
         ];
         assert_eq!(
             tmux_command_text(words.iter().map(std::ffi::OsStr::new)).unwrap(),
-            "'new-window' '-e' 'SECRET=it'\\''s $HOME ~ `x` #c\nline2' ; 'set-option' '#{pane_id}'\n"
+            concat!(
+                r#"'new-window' '-e' 'ONE=it'\''s $HOME' "#,
+                r##""SECRET=it's \$HOME \~ `x` \"q\" \\ #c\n# line2" "\~ a\nb" ; "##,
+                "'set-option' '#{pane_id}'\n"
+            )
         );
         #[cfg(unix)]
         {
