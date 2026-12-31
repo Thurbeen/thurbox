@@ -66,7 +66,7 @@ on its stdin and stdout. It relays herdr-core's framed `terminal.attach`
 | --- | --- |
 | its first `resize` | `terminal.attach` with that size and 2000 lines of history |
 | `input` | the bytes as `DATA` on the stream's channel |
-| `paste` | the text as `DATA`, bracketed when the program last asked for bracketed paste |
+| `paste` | the text as [one paste](README.md#one-paste) in `DATA`, bracketed when the program last asked for bracketed paste |
 | `resize` | `RESIZE` |
 | `detach`, or the end of its stdin | `CLOSE`: the process keeps running |
 

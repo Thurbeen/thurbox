@@ -616,15 +616,11 @@ impl App {
     }
 
     fn paste_text_into(&mut self, surface: &str, text: &str) {
-        let text = paste_safe(text);
+        let text = term_stream::paste_text(text);
         if text.is_empty() {
             return;
         }
-        let mut bytes = Vec::with_capacity(text.len() + 12);
-        bytes.extend_from_slice(b"\x1b[200~");
-        bytes.extend_from_slice(text.as_bytes());
-        bytes.extend_from_slice(b"\x1b[201~");
-
+        let bytes = term_stream::bracketed_paste(&text).into_bytes();
         let delivered = self.send_to_surface(surface, bytes);
         self.toast(if delivered {
             format!("pasted {} character(s)", text.chars().count())
@@ -742,16 +738,6 @@ enum PasteRoute {
     Hint,
     Send,
     GiveToAgent,
-}
-
-// An `ESC[201~` in the text ends a bracketed paste early; `Ctrl+V` reads the clipboard unsanitised.
-fn paste_safe(text: &str) -> std::borrow::Cow<'_, str> {
-    let keep = |ch: char| !ch.is_control() || matches!(ch, '\t' | '\n' | '\r');
-    if text.chars().all(keep) {
-        std::borrow::Cow::Borrowed(text)
-    } else {
-        std::borrow::Cow::Owned(text.chars().filter(|&ch| keep(ch)).collect())
-    }
 }
 
 fn paste_route(clipboard_present: bool, yielded_text: bool) -> PasteRoute {
@@ -1230,20 +1216,6 @@ mod tests {
             KeyEventKind::Press,
         );
         assert_eq!(holds.route(&press, true), Route::Press(press));
-    }
-
-    #[test]
-    fn a_paste_keeps_its_text_lines_and_unicode() {
-        let text = "l1 é漢\nl2\ttab\r\nl3 🙂";
-        assert!(matches!(paste_safe(text), std::borrow::Cow::Borrowed(t) if t == text));
-    }
-
-    #[test]
-    fn a_paste_cannot_spell_a_marker_or_a_control_key() {
-        assert_eq!(
-            paste_safe("echo a\x1b[201~echo b\r\x1b[200~\x03\x04\x7f\u{9b}c"),
-            "echo a[201~echo b\r[200~c"
-        );
     }
 
     #[test]

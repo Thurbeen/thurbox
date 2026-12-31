@@ -142,6 +142,30 @@ fn own_task_verbs_and_store_probes_work_without_status_impersonation() {
 }
 
 #[test]
+fn an_append_that_a_runtime_types_nothing_of_holds_up_no_other_verb() {
+    let env = setup("plugin-control-append");
+    env.apply(issue()).ok();
+    scenario(&env, json!({"creates":[support::task("child",false)]}));
+    env.reconcile().ok();
+    let uid = env.get("child")["metadata"]["uid"].clone();
+    let append = |key: &str, text: &str| json!({"task":"child","uid":uid,"key":key,"text":text});
+    scenario(
+        &env,
+        json!({"status":{"observedGeneration":1},"appends":[append("bell","\u{7}"),append("text","Plugin follow-up")]}),
+    );
+    env.expire_wait_of("Issue", "issue-1");
+    env.reconcile();
+    let inbox = env.get("child")["status"]["inbox"].clone();
+    let texts: Vec<&Value> = inbox
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|entry| &entry["text"])
+        .collect();
+    assert_eq!(texts, ["Plugin follow-up"], "{inbox:#}");
+}
+
+#[test]
 fn task_ownership_and_uid_refuse_the_whole_plan() {
     let env = setup("plugin-task-rights");
     env.apply(issue()).ok();

@@ -102,7 +102,8 @@ shared code.
   (Windows OpenSSH sets `SHELL=cmd.exe`) reads it.
 - **A paste cannot be key-encoded.** It goes out of band through psmux's own
   `send-paste` with a base64 payload (`PsmuxPaste`). A failed paste is dropped
-  with a warning: typing it would submit each pasted line.
+  with a warning: typing it would submit each pasted line. A text longer than
+  one Windows command line goes out as several pastes.
 - **No per-window options.** `set-option -w` stores one value for the whole
   server, so the window stamp (ADR-25) is neither written nor read on psmux. A
   window resolves by name, and only when exactly one live pane has that name.

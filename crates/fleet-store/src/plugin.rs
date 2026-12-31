@@ -115,7 +115,10 @@ impl FileStore {
                 {
                     return Ok(json!("already"));
                 }
-                if entry.text.trim().is_empty() || a.key.is_empty() || a.key.len() > 512 {
+                if fleet_api::signal::types_nothing(&entry.text)
+                    || a.key.is_empty()
+                    || a.key.len() > 512
+                {
                     return Err(StoreError::Invalid("invalid plugin inbox entry".into()));
                 }
                 push_entry(&obj, &mut status, entry)?;
@@ -130,7 +133,7 @@ impl FileStore {
                         a.if_generation
                     )));
                 }
-                if a.text.trim().is_empty() {
+                if fleet_api::signal::types_nothing(&a.text) {
                     return Err(StoreError::Invalid(
                         "nothing to amend: the text is empty".into(),
                     ));
