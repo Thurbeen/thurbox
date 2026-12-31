@@ -127,6 +127,12 @@ You do not have to allow anything again. The agent gets a message.
 The last two need a wall around the agent, a sandbox, which Fleet does not have
 yet.
 
+## What is not verified
+
+The tests use a private `gnome-keyring-daemon` with made-up tokens. Nobody has
+verified the broker with the keyring of a real desktop session, with KWallet or
+with KeePassXC.
+
 ## Reference
 
 - [Grant](resources/grant.md): the request, its answer and what ends it.
