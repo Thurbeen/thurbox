@@ -666,6 +666,43 @@ fn placement_hint(dir: &Path, file: &str) -> Option<String> {
     None
 }
 
+#[derive(Default)]
+struct PaneCapabilities {
+    held: Vec<crate::kernel::host::Capability>,
+    not_loaded: Vec<String>,
+}
+
+impl PaneCapabilities {
+    fn of(host: &crate::kernel::host::LuaHost, files: &[String]) -> Self {
+        let mut found = Self::default();
+        for file in files {
+            if !crate::session::mod_spec::is_pane(file) {
+                continue;
+            }
+            match host.mods.iter().find(|loaded| loaded.path == *file) {
+                Some(loaded) => found.held.extend(loaded.capabilities.iter().copied()),
+                None => found.not_loaded.push(file.clone()),
+            }
+        }
+        found.held.sort_unstable();
+        found.held.dedup();
+        found
+    }
+
+    fn lines(&self) -> Vec<String> {
+        let what: Vec<&str> = self.held.iter().map(|one| one.describe()).collect();
+        let known = (!what.is_empty()).then(|| format!("it {}", what.join("; ")));
+        let unknown = self.not_loaded.iter().map(|pane| {
+            format!("what {pane} may do is not known: it is turned off, or it did not load")
+        });
+        known.into_iter().chain(unknown).collect()
+    }
+
+    fn names(&self) -> Vec<&'static str> {
+        self.held.iter().map(|one| one.as_str()).collect()
+    }
+}
+
 fn delivered_panes(dir: &Path, file: &str) -> Vec<String> {
     let mut panes = vec![file.to_string()];
     if let Ok(lock) = crate::kernel::packages::read_lock(dir) {
@@ -709,6 +746,10 @@ fn install(src: &str, as_file: Option<&str>, pin: Option<&str>) -> Result<Comman
             panes[1..].join(", ")
         ));
     }
+    let capabilities = PaneCapabilities::of(&host_at(&dir), &panes);
+    for line in capabilities.lines() {
+        human.push_str(&format!("\n  {line}"));
+    }
     if repository {
         human.push_str("\n  a working copy of that repository is now in your interface directory");
     }
@@ -743,6 +784,8 @@ fn install(src: &str, as_file: Option<&str>, pin: Option<&str>) -> Result<Comman
             "outcome": report.outcome.as_str(),
             "repository": repository,
             "panes": panes,
+            "capabilities": capabilities.names(),
+            "capabilities_unknown": capabilities.not_loaded,
             "placement_hint": hint,
             "placement_hints": hints,
             "agent": agent,
@@ -911,6 +954,7 @@ fn entry_rows(
     dir: &Path,
     reports: &[crate::kernel::packages::EntryReport],
 ) -> (Vec<String>, Vec<Value>) {
+    let host = host_at(dir);
     let lock = crate::kernel::packages::read_lock(dir).unwrap_or_default();
     let mut lines = Vec::new();
     let mut rows = Vec::new();
@@ -926,8 +970,14 @@ fn entry_rows(
             report.file
         ));
         let agent = agent_view(dir, &lock, &report.file, false);
+        let capabilities = if report.outcome == crate::kernel::packages::Outcome::Removed {
+            PaneCapabilities::default()
+        } else {
+            PaneCapabilities::of(&host, &delivered_panes(dir, &report.file))
+        };
         if report.outcome.changed() {
-            for line in agent.iter().flat_map(|agent| agent_lines(dir, agent)) {
+            let about_agent = agent.iter().flat_map(|agent| agent_lines(dir, agent));
+            for line in capabilities.lines().into_iter().chain(about_agent) {
                 lines.push(format!("            {line}"));
             }
         }
@@ -938,6 +988,8 @@ fn entry_rows(
             "version": report.version,
             "from": report.from,
             "outcome": report.outcome.as_str(),
+            "capabilities": capabilities.names(),
+            "capabilities_unknown": capabilities.not_loaded,
             "agent": agent,
         }));
     }

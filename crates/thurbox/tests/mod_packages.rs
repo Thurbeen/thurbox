@@ -147,6 +147,97 @@ fn a_package_installs_its_pane_and_its_own_modules() {
 }
 
 #[test]
+fn installing_and_updating_say_what_the_mod_may_do() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let _ui = interface(home.path());
+    let src = package(home.path(), "atlas", "v1", "atlas");
+    let pane = src.join("pane.lua");
+    let declares = |names: &str| {
+        let text = std::fs::read_to_string(&pane).expect("pane");
+        let text = text.lines().filter(|line| !line.contains("capabilities"));
+        let text: Vec<&str> = text.collect();
+        let first = format!("return {{\n capabilities = {{ {names} }},");
+        std::fs::write(&pane, text.join("\n").replacen("return {", &first, 1)).expect("pane");
+    };
+    declares("\"run\"");
+
+    let installed = install(&src);
+
+    assert_eq!(installed.json["capabilities"], json!(["run"]));
+    let says = "it runs programs and reads their output";
+    assert!(installed.human.contains(says), "{}", installed.human);
+
+    declares("\"run\", \"files\"");
+    let manifest = std::fs::read_to_string(src.join("mod.toml")).expect("manifest");
+    std::fs::write(src.join("mod.toml"), manifest.replace("v1", "v2")).expect("manifest");
+    let updated = run(Action::Update { name: None }).expect("update");
+
+    assert_eq!(
+        updated.json["entries"][0]["capabilities"],
+        json!(["run", "files"]),
+        "{}",
+        updated.human
+    );
+    assert!(
+        updated.human.contains("reads the files"),
+        "{}",
+        updated.human
+    );
+}
+
+#[test]
+fn a_turned_off_pane_leaves_the_capabilities_of_the_others_known() {
+    let home = tempfile::tempdir().expect("tempdir");
+    std::env::set_var("THURBOX_CONFIG_DIR", home.path().join("config"));
+    let ui = interface(home.path());
+    let src = multi_pane_package(home.path(), "atlas", "v1");
+    install(&src);
+    let notes = ui.join("mods/76_atlas_notes.lua");
+    thurbox::kernel::registry::Registry::load()
+        .set_disabled(&notes.to_string_lossy(), true)
+        .expect("turn off");
+
+    multi_pane_package(home.path(), "atlas", "v2");
+    let pane = src.join("main.lua");
+    let text = std::fs::read_to_string(&pane).expect("pane");
+    let declares = "return {\n capabilities = { \"run\" },";
+    std::fs::write(&pane, text.replacen("return {", declares, 1)).expect("pane");
+    let updated = run(Action::Update { name: None }).expect("update");
+
+    let entry = &updated.json["entries"][0];
+    assert_eq!(entry["capabilities"], json!(["run"]), "{}", updated.human);
+    assert_eq!(
+        entry["capabilities_unknown"],
+        json!(["mods/76_atlas_notes.lua"])
+    );
+    for says in [
+        "it runs programs and reads their output",
+        "what mods/76_atlas_notes.lua may do is not known",
+    ] {
+        assert!(updated.human.contains(says), "{}", updated.human);
+    }
+}
+
+#[test]
+fn a_module_installed_by_itself_has_no_capabilities_to_report() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let _ui = interface(home.path());
+    let module = home.path().join("notes.lua");
+    std::fs::write(&module, "return {}\n").expect("write");
+
+    let installed = run(Action::Install {
+        src: module.display().to_string(),
+        as_file: Some("lib/notes.lua".into()),
+        pin: None,
+    })
+    .expect("install");
+
+    assert!(!installed.human.contains("may do"), "{}", installed.human);
+    assert_eq!(installed.json["capabilities"], json!([]));
+    assert_eq!(installed.json["capabilities_unknown"], json!([]));
+}
+
+#[test]
 fn installing_says_what_to_add_to_the_arrangement() {
     let home = tempfile::tempdir().expect("tempdir");
     let src = package(home.path(), "atlas", "v1", "atlas");
@@ -700,6 +791,7 @@ fn syncing_takes_back_what_the_spec_no_longer_lists() {
         !ui.join("lib/atlas").exists(),
         "and the namespace it owned goes with it"
     );
+    assert!(!report.human.contains("may do"), "{}", report.human);
 }
 
 #[test]

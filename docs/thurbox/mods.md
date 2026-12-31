@@ -2396,6 +2396,11 @@ thurbox-cli mod remove <name>                        # file, spec entry and reco
 thurbox-cli mod available                            # what installs by bare name
 ```
 
+`install`, and `sync` and `update` for each entry they change, say what the mod
+may do, from the capabilities its panes declare. With `--json` they are in
+`capabilities`. A pane that is turned off or did not load is named instead, and
+`--json` lists it in `capabilities_unknown`.
+
 `sync` is the one to reach for after editing the spec by hand, and it is the one an
 agent wants: **edit one file, run one command, read the exit status.** It installs
 what is missing, takes back what you removed from the spec, and leaves everything
