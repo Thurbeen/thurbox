@@ -161,6 +161,15 @@ fleet delete ─▶ Release (stop) ─▶ CleanWorkspace (stop with release) ─
 - `CleanWorkspace` is the runtime's `stop` with `release`. A clean is safe
   to repeat: it runs again after each wait, and three failures raise
   `NeedsAttention/CleanFailed`.
+- `workspace-git` starts none of a branch's git hooks. When the checkout's
+  `core.hooksPath` is relative to the repository, its git commands run the
+  hooks of the main checkout, if the checkout tracks that folder, and none if
+  it does not. Hooks in `.git/hooks` or at an absolute path run as usual. It
+  also never starts the repository's `core.fsmonitor`.
+- That covers the git commands of `workspace-git` only. A git command in the
+  worktree, by a person or an agent, runs the hooks that git finds there.
+  A clean or smudge filter with a relative path runs the worktree's own file.
+- An error names a repository's address without the password in it.
 - A runtime never removes a `file://` directory, and never deletes a
   branch on release.
 

@@ -2340,3 +2340,107 @@ fn an_index_that_a_stopped_release_left_does_not_hold_the_next_one() {
     let kept = "refs/fleet/preserved/k.a1/app";
     assert_eq!(git(&source, &["show", &format!("{kept}:draft")]), "draft");
 }
+
+#[cfg(unix)]
+fn hook(dir: &Path, name: &str, log: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    fs::create_dir_all(dir).expect("hooks folder");
+    let file = dir.join(name);
+    let script = format!("#!/bin/sh\necho \"$0\" >> '{}'\n", log.display());
+    fs::write(&file, script).expect("hook");
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).expect("chmod");
+}
+
+#[cfg(unix)]
+fn ran(log: &Path) -> Vec<String> {
+    fs::read_to_string(log)
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_string)
+        .collect()
+}
+
+#[cfg(unix)]
+#[test]
+fn hooks_in_a_tracked_folder_run_from_the_checkout_and_not_from_the_branch() {
+    let sb = Sandbox::new();
+    let checkout = sb.origin("app");
+    let (own, branch) = (sb.base.join("own.log"), sb.base.join("branch.log"));
+    git(&checkout, &["checkout", "-q", "-b", "with-hooks"]);
+    for name in [
+        "post-checkout",
+        "post-index-change",
+        "reference-transaction",
+    ] {
+        hook(&checkout.join(".githooks"), name, &branch);
+    }
+    git(&checkout, &["add", "-A"]);
+    git(&checkout, &["commit", "-q", "-m", "hooks of the branch"]);
+    git(&checkout, &["checkout", "-q", "main"]);
+    hook(&checkout.join(".githooks"), "post-checkout", &own);
+    git(&checkout, &["add", "-A"]);
+    git(&checkout, &["commit", "-q", "-m", "hooks of the checkout"]);
+    git(&checkout, &["config", "core.hooksPath", ".githooks"]);
+
+    let (dirs, _) = sb.made(
+        "t1",
+        &[format!("{}#with-hooks", url("git+file", &checkout))],
+    );
+    fs::write(Path::new(&dirs[0]).join("new"), "work").expect("work");
+    release(&sb.cfg, "t1").expect("release");
+
+    assert_eq!(ran(&branch), Vec::<String>::new());
+    let expected = checkout.join(".githooks/post-checkout");
+    assert_eq!(ran(&own), [expected.display().to_string()]);
+}
+
+#[cfg(unix)]
+#[test]
+fn hooks_in_a_folder_the_checkout_does_not_track_do_not_start_with_a_worktree() {
+    let sb = Sandbox::new();
+    let checkout = sb.origin("app");
+    let log = sb.base.join("hooks.log");
+    git(&checkout, &["checkout", "-q", "-b", "with-hooks"]);
+    hook(&checkout.join(".husky/_"), "post-checkout", &log);
+    git(&checkout, &["add", "-A"]);
+    git(&checkout, &["commit", "-q", "-m", "tracks them"]);
+    git(&checkout, &["checkout", "-q", "main"]);
+    hook(&checkout.join(".husky/_"), "post-checkout", &log);
+    git(&checkout, &["config", "core.hooksPath", ".husky/_"]);
+
+    for base in ["main", "with-hooks"] {
+        sb.made(base, &[format!("{}#{base}", url("git+file", &checkout))]);
+    }
+
+    assert_eq!(ran(&log), Vec::<String>::new());
+}
+
+#[cfg(unix)]
+#[test]
+fn hooks_in_the_git_folder_still_run() {
+    let sb = Sandbox::new();
+    let checkout = sb.origin("app");
+    let log = sb.base.join("hooks.log");
+    hook(&checkout.join(".git/hooks"), "post-checkout", &log);
+
+    sb.made("t1", &[url("git+file", &checkout)]);
+
+    assert_eq!(ran(&log).len(), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_monitor_of_the_repository_does_not_start() {
+    let sb = Sandbox::new();
+    let checkout = sb.origin("app");
+    let log = sb.base.join("monitor.log");
+    hook(&sb.base, "monitor", &log);
+    let monitor = sb.base.join("monitor").display().to_string();
+    git(&checkout, &["config", "core.fsmonitor", &monitor]);
+
+    let (dirs, _) = sb.made("t1", &[url("git+file", &checkout)]);
+    fs::write(Path::new(&dirs[0]).join("new"), "work").expect("work");
+    release(&sb.cfg, "t1").expect("release");
+
+    assert_eq!(ran(&log), Vec::<String>::new());
+}

@@ -11,6 +11,7 @@ pub const SCHEMES: &[&str] = &["git+https", "git+ssh", "git+file", "file"];
 
 pub const DEFAULT_PRESERVE_DAYS: u64 = 30;
 
+const NO_HOOKS: &str = "/dev/null";
 const RECORD: &str = ".fleet-workspace.json";
 
 const KEY_SOURCES: &str = ".fleet-sources";
@@ -1445,9 +1446,9 @@ fn git(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Result<String, String
 }
 
 fn git_bytes(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Result<Vec<u8>, String> {
-    let mut cmd = Command::new("git");
-    for var in GIT_LOCATION_ENV {
-        cmd.env_remove(var);
+    let mut cmd = git_command(dir);
+    if let Some(hooks) = hooks_of_the_checkout(dir) {
+        cmd.arg("-c").arg(format!("core.hooksPath={hooks}"));
     }
     cmd.env("GIT_TERMINAL_PROMPT", "0");
     if reaches_remote(args) && !own_ssh_command(dir) {
@@ -1466,7 +1467,6 @@ fn git_bytes(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Result<Vec<u8>,
         cmd.env(k, v);
     }
     let out = cmd
-        .current_dir(dir)
         .args(args)
         .output()
         .map_err(|e| format!("cannot run git: {e}"))?;
@@ -1481,6 +1481,35 @@ fn git_bytes(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Result<Vec<u8>,
     }
 }
 
+fn git_command(dir: &Path) -> Command {
+    let mut cmd = Command::new("git");
+    for var in GIT_LOCATION_ENV {
+        cmd.env_remove(var);
+    }
+    cmd.current_dir(dir).args(["-c", "core.fsmonitor=false"]);
+    cmd
+}
+
+fn printed(dir: &Path, args: &[&str]) -> Option<String> {
+    let out = git_command(dir).args(args).output().ok()?;
+    let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    (out.status.success() && !text.is_empty()).then_some(text)
+}
+
+fn hooks_of_the_checkout(dir: &Path) -> Option<String> {
+    let configured = printed(dir, &["config", "--get", "--type=path", "core.hooksPath"])?;
+    if Path::new(&configured).is_absolute() {
+        return None;
+    }
+    let tracked = || {
+        let listed = printed(dir, &["worktree", "list", "--porcelain"])?;
+        let checkout = Path::new(listed.lines().next()?.strip_prefix("worktree ")?);
+        printed(checkout, &["ls-files", "--", &configured])?;
+        Some(checkout.join(&configured).display().to_string())
+    };
+    Some(tracked().unwrap_or_else(|| NO_HOOKS.to_string()))
+}
+
 fn reaches_remote(args: &[&str]) -> bool {
     args.iter()
         .any(|arg| matches!(*arg, "fetch" | "set-head" | "clone" | "ls-remote"))
@@ -1490,14 +1519,7 @@ fn own_ssh_command(dir: &Path) -> bool {
     if std::env::var_os("GIT_SSH_COMMAND").is_some() || std::env::var_os("GIT_SSH").is_some() {
         return true;
     }
-    let mut cmd = Command::new("git");
-    for var in GIT_LOCATION_ENV {
-        cmd.env_remove(var);
-    }
-    cmd.current_dir(dir)
-        .args(["config", "--get", "core.sshCommand"])
-        .output()
-        .is_ok_and(|out| out.status.success() && !out.stdout.trim_ascii().is_empty())
+    printed(dir, &["config", "--get", "core.sshCommand"]).is_some()
 }
 
 fn check_key(key: &str) -> Result<(), String> {
