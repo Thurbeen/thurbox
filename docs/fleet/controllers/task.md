@@ -598,6 +598,9 @@ The controller acts on a request once:
   first report of a conversation, other than a retired one, sets
   `Restarted=True/Fresh` and owes the catch-up note.
 - In each case, run `fleet restart` again to ask for another restart.
+- A request made during a restart waits for the pass after the one that reads
+  the answer. Without `--fresh`, it then resumes the conversation that the
+  restarted agent has reported, if there is one.
 
 A pending request waits while the session is lost or gone, and while the
 Task is held.

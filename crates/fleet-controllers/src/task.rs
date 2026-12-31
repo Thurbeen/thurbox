@@ -240,6 +240,7 @@ impl TaskController {
             effects: Vec::new(),
             remove_finalizer: None,
             delivery: None,
+            restart_settled: false,
         };
         r.st.observed_generation = r.generation;
         r.record_login();
@@ -281,6 +282,7 @@ struct Pass<'a, 'b> {
     effects: Vec<Effect>,
     remove_finalizer: Option<String>,
     delivery: Option<DeliveryReceipt>,
+    restart_settled: bool,
 }
 
 impl Pass<'_, '_> {
@@ -1098,7 +1100,7 @@ impl Pass<'_, '_> {
     }
 
     fn concluded(&mut self) {
-        let restart_settled = self.settle_restart();
+        self.settle_restart();
         if next_entry(&self.st).is_some() {
             self.st.idle_since = None;
         }
@@ -1119,7 +1121,7 @@ impl Pass<'_, '_> {
             }
             match self.st.session.clone() {
                 Some(session)
-                    if restart_settled || watched(self.input.task, self.spec, &self.st) =>
+                    if self.restart_settled || watched(self.input.task, self.spec, &self.st) =>
                 {
                     if !self.restart_step(&session) && !self.pause_state(&session) {
                         self.pause_step(session);
@@ -1755,10 +1757,10 @@ impl Pass<'_, '_> {
         )
     }
 
-    fn settle_restart(&mut self) -> bool {
+    fn settle_restart(&mut self) {
         let key = self.key(RESTART, Some(self.st.restarts));
-        let in_flight = effect_in_flight(&self.st, &key, RESTART);
-        if in_flight {
+        if effect_in_flight(&self.st, &key, RESTART) {
+            self.restart_settled = true;
             let outcome = self.st.receipts.get(&key).map(|r| r.outcome.clone());
             self.st.intents.remove(&key);
             self.st.receipts.remove(&key);
@@ -1797,14 +1799,13 @@ impl Pass<'_, '_> {
                 ),
             }
         }
-        in_flight
     }
 
     fn restart_step(&mut self, session: &SessionRef) -> bool {
         let Some(request) = restart_requested(&self.st) else {
             return false;
         };
-        if !self.spec.dispatch || !self.effects.is_empty() {
+        if self.restart_settled || !self.spec.dispatch || !self.effects.is_empty() {
             return false;
         }
         if self.harness_missing() {

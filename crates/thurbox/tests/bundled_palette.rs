@@ -107,6 +107,17 @@ fn publish_with(
     hovered: Option<&thurbox::kernel::node::Identity>,
     search: Option<&thurbox::kernel::search::Answer>,
 ) {
+    publish_reporting(host, snapshot, theme, hovered, search, &Default::default());
+}
+
+fn publish_reporting(
+    host: &LuaHost,
+    snapshot: &Snapshot,
+    theme: Option<&str>,
+    hovered: Option<&thurbox::kernel::node::Identity>,
+    search: Option<&thurbox::kernel::search::Answer>,
+    meta: &std::collections::HashMap<String, thurbox::kernel::terminal::AgentMeta>,
+) {
     let themes = Themes::load(theme);
     let diffs = thurbox::kernel::diff::DiffStore::new();
     let repos = thurbox::kernel::repos::RepoStore::new();
@@ -121,7 +132,7 @@ fn publish_with(
         diffs: &diffs,
         links: &Default::default(),
         search,
-        meta: &Default::default(),
+        meta,
         metrics: &Default::default(),
         status_rows: 0,
         can_open: true,
@@ -340,6 +351,41 @@ fn the_palette_opens_on_recent_items_and_acts_on_a_session_without_opening_it() 
     press_while_open(&host, "esc");
     press_while_open(&host, "esc");
     assert!(!frame(&host).contains("RECENT"), "esc closes the palette");
+}
+
+#[test]
+fn the_preview_shows_the_workers_own_line_before_its_terminal_title() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let host = LuaHost::new(interface(home.path()));
+    let mut snapshot = sessions();
+    let mut meta = std::collections::HashMap::new();
+    for name in ["auth-refactor", "docs-sweep"] {
+        meta.insert(
+            session_id(name),
+            thurbox::kernel::terminal::AgentMeta {
+                activity: Some(format!("title of {name}")),
+                ..Default::default()
+            },
+        );
+    }
+    snapshot.sessions[1].doing = Some(thurbox::kernel::snapshot::Doing {
+        text: "Writing the failing test".to_string(),
+        since_ms: None,
+    });
+    publish_reporting(&host, &snapshot, None, None, None, &meta);
+    open(&host);
+
+    type_text(&host, "auth");
+    let said = frame(&host);
+    assert!(said.contains("Writing the failing test"), "{said}");
+    assert!(!said.contains("title of auth-refactor"), "{said}");
+
+    for _ in "auth".chars() {
+        press_while_open(&host, "backspace");
+    }
+    type_text(&host, "docs");
+    let silent = frame(&host);
+    assert!(silent.contains("title of docs-sweep"), "{silent}");
 }
 
 #[test]
