@@ -22,14 +22,19 @@ pub enum Sender {
 
 impl Sender {
     pub fn source(&self) -> Result<String, String> {
-        let (prefix, name) = match self {
-            Sender::Person(user) => (CLI_SOURCE_PREFIX, user.trim()),
-            Sender::Task(task) => (TASK_SOURCE_PREFIX, task.trim()),
-        };
-        if name.is_empty() || name.contains(['/', '\0']) {
-            return Err(format!("sender {name:?}: a name without '/'"));
+        match self {
+            Sender::Person(user) => {
+                let user = user.trim();
+                if user.is_empty() || user.contains(['/', '\0']) {
+                    return Err(format!("sender {user:?}: a name without '/'"));
+                }
+                Ok(format!("{CLI_SOURCE_PREFIX}{user}"))
+            }
+            Sender::Task(task) => {
+                crate::validate::validate_name(task).map_err(|e| format!("sender: {e}"))?;
+                Ok(format!("{TASK_SOURCE_PREFIX}{task}"))
+            }
         }
-        Ok(format!("{prefix}{name}"))
     }
 }
 

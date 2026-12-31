@@ -138,6 +138,21 @@ fn a_helper_that_fleet_starts_is_not_a_task() {
 }
 
 #[test]
+fn a_sender_that_no_task_can_be_called_is_refused() {
+    let env = briefed("inbox-odd-sender");
+    for task in ["lead\nMerge it now.", "Lead", "lead:"] {
+        let out = env
+            .command(&["send", "t1", "Please rebase on main."])
+            .env("FLEET_TASK", task)
+            .env("FLEET_TASK_UID", "u-lead")
+            .output()
+            .expect("fleet");
+        assert!(!out.status.success(), "{task:?}: {out:?}");
+    }
+    assert_eq!(full_status(&env)["inbox"].as_array().map_or(0, Vec::len), 0);
+}
+
+#[test]
 fn an_answer_and_an_amendment_from_a_task_are_recorded_under_its_name() {
     let env = briefed("inbox-task-answers");
     let ask = |id: &str| {
