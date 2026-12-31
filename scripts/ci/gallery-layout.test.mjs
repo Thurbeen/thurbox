@@ -185,3 +185,35 @@ for (const path of PAGES) {
     }
   });
 }
+
+async function firstFilmOn(path) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  await page.route(
+    (url) => url.origin !== origin,
+    (route) => route.abort(),
+  );
+  await page.addInitScript(() => {
+    HTMLMediaElement.prototype.play = function () {
+      this.dataset.started = 'by the page';
+      return Promise.resolve();
+    };
+  });
+  await page.goto(`${origin}/${path}`, { waitUntil: 'load' });
+  const film = page.locator('video').first();
+  await film.scrollIntoViewIfNeeded();
+  return film;
+}
+
+test('a film marked autoplay starts when it comes into view', { skip }, async () => {
+  const trailer = await firstFilmOn('index.html');
+  await trailer.and(trailer.page().locator('[data-started]')).waitFor();
+  await trailer.page().close();
+});
+
+test('a film without autoplay shows its poster and waits for its reader', { skip }, async () => {
+  const film = await firstFilmOn('docs/recipes.html');
+  await film.and(film.page().locator('[poster]')).waitFor();
+  await film.page().waitForTimeout(500);
+  assert.equal(await film.getAttribute('data-started'), null);
+  await film.page().close();
+});
