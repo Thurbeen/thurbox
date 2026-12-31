@@ -281,6 +281,25 @@ fn a_new_value_replaces_the_item_in_the_collection_that_holds_it() {
 }
 
 #[test]
+fn a_service_that_goes_around_every_proxy_still_does() {
+    let Some(mut rig) = Rig::new("broker-no-proxy") else {
+        return;
+    };
+    rig.stop();
+    let config = fs::read_to_string(&rig.env.config).unwrap();
+    let around_every_proxy = config.replace("internal.example", "*");
+    assert_ne!(around_every_proxy, config);
+    fs::write(&rig.env.config, around_every_proxy).unwrap();
+    rig.start();
+    rig.allowed();
+
+    rig.worker(&["grant", "use", GRANT, "--", "env"])
+        .ok()
+        .stdout_has("\nNO_PROXY=*\n")
+        .stdout_has("\nno_proxy=*\n");
+}
+
+#[test]
 fn what_the_broker_cannot_use_it_refuses_and_says_why() {
     let Some(rig) = Rig::new("broker-unknown") else {
         return;
