@@ -893,17 +893,18 @@ fn nothing_follows_in_the_composer(rest_of_row: &str, rows_below: &[&str]) -> bo
 }
 
 fn is_where_a_composer_starts(before: &str) -> bool {
-    before
-        .trim_end()
-        .chars()
-        .next_back()
-        .is_none_or(|c| matches!(c, '❯' | '›' | '»' | '>' | '─'))
+    let content = before.trim_end();
+    let ends_its_row = before[content.len()..].contains('\n');
+    let row = content.lines().next_back().unwrap_or_default();
+    let in_the_box = row.trim_start_matches(|c: char| c.is_whitespace() || c == '│');
+    content.is_empty()
+        || matches!(in_the_box, "❯" | "›" | "»" | ">")
+        || (ends_its_row && row.ends_with('─'))
 }
 
 pub fn composer_holds(output: &str, cursor_row: usize, cursor_col: usize, text: &str) -> bool {
     const COMPARED: usize = 40;
-    let text = crate::signal::typed_text(text);
-    let text = text.as_str();
+    let brief = &crate::signal::typed_text(text);
     let lines: Vec<&str> = output.lines().collect();
     let Some((typed, rest)) = lines
         .get(cursor_row)
@@ -914,7 +915,7 @@ pub fn composer_holds(output: &str, cursor_row: usize, cursor_col: usize, text: 
     if !nothing_follows_in_the_composer(rest, &lines[cursor_row + 1..]) {
         return false;
     }
-    let folded = match text.matches('\n').count() {
+    let folded = match brief.matches('\n').count() {
         0 => "1]".to_string(),
         lines => format!("1 +{lines} lines]"),
     };
@@ -922,19 +923,47 @@ pub fn composer_holds(output: &str, cursor_row: usize, cursor_col: usize, text: 
         return paste.trim_end() == folded && is_where_a_composer_starts(before_paste);
     }
     let squeezed = |s: &str| s.split_whitespace().collect::<String>();
-    let text = squeezed(text);
-    let shown = squeezed(&lines[..cursor_row].join("\n")) + &squeezed(typed);
-    let shared: Vec<char> = shown
-        .chars()
-        .rev()
-        .zip(text.chars().rev())
-        .take_while(|(on_screen, in_brief)| on_screen == in_brief)
-        .map(|(c, _)| c)
+    let text = squeezed(brief);
+    let rows: Vec<String> = lines[..cursor_row]
+        .iter()
+        .chain([&typed])
+        .map(|row| squeezed(row))
         .collect();
-    let shared_bytes: usize = shared.iter().map(|c| c.len_utf8()).sum();
+    let shown = rows.join("\n");
+    let shared: Vec<usize> = shown
+        .char_indices()
+        .rev()
+        .filter(|(_, on_screen)| *on_screen != '\n')
+        .zip(text.chars().rev())
+        .take_while(|((_, on_screen), in_brief)| on_screen == in_brief)
+        .map(|((at, _), _)| at)
+        .collect();
+    let brief_starts = shared.last().copied().unwrap_or(shown.len());
     !text.is_empty()
         && shared.len() >= text.chars().count().min(COMPARED)
-        && is_where_a_composer_starts(&shown[..shown.len() - shared_bytes])
+        && is_where_a_composer_starts(&shown[..brief_starts])
+        && each_row_is_spaced_as_in(brief, typed, &lines[..cursor_row], shared.len())
+}
+
+fn each_row_is_spaced_as_in(
+    brief: &str,
+    cursor_row: &str,
+    rows_above: &[&str],
+    compared: usize,
+) -> bool {
+    let mut left = compared;
+    std::iter::once(&cursor_row)
+        .chain(rows_above.iter().rev())
+        .all(|row| {
+            let visible = row.chars().filter(|c| !c.is_whitespace()).count();
+            let of_the_brief = row
+                .char_indices()
+                .filter(|(_, c)| !c.is_whitespace())
+                .nth(visible.saturating_sub(left))
+                .map_or("", |(start, _)| row[start..].trim_end());
+            left = left.saturating_sub(visible);
+            brief.contains(of_the_brief)
+        })
 }
 
 pub fn claude_process(foreground: &str) -> bool {
@@ -1026,7 +1055,23 @@ mod tests {
         ] {
             assert!(!composer_holds(edited, 0, 7, "do it"), "{edited}");
         }
-        assert!(!composer_holds("❯ please do it", 0, 14, "do it"));
+        for respaced in ["❯ doit", "❯ do  it", "❯ d o it"] {
+            let end = respaced.chars().count();
+            assert!(!composer_holds(respaced, 0, end, "do it"), "{respaced}");
+        }
+        assert!(composer_holds("❯ do it\n  now", 1, 5, "do it\nnow"));
+        assert!(!composer_holds("❯ do it now", 0, 11, "do it\nnow"));
+        assert!(composer_holds("❯ do\n  it now", 1, 8, "do it now"));
+        for prefixed in [
+            "❯ please do it",
+            "❯ not this > do it",
+            "❯ first -> do it",
+            "│ > first -> do it",
+            "❯ first ─ do it",
+        ] {
+            let end = prefixed.chars().count();
+            assert!(!composer_holds(prefixed, 0, end, "do it"), "{prefixed}");
+        }
         let changed = screen.replace("Then fix it", "Do not fix it");
         assert!(!composer_holds(&changed, 2, 27, brief), "{changed}");
         let long = format!(
@@ -1068,6 +1113,11 @@ mod tests {
         assert!(!composer_holds(replaced, 0, 27, brief), "a later paste");
         let prefixed = "❯ wait [Pasted text #1 +2 lines]";
         assert!(!composer_holds(prefixed, 0, 32, brief), "text before it");
+        let prefixed = "❯ first -> [Pasted text #1 +2 lines]";
+        assert!(
+            !composer_holds(prefixed, 0, 36, brief),
+            "a sign in the text"
+        );
     }
 
     #[test]
