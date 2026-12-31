@@ -114,8 +114,19 @@ pub fn ssh_command(destination: &str, ssh_opts: &[String]) -> Command {
     cmd
 }
 
+const POWERSHELL_SINGLE_QUOTES: [char; 5] = ['\'', '\u{2018}', '\u{2019}', '\u{201a}', '\u{201b}'];
+
 pub fn powershell_quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "''"))
+    let mut quoted = String::with_capacity(s.len() + 2);
+    quoted.push('\'');
+    for c in s.chars() {
+        if POWERSHELL_SINGLE_QUOTES.contains(&c) {
+            quoted.push(c);
+        }
+        quoted.push(c);
+    }
+    quoted.push('\'');
+    quoted
 }
 
 pub fn powershell_launcher(script: &str) -> Result<String, CommandLineTooLong> {
@@ -629,6 +640,14 @@ fn off_the_terminal(cmd: &mut Command) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn powershell_quoting_doubles_every_character_powershell_ends_a_string_at() {
+        assert_eq!(
+            powershell_quote("it's \u{2018}a\u{2019} \u{201a}b\u{201b} \"c\""),
+            "'it''s \u{2018}\u{2018}a\u{2019}\u{2019} \u{201a}\u{201a}b\u{201b}\u{201b} \"c\"'"
+        );
+    }
+
     #[test]
     fn a_command_on_a_place_carries_no_telemetry() {
         std::env::set_var("OTEL_SERVICE_NAME", "fleet");
