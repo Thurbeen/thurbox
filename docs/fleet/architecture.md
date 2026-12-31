@@ -96,10 +96,10 @@ sequenceDiagram
   When it had to wait for the keyring, it reads the Grant again before it
   sends.
 - **The answer.** The broker replaces the value with `*` in headers and body,
-  also when some or all of its characters are escaped once for JSON, HTML or
-  a URL, or it is base64. Inside a longer base64 text, up to three characters
-  at each end of the value can stay. The broker cannot find a value that the
-  service changes in another way.
+  also when some or all of its characters are escaped once, in a usual way,
+  for JSON, HTML or a URL, or it is base64. Inside a longer base64 text, up to
+  three characters at each end of the value can stay. The broker cannot find a
+  value that the service changes in another way.
   It drops `Set-Cookie`. It asks for an answer that is not compressed, and
   returns 502 for one that is, because it cannot look into it.
 - **The log.** `uses.ndjson` has one line for each use and each refusal of a
