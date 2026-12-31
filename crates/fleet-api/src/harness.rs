@@ -584,7 +584,8 @@ impl Profile {
         let Some(prefix) = self.payload.command_prefix.as_deref() else {
             return false;
         };
-        text.strip_prefix(prefix)
+        crate::signal::typed_text(text)
+            .strip_prefix(prefix)
             .and_then(|rest| rest.split(char::is_whitespace).next())
             .is_some_and(|name| !name.is_empty() && !name.contains(prefix))
     }
@@ -895,6 +896,7 @@ mod tests {
         for message in ["/tmp/x is full", "/ compact", "/", "please /compact", ""] {
             assert!(!claude.is_command(message), "{message:?}");
         }
+        assert!(claude.is_command("\x07/compact"), "as a runtime types it");
         assert!(!Profiles::bundled().get("codex").is_command("/compact"));
     }
 

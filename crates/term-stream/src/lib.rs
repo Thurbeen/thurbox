@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::io::{self, Read, Write};
 
 use serde::{Deserialize, Serialize};
@@ -183,6 +184,19 @@ pub fn read<F: Frame>(r: &mut impl Read) -> io::Result<Option<F>> {
     F::decode(head[0], payload).map(Some)
 }
 
+pub fn paste_text(text: &str) -> Cow<'_, str> {
+    let keep = |c: char| !c.is_control() || matches!(c, '\t' | '\n' | '\r');
+    if text.chars().all(keep) {
+        Cow::Borrowed(text)
+    } else {
+        Cow::Owned(text.chars().filter(|&c| keep(c)).collect())
+    }
+}
+
+pub fn bracketed_paste(text: &str) -> String {
+    format!("\x1b[200~{}\x1b[201~", paste_text(text))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -229,6 +243,20 @@ mod tests {
         ] {
             round_trip(frame);
         }
+    }
+
+    #[test]
+    fn a_paste_keeps_its_text_lines_and_unicode() {
+        let text = "l1 é漢\nl2\ttab\r\nl3 🙂 مرحبا 👩\u{200d}🚀";
+        assert!(matches!(paste_text(text), Cow::Borrowed(t) if t == text));
+    }
+
+    #[test]
+    fn a_paste_holds_no_control_character_but_tabs_and_line_breaks() {
+        assert_eq!(
+            bracketed_paste("echo a\x1b[201~echo b\r\x1b[200~\x03\x04\x7f\u{9b}c"),
+            "\x1b[200~echo a[201~echo b\r[200~c\x1b[201~"
+        );
     }
 
     #[test]

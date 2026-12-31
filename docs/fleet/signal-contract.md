@@ -71,6 +71,9 @@ it. Each harness profile names the fields in its `[payload]` table
 | conversation | `session_id`, `thread-id` | a string | resume the agent on its conversation |
 
 - Fleet stores a prompt only as a digest. It never stores the prompt text.
+- A digest counts no control character except tab and line breaks, because a
+  runtime types none ([one paste](../runtime/README.md#one-paste)). It reads
+  CRLF, CR and LF as the same line break.
 - A profile can name a paste tag in `[payload] paste`. A prompt that is
   all one `<tag …>…</tag …>` wrapper then gives two digests: one of the
   prompt, and one of the text inside the wrapper. A tag inside the text

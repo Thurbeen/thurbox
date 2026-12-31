@@ -18,6 +18,7 @@ use fleet_api::meta::API_VERSION;
 use fleet_api::plan::EffectOutcome;
 use fleet_api::result::{OutputDecl, TaskResult, validate_outputs};
 use fleet_api::secret_text::{SecretText, refuse_new};
+use fleet_api::signal::types_nothing;
 use fleet_api::subscription::Subscription;
 use fleet_api::task::{self, Amendment, Phase, TaskSpec, TaskStatus};
 use fleet_api::validate::typed;
@@ -590,7 +591,7 @@ pub fn send(
             "sender {user:?}: a user name without '/'"
         )));
     }
-    if text.trim().is_empty() {
+    if types_nothing(text) {
         return Err(StoreError::Invalid(
             "nothing to send: the text is empty".into(),
         ));
@@ -1373,7 +1374,7 @@ fn amend_once(
         &json!(request.outputs),
         None,
     )?;
-    if request.text.trim().is_empty() {
+    if types_nothing(&request.text) {
         return Err(StoreError::Invalid(
             "nothing to amend: the text is empty".into(),
         ));

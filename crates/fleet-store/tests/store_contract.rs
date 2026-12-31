@@ -103,6 +103,40 @@ fn create_is_exclusive_under_a_race() {
 }
 
 #[test]
+fn a_brief_that_a_runtime_types_nothing_of_is_refused_on_create_and_on_change() {
+    let dir = Dir::new("blank-brief");
+    let store = FileStore::open(&dir.0).unwrap();
+    let cron = |brief: &str| -> Object {
+        serde_json::from_value(json!({
+            "apiVersion": "fleet/v1alpha1",
+            "kind": "CronTask",
+            "metadata": {"name": "nightly"},
+            "spec": {
+                "schedule": "0 2 * * *",
+                "template": {"spec": {"harness": "h", "brief": brief, "workspace": []}}
+            }
+        }))
+        .unwrap()
+    };
+    let refused = store
+        .create(cron("\u{7}"), FieldManager::Apply)
+        .unwrap_err();
+    assert!(refused.to_string().contains("brief is blank"), "{refused}");
+    let made = store.create(cron("Go."), FieldManager::Apply).unwrap();
+    let refused = store
+        .update_spec(
+            "CronTask",
+            "nightly",
+            cron("\u{7}").spec,
+            None,
+            made.metadata.resource_version,
+            FieldManager::Apply,
+        )
+        .unwrap_err();
+    assert!(refused.to_string().contains("brief is blank"), "{refused}");
+}
+
+#[test]
 fn compare_and_swap_loses_no_update() {
     let dir = Dir::new("cas");
     let store = FileStore::open(&dir.0).unwrap();

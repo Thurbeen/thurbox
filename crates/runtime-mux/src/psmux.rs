@@ -1200,6 +1200,22 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn a_text_goes_out_without_its_control_characters_now_or_deferred() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let (backend, log) = recording_backend(&root);
+        let text = "\x1b[1mbold\x1b[0m\x07\n\tend";
+        backend.send_text("%1", text, false).expect("send");
+        backend
+            .send_text_after("%1", text, std::time::Duration::from_secs(1))
+            .expect("scheduled");
+        let typed = base64::engine::general_purpose::STANDARD.encode("[1mbold[0m\n\tend");
+        let lines = std::fs::read_to_string(&log).expect("log");
+        assert!(lines.lines().any(|l| l.ends_with(&typed)), "{lines}");
+        assert_eq!(lines.matches(&typed).count(), 2, "{lines}");
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn a_deferred_prompt_past_the_windows_command_line_is_refused() {
         let root = tempfile::tempdir().expect("tempdir");
         let (backend, log) = recording_backend(&root);
