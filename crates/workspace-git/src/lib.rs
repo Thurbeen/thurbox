@@ -18,6 +18,7 @@ const KEY_SOURCES: &str = ".fleet-sources";
 
 const CHECKOUTS: &str = ".checkouts";
 
+const SAME_DATE: &str = "@0 +0000";
 const LONGEST_REF_NAME: usize = 200;
 const SET_ASIDE: &str = ".set-aside";
 
@@ -1099,7 +1100,7 @@ fn unkept_commits(tree: &Path, stays: bool) -> Result<Vec<String>, String> {
         let branches = ["for-each-ref", "--format=%(objectname)", "refs/heads"];
         let named = git(tree, &branches, &[])?;
         let stashed = match verify(tree, "refs/stash") {
-            Some(_) => git(tree, &["log", "-g", "--format=%H", "refs/stash"], &[])?,
+            Some(_) => git(tree, &["rev-list", "-g", "refs/stash"], &[])?,
             None => String::new(),
         };
         for tip in named.lines().chain(stashed.lines()) {
@@ -1225,9 +1226,7 @@ fn commit_everything(
         }
         let files = git(tree, &["write-tree"], &env)?;
         remove_index(index);
-        let only_staged = entries
-            .and_then(|entries| files_only_the_index_holds(tree, index, &entries, &files, &head));
-        match only_staged {
+        match entries.and_then(|entries| staged_files(tree, index, &entries, head.as_deref())) {
             Ok(tree) => staged = tree,
             Err(_) => taken_in = Files::Missed,
         }
@@ -1242,15 +1241,15 @@ fn commit_everything(
     }
     if let Some(staged) = staged {
         let message = format!("{message} (staged)");
-        let date = git(tree, &["log", "-1", "--format=%cI", "HEAD"], &[]).ok();
-        let commit = commit_tree_at(tree, &staged, &parents, &message, date.as_deref())?;
+        let commit = commit_tree_at(tree, &staged, &parents, &message, Some(SAME_DATE))?;
         parents.push(commit);
     }
     for commit in commits {
         let parent = if has_history {
             commit.clone()
         } else {
-            commit_tree(tree, &format!("{commit}^{{tree}}"), &[], message)?
+            let files = format!("{commit}^{{tree}}");
+            commit_tree_at(tree, &files, &[], message, Some(SAME_DATE))?
         };
         if !parents.contains(&parent) {
             parents.push(parent);
@@ -1305,12 +1304,11 @@ fn has_every_file_on_disk(tree: &Path, env: &[(&str, &str)]) -> bool {
     git(tree, &compare, env).is_ok()
 }
 
-fn files_only_the_index_holds(
+fn staged_files(
     tree: &Path,
     copy: &Path,
     entries: &[&[u8]],
-    files: &str,
-    head: &Option<String>,
+    head: Option<&str>,
 ) -> Result<Option<String>, String> {
     let index = tree.join(git(tree, &["rev-parse", "--git-path", "index"], &[])?);
     if !index.exists() {
@@ -1325,18 +1323,12 @@ fn files_only_the_index_holds(
         put_in_index(tree, &unmerged, &env)?;
     }
     let staged = git(tree, &["write-tree"], &env)?;
-    let differs_from = |other: &str| {
-        let compare = ["diff-tree", "-r", "-z", "--name-only", "--diff-filter=d"];
-        git_bytes(tree, &[&compare[..], &[other, &staged]].concat(), &[])
-    };
-    let from_files = differs_from(files)?;
-    let mut only_staged = entries_of(&from_files);
-    if let Some(head) = head.as_deref().filter(|_| !only_staged.is_empty()) {
-        let from_head = differs_from(head)?;
-        let from_head: HashSet<&[u8]> = entries_of(&from_head).into_iter().collect();
-        only_staged.retain(|path| from_head.contains(path));
-    }
-    Ok((!only_staged.is_empty()).then_some(staged))
+    let adds_nothing = head.is_some_and(|head| {
+        let added_or_changed = ["diff-tree", "-r", "--diff-filter=d", "--quiet"];
+        let to_head = [head, staged.as_str(), "--ignore-submodules=none"];
+        git(tree, &[&added_or_changed[..], &to_head].concat(), &[]).is_ok()
+    });
+    Ok((!adds_nothing).then_some(staged))
 }
 
 fn commit_tree(

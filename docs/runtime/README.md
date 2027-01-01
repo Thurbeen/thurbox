@@ -856,10 +856,10 @@ are. Its layout:
   goes. That work is:
   - the uncommitted files, untracked ones included, through a temporary index;
   - what is staged: a file that git ignores counts as work once it is staged.
-    The preserved ref holds the files as they are on the disk. Staged content
-    that differs from them, also of a file that is deleted from the disk, is
-    in one of the ref's parents, a commit whose message ends in `(staged)`. Of
-    a file with a conflict, that commit holds the other side's version;
+    The preserved ref holds the files as they are on the disk. When something
+    is staged, one of the ref's parents is a commit whose message ends in
+    `(staged)`. It holds the files as they are staged, also those deleted from
+    the disk, and the other side's version of a file with a conflict;
   - the commits of a detached `HEAD` that no branch, tag or remote branch
     holds;
   - the changes that a stopped `rebase --autostash` or `merge --autostash`
@@ -893,7 +893,8 @@ are. Its layout:
   replaced, and those that only `ORIG_HEAD` names; the patches that a stopped
   `git am` has not applied yet; a commit that a person wrote into the list of
   a stopped rebase, when nothing else names it; the lists, messages and
-  answers of a stopped command; in a sparse checkout, an edit of a file marked
+  answers of a stopped command; the notes of a nested repository, and its
+  refs of other kinds than those above; in a sparse checkout, an edit of a file marked
   `skip-worktree` that `git status` does not show; the large files that
   Git LFS stores in a nested clone, of which the pointers are kept; a worktree
   whose folder was deleted before the release, except its branches; what is

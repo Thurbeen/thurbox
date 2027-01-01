@@ -2524,6 +2524,107 @@ fn a_folder_with_a_very_long_name_does_not_hold_the_release() {
     assert!(reaches(&source, &format!("{kept}+nested/1"), &inside));
 }
 
+fn lock_the_preserved_ref_of(repository: &Path, name: &str) -> PathBuf {
+    let refs = repository.join(".git/refs/fleet/preserved/k.a1");
+    fs::create_dir_all(&refs).expect("refs");
+    let lock = refs.join(format!("{name}.lock"));
+    fs::write(&lock, "").expect("lock");
+    lock
+}
+
+#[test]
+fn a_release_that_runs_again_keeps_the_whole_tree_at_the_tip() {
+    let s = Sandbox::new();
+    let (app, web) = (s.origin("app"), s.origin("web"));
+    let urls = [url("git+file", &app), url("git+file", &web)];
+    let (dirs, _) = s.made("k.a1", &urls);
+    let tree = Path::new(&dirs[0]);
+    commit(tree, "edited");
+    for name in ["README", "new"] {
+        fs::write(tree.join(name), "staged").expect("staged");
+        git(tree, &["add", name]);
+    }
+    fs::write(tree.join("edited"), "on disk").expect("edit");
+    fs::write(tree.join("untracked"), "on disk").expect("file");
+    fs::write(Path::new(&dirs[1]).join("draft"), "draft").expect("draft");
+    let lock = lock_the_preserved_ref_of(&web, "web");
+    release(&s.cfg, "k.a1").expect_err("the ref is locked");
+    let kept = "refs/fleet/preserved/k.a1/app";
+    let first = git(&app, &["rev-parse", kept]);
+    for name in ["README", "new", "untracked"] {
+        fs::remove_file(tree.join(name)).expect("the release deleted a file");
+    }
+    fs::remove_file(&lock).expect("unlock");
+
+    release(&s.cfg, "k.a1").expect("release");
+
+    assert_eq!(git(&app, &["rev-parse", kept]), first);
+    let names = git(&app, &["ls-tree", "--name-only", kept]);
+    assert_eq!(names, "README\nedited\nnew\nuntracked");
+}
+
+#[test]
+fn a_release_that_runs_again_leaves_the_ref_of_every_nested_repository() {
+    let s = Sandbox::new();
+    let (app, web) = (s.origin("app"), s.origin("web"));
+    let library = s.origin("library");
+    commit(&library, "newer");
+    let urls = [url("git+file", &app), url("git+file", &web)];
+    let (dirs, _) = s.made("k.a1", &urls);
+    let tree = Path::new(&dirs[0]);
+    let library = url("file", &library);
+    git(tree, &["clone", "-q", "--depth", "1", &library, "shallow"]);
+    commit(&tree.join("shallow"), "work");
+    git(tree, &["init", "-q", "unborn"]);
+    fs::write(tree.join("unborn/draft"), "draft").expect("draft");
+    git(&tree.join("unborn"), &["add", "draft"]);
+    fs::write(Path::new(&dirs[1]).join("draft"), "draft").expect("draft");
+    lock_the_preserved_ref_of(&web, "web");
+    release(&s.cfg, "k.a1").expect_err("the ref is locked");
+    let refs = ["for-each-ref", "refs/fleet/preserved/k.a1/app+nested"];
+    let first = git(&app, &refs);
+    assert_eq!(first.lines().count(), 2, "{first}");
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+
+    release(&s.cfg, "k.a1").expect_err("the ref is still locked");
+
+    assert_eq!(git(&app, &refs), first);
+}
+
+#[test]
+fn a_head_with_a_date_far_ahead_does_not_hold_the_release() {
+    let s = Sandbox::new();
+    let (tree, source) = worktree_of_a_bare(&s, "k.a1");
+    fs::write(tree.join("draft"), "staged").expect("draft");
+    git(&tree, &["add", "draft"]);
+    let files = git(&tree, &["write-tree"]);
+    let mut command = Command::new("git");
+    for var in GIT_LOCATION_ENV {
+        command.env_remove(var);
+    }
+    let made = command
+        .current_dir(&tree)
+        .args(["-c", "user.name=Test", "-c", "user.email=t@example.invalid"])
+        .args(["commit-tree", "--no-gpg-sign", "-p", "HEAD", "-m", "later"])
+        .arg(files)
+        .env("GIT_COMMITTER_DATE", "@4102444800 +0000")
+        .output()
+        .expect("run git");
+    assert!(made.status.success());
+    let later = String::from_utf8(made.stdout).expect("commit");
+    git(&tree, &["reset", "-q", "--hard", later.trim()]);
+    fs::write(tree.join("draft"), "staged again").expect("draft");
+    git(&tree, &["add", "draft"]);
+    fs::write(tree.join("draft"), "on disk").expect("draft");
+
+    release(&s.cfg, "k.a1").expect("release");
+
+    let kept = "refs/fleet/preserved/k.a1/app";
+    assert_eq!(git(&source, &["show", &format!("{kept}:draft")]), "on disk");
+    let staged = format!("{kept}^2:draft");
+    assert_eq!(git(&source, &["show", &staged]), "staged again");
+}
+
 #[test]
 fn a_folder_whose_git_file_names_nothing_is_kept_as_files() {
     let s = Sandbox::new();
