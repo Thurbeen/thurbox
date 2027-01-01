@@ -3,7 +3,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use workspace_git::{Answer, Config, discard, make, release};
+use workspace_git::{Answer, Config, discard, inspect, make, release};
 
 const GIT_LOCATION_ENV: [&str; 10] = [
     "GIT_DIR",
@@ -1799,6 +1799,7 @@ fn a_release_that_cannot_preserve_one_worktree_moves_nothing() {
     for dir in &dirs {
         assert!(Path::new(dir).join("draft").exists(), "{dir}");
     }
+    assert!(s.made("k.a1", &urls).1);
     fs::remove_file(&lock).expect("unlock");
     release(&s.cfg, "k.a1").expect("release");
     assert!(set_aside(&s, "k.a1")[0].join("draft").exists());
@@ -1914,6 +1915,50 @@ fn nested_work_is_preserved_beside_the_ref_an_earlier_release_of_the_key_made() 
 
     assert!(reaches(&source, kept, &first));
     assert!(reaches(&source, &format!("{kept}+nested/1"), &inside));
+}
+
+fn stop_a_release_inside_the_directory(s: &Sandbox, key: &str, app: &Path, dir: &str) {
+    let moved = s.base.join("moved");
+    fs::rename(app, &moved).expect("move");
+    let no_folder = s.cfg.root.join(".set-aside");
+    fs::write(&no_folder, "").expect("file");
+    release(&s.cfg, key).expect_err("the folder cannot be moved aside");
+    fs::remove_file(Path::new(dir).join("README")).expect("the release deleted a file");
+    fs::remove_file(&no_folder).expect("remove");
+    fs::rename(&moved, app).expect("move back");
+}
+
+#[test]
+fn a_make_after_a_release_that_stopped_inside_a_directory_makes_the_workspace_afresh() {
+    let s = Sandbox::new();
+    let app = s.origin("app");
+    let urls = [url("git+file", &app)];
+    let (dirs, _) = s.made("k.a1", &urls);
+    fs::write(Path::new(&dirs[0]).join("draft"), "draft").expect("draft");
+    stop_a_release_inside_the_directory(&s, "k.a1", &app, &dirs[0]);
+
+    let (dirs, adopted) = s.made("k.a1", &urls);
+
+    assert!(!adopted);
+    assert!(Path::new(&dirs[0]).join("README").exists());
+    let kept = "refs/fleet/preserved/k.a1/app:draft";
+    assert_eq!(git(&app, &["show", kept]), "draft");
+    assert!(s.made("k.a1", &urls).1);
+}
+
+#[test]
+fn a_workspace_whose_release_stopped_is_not_reported_as_whole() {
+    let s = Sandbox::new();
+    let app = s.origin("app");
+    let (dirs, _) = s.made("k.a1", &[url("git+file", &app)]);
+    stop_a_release_inside_the_directory(&s, "k.a1", &app, &dirs[0]);
+
+    assert_eq!(inspect(&s.cfg, "k.a1"), Ok(None));
+    let record = s.cfg.root.join("k.a1/.fleet-workspace.json");
+    let record: serde_json::Value =
+        serde_json::from_slice(&fs::read(record).expect("record")).expect("json");
+    assert_eq!(record["urls"], serde_json::json!([]));
+    assert_eq!(record["trees"][0]["path"], dirs[0].as_str());
 }
 
 #[test]

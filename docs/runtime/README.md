@@ -894,7 +894,8 @@ are. Its layout:
   moves every other folder in the key's directory to
   `<root>/.set-aside/<key>/<name>.<unix time>`, whole or what is left of it,
   and does not wait for a person. When it cannot move the folder, for example
-  one that another user owns, it moves the whole key's directory there. Such a
+  one that another user owns, or cannot write in the key's directory, it moves
+  the whole key's directory there. Such a
   folder is:
   - a worktree whose repository is gone or no longer knows it;
   - a worktree or a nested repository that git cannot read, such as a damaged
@@ -932,9 +933,14 @@ are. Its layout:
   fail, and then nothing is removed. A release that stopped part way runs
   again from the start. It leaves a preserved ref as it is when the worktree
   now only lacks files that the ref holds, so `preserve.days` counts from the
-  first try then. A
-  make with that key finishes the release first when a directory of a
-  repository is missing, and then makes the workspace afresh. Branches are
+  first try then. After the work is preserved and before the first folder
+  goes, the release writes `releasing` into `.fleet-workspace.json`, without
+  the URLs, so that no program takes what is left for a whole workspace:
+  `inspect` answers `"none"`. A
+  make with that key finishes such a release first, also when a directory of a
+  repository is missing, and then makes the workspace afresh. A release that
+  stops earlier deleted nothing, and the next make adopts the workspace.
+  Branches are
   never deleted on release. The release of a key that holds no workspace
   succeeds.
 - On each make it prunes its own retention: preserved refs older than

@@ -80,6 +80,8 @@ struct Record {
     urls: Vec<String>,
     dirs: Vec<String>,
     trees: Vec<Tree>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    releasing: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -141,16 +143,17 @@ fn make_workspace(cfg: &Config, key: &str, urls: &[String]) -> Result<Answer, St
     dedupe_names(&mut requests);
     let dir = cfg.root.join(key);
     if let Some(record) = read_record(&dir)? {
-        if record.urls != urls {
+        if !record.releasing && record.urls != urls {
             return Ok(Answer::Failed {
                 why: format!("key {key} already holds a workspace of other URLs"),
             });
         }
-        if record
-            .trees
-            .iter()
-            .all(|tree| Path::new(&tree.path).is_dir())
-        {
+        let is_whole = !record.releasing
+            && record
+                .trees
+                .iter()
+                .all(|tree| Path::new(&tree.path).is_dir());
+        if is_whole {
             return Ok(Answer::Made {
                 dirs: record.dirs,
                 adopted: true,
@@ -198,16 +201,9 @@ fn make_workspace(cfg: &Config, key: &str, urls: &[String]) -> Result<Answer, St
         urls: urls.to_vec(),
         dirs: dirs.clone(),
         trees,
+        releasing: false,
     };
-    let written = fs::create_dir_all(&dir)
-        .and_then(|()| {
-            let json = serde_json::to_vec_pretty(&record).map_err(std::io::Error::other)?;
-            let partial = dir.join(format!("{RECORD}.partial"));
-            fs::write(&partial, json)?;
-            fs::rename(&partial, dir.join(RECORD))
-        })
-        .map_err(|e| format!("cannot write {}: {e}", dir.join(RECORD).display()));
-    if let Err(why) = written {
+    if let Err(why) = write_record(&dir, &record) {
         rollback(cfg, key)?;
         return Ok(Answer::Failed { why });
     }
@@ -244,10 +240,12 @@ pub struct Workspace {
 
 pub fn inspect(cfg: &Config, key: &str) -> Result<Option<Workspace>, String> {
     check_key(key)?;
-    Ok(read_record(&cfg.root.join(key))?.map(|r| Workspace {
-        urls: r.urls,
-        dirs: r.dirs,
-    }))
+    Ok(read_record(&cfg.root.join(key))?
+        .filter(|r| !r.releasing)
+        .map(|r| Workspace {
+            urls: r.urls,
+            dirs: r.dirs,
+        }))
 }
 
 fn remove_dir(dir: &Path) -> Result<(), String> {
@@ -299,6 +297,31 @@ fn read_record(dir: &Path) -> Result<Option<Record>, String> {
     }
 }
 
+fn write_record(dir: &Path, record: &Record) -> Result<(), String> {
+    use std::io::Write;
+    let path = dir.join(RECORD);
+    let partial = dir.join(format!("{RECORD}.partial"));
+    let write = || {
+        fs::create_dir_all(dir)?;
+        let mut file = fs::File::create(&partial)?;
+        file.write_all(&serde_json::to_vec_pretty(record)?)?;
+        file.sync_all()?;
+        fs::rename(&partial, &path)
+    };
+    write().map_err(|e| format!("cannot write {}: {e}", path.display()))
+}
+
+fn record_the_release(dir: &Path) -> Result<(), String> {
+    let trees = read_record(dir)?.map(|r| r.trees).unwrap_or_default();
+    let releasing = Record {
+        urls: Vec::new(),
+        dirs: Vec::new(),
+        trees,
+        releasing: true,
+    };
+    write_record(dir, &releasing)
+}
+
 fn rollback(cfg: &Config, key: &str) -> Result<(), String> {
     let sources = listed_paths(&cfg.root.join(key).join(KEY_SOURCES));
     remove_workspace(cfg, key, sources, Work::Dropped)
@@ -345,17 +368,10 @@ fn remove_workspace(
         }
         Work::Preserved => {
             let kept = preserve(&dir, key, &sources)?;
-            for (source, path) in &worktrees {
-                if kept.contains(path) {
-                    let _ = remove_worktree(source, path);
-                }
-            }
-            for folder in folders_in(&dir)? {
-                let is_removed = kept.contains(&folder) && remove_dir(&folder).is_ok();
-                if !is_removed && set_aside(cfg, key, &folder).is_err() {
-                    set_aside(cfg, key, &dir)?;
-                    break;
-                }
+            if record_the_release(&dir).is_ok() {
+                remove_kept_and_set_aside_the_rest(cfg, key, &worktrees, &kept)?;
+            } else {
+                set_aside(cfg, key, &dir)?;
             }
         }
     }
@@ -363,6 +379,27 @@ fn remove_workspace(
         let _ = git(source, &["worktree", "prune"], &[]);
     }
     remove_dir(&dir)
+}
+
+fn remove_kept_and_set_aside_the_rest(
+    cfg: &Config,
+    key: &str,
+    worktrees: &[(&PathBuf, PathBuf)],
+    kept: &[PathBuf],
+) -> Result<(), String> {
+    for (source, path) in worktrees {
+        if kept.contains(path) {
+            let _ = remove_worktree(source, path);
+        }
+    }
+    let dir = cfg.root.join(key);
+    for folder in folders_in(&dir)? {
+        let is_removed = kept.contains(&folder) && remove_dir(&folder).is_ok();
+        if !is_removed && set_aside(cfg, key, &folder).is_err() {
+            return set_aside(cfg, key, &dir);
+        }
+    }
+    Ok(())
 }
 
 fn set_aside(cfg: &Config, key: &str, folder: &Path) -> Result<(), String> {
