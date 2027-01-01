@@ -93,6 +93,23 @@ fn a_blocked_agent_an_open_question_and_a_stuck_result_are_items_until_their_fac
     env.fleet(&["send", "t1", "--answers", "q1", "yes"]).ok();
     assert_eq!(attention(&env), Vec::<Value>::new());
 
+    env.fleet(&[
+        "declare",
+        "t1",
+        "--json",
+        r#"{"kind":"Question","id":"q1; echo","text":"Ship that?"}"#,
+    ])
+    .ok();
+    let items = attention(&env);
+    assert_eq!(
+        item(&items, "task/t1/Question/q1; echo")["act"]["commands"],
+        json!(["fleet get task t1"]),
+        "only a plain id goes into a command"
+    );
+    env.fleet(&["send", "t1", "--answers", "q1; echo", "yes"])
+        .ok();
+    assert_eq!(attention(&env), Vec::<Value>::new());
+
     let mut child = task("child", true);
     child["metadata"]["labels"]["gateway.fleet.dev/parent"] = json!("t1");
     child["metadata"]["labels"]["gateway.fleet.dev/parent-uid"] =

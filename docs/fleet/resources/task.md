@@ -299,13 +299,24 @@ life of the Task. `--json` prints the entry as appended.
 | --- | --- |
 | `key` | Deterministic and unique across `inbox` and `deliveries`; also the runtime intent key the delivery is journaled under. |
 | `from` | For `fleet send` and `fleet amend`: `task/<name>` inside a Task's session, which `FLEET_TASK` names, and `cli/<user>` elsewhere; `forge/<change>` for a relay, the ChangeRequest's name; `plugin/<name>` for a plugin's append or amend; `board/<board>` for a subscription's notice; `grant/<name>` for the answer to a Grant, and for news of it. |
-| `text` | The message. For an entry from `task/<name>`, TaskController puts the line `From Task <name>:` before it, unless the text is an agent command such as `/compact`. The runtime can put its own header before it. For an amendment, the amendment's text; TaskController composes the delivered message from the spec. |
+| `text` | The message. For an entry from `task/<name>`, TaskController puts the line `From Task <name> (its agent, or a person working in its session):` before it, unless the text is an agent command such as `/compact`. The runtime can put its own header before it. For an amendment, the amendment's text; TaskController composes the delivered message from the spec. |
 | `about` | For a relay: the mirror's `uid`, `revision` and `head`. Absent for `fleet send`. |
 | `answers` | The declared Question ids this entry answers: `fleet send --answers ID`, or a plugin append's `answers`. Absent when empty. The store refuses an id that names no declared Question. |
 | `amends` | For an amendment: the spec generation it created. Absent otherwise. |
 | `thread` | For a message on an Artifact: the thread `id`, the `artifact` and its `revision`, the `anchor` when one was given, and the `text` as written. `fleet send --about` and `--thread` set it. Absent otherwise. See [Artifacts and threads](../artifact.md). |
 | `notice` | For an `event-notice`: `board`, `count`, `first`, `last` and `expiredBefore`. See [Subscriptions](#subscriptions). Absent otherwise. |
 | `queuedAt` | Unix milliseconds. |
+
+`from` names the place that a command ran in. It helps a reader and is not
+proof of who ran the command:
+
+- `task/<name>` is a command in that Task's session. It is usually the Task's
+  agent, or a person who uses a program in the session. Fleet cannot tell them
+  apart.
+- `cli/<user>` is a command outside a Task's session.
+
+An answer from the parent Task to a declared Question counts as the answer. It
+does not show by itself that the user gave it.
 
 An entry is given up on when TaskController stops sending it, as the
 delivery rules below describe. An entry is still to deliver when it is not

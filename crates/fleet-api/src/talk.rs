@@ -211,6 +211,10 @@ pub fn declared_id(item: &Value) -> Option<&str> {
         .filter(|id| !id.trim().is_empty())
 }
 
+pub fn fits_in_a_command(id: &str) -> bool {
+    !id.starts_with('-') && id.chars().all(crate::artifact::is_plain_id_char)
+}
+
 pub fn gateway_reads(item: &Value) -> bool {
     match item.get("kind").and_then(Value::as_str) {
         Some(

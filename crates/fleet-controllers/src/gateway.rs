@@ -2347,8 +2347,8 @@ fn render_child_item(
                 record.artifact
             )
         }
-        DECLARED_QUESTION if id != declared => format!(
-            "Child Task {name} (uid {uid}) asked a Question ({id}). Its id holds characters that are not shown here. Read its id with: fleet get task {name}\n"
+        DECLARED_QUESTION if !fleet_api::talk::fits_in_a_command(declared) => format!(
+            "Child Task {name} (uid {uid}) asked a Question ({id}). Its id does not fit in a command as it is. Read its id with: fleet get task {name}\n"
         ),
         DECLARED_QUESTION => format!(
             "Child Task {name} (uid {uid}) asked a Question ({id}). Answer it with: fleet send {name} --answers {id} TEXT\n"

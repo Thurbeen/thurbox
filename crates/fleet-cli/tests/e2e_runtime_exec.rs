@@ -3737,6 +3737,12 @@ fn a_message_waits_while_the_agent_shows_a_dialog_and_arrives_after_it() {
     assert_eq!(status["inbox"].as_array().map(Vec::len), Some(1));
     assert!(status["deliveryAttempts"].is_null(), "{status:#}");
     support::assert_condition(&status, "MessageHeld", "True", "DialogOpen");
+    assert!(
+        status
+            .to_string()
+            .contains("the agent showed a dialog when Fleet last looked"),
+        "{status:#}"
+    );
 
     fs::write(work.join("closed"), "").expect("the person answers");
     reconcile_until(&env, "the message delivered", |env| {

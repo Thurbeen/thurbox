@@ -27,7 +27,7 @@ it. Each fact has one owner already, and a stored copy can drift
 | Item | When | Where to act |
 | --- | --- | --- |
 | Blocked | The agent waits on a permission or on input (`agentState: attention`). | The Task's terminal, for example in thurbox; `fleet status task TASK` shows its state |
-| Question | A declared Question has no answer in `status.answered`, and the Task has no parent. | `fleet send TASK --answers ID` |
+| Question | A declared Question has no answer in `status.answered`, and the Task has no parent. | `fleet send TASK --answers ID`. When the id holds other characters than letters, digits, `.`, `_` and `-`, or starts with `-`: `fleet get task TASK` |
 | Outcome | The result's outcome is `stuck` or `failed`, for the delivered brief's generation, and the Task has no parent. | The summary; then `fleet amend TASK`, `fleet restart TASK` or `fleet delete task TASK` |
 | Repair | The Task or its forge status has a `NeedsAttention` reason. | The fix for that reason |
 | Review | A counted PR is ready (not a draft), not approved, and the worker is not busy. | The PR URL |

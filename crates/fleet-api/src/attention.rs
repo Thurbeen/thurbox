@@ -212,7 +212,10 @@ impl Facts<'_> {
 
     fn commands(&self, verbs: &[&str]) -> Act {
         Act {
-            commands: verbs.iter().map(|v| v.replace("TASK", self.name)).collect(),
+            commands: verbs
+                .iter()
+                .map(|v| v.replacen("TASK", self.name, 1))
+                .collect(),
             urls: Vec::new(),
         }
     }
@@ -353,7 +356,7 @@ impl Facts<'_> {
             .iter()
             .filter(|d| d.get("kind").and_then(Value::as_str) == Some(DECLARED_QUESTION))
             .filter_map(|d| {
-                let id = d.get("id").and_then(Value::as_str)?;
+                let id = crate::talk::declared_id(d)?;
                 let text = d.get("text").and_then(Value::as_str).unwrap_or_default();
                 Some((id.to_string(), text.to_string()))
             })
@@ -364,7 +367,11 @@ impl Facts<'_> {
             if seen.contains(&id) {
                 continue;
             }
-            let act = self.commands(&[&format!("fleet send TASK --answers {id}")]);
+            let act = if crate::talk::fits_in_a_command(&id) {
+                self.commands(&[&format!("fleet send TASK --answers {id}")])
+            } else {
+                self.commands(&["fleet get task TASK"])
+            };
             self.raise(
                 &format!("Question/{id}"),
                 ItemKind::Question,
@@ -448,7 +455,7 @@ impl Facts<'_> {
         });
         match (source, reason, given_up) {
             ("Task", "DeliveryUnconfirmed" | "DeliveryFailed" | "DeliveryQueued", Some(e)) => {
-                let key = e.key.clone();
+                let key = crate::event::shell_quote(&e.key);
                 self.commands(&[
                     &format!("fleet send TASK --retry {key}"),
                     &format!("fleet send TASK --drop {key}"),
@@ -949,6 +956,36 @@ mod tests {
         assert_eq!(
             a.items[0].act.commands,
             vec!["fleet send t --retry k1", "fleet send t --drop k1"]
+        );
+    }
+
+    #[test]
+    fn a_command_names_an_id_and_a_key_as_they_are() {
+        let declared = json!({"declared": [
+            {"kind": "Question", "id": "TASK-12", "text": "?"},
+            {"kind": "Question", "id": "", "text": "no id"}
+        ]});
+        let a = attention(&[task("t", declared)], &[]);
+        assert_eq!(ids(&a), vec!["task/t/Question/TASK-12"]);
+        assert_eq!(
+            a.items[0].act.commands,
+            vec!["fleet send t --answers TASK-12"]
+        );
+
+        let key = "plugin/chat/TASK 1";
+        let given_up = json!({
+            "inbox": [{"key": key, "from": "plugin/chat", "text": "hi", "queuedAt": 1}],
+            "deliveryAttempts": {key: {"failed": true}},
+            "conditions": [{"type": "NeedsAttention", "status": "True", "reason": "DeliveryFailed",
+                "lastTransitionTime": 1, "observedGeneration": 1}]
+        });
+        let a = attention(&[task("t", given_up)], &[]);
+        assert_eq!(
+            a.items[0].act.commands,
+            vec![
+                "fleet send t --retry 'plugin/chat/TASK 1'",
+                "fleet send t --drop 'plugin/chat/TASK 1'"
+            ]
         );
     }
 
