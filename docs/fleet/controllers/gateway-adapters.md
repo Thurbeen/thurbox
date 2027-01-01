@@ -489,10 +489,10 @@ Each post carries its text twice:
 
 In the `markdown` block, the adapter escapes with a backslash each `<` that
 starts `<@`, `<!` or `<#` outside code, and where it cannot tell whether the
-text is code. After a code fence with an indent, it cannot tell until the end
-of the text. So a post makes no mention, no broadcast and no channel link.
-Slack's reference does not state that a `markdown` block parses these forms
-(**unverified**).
+text is code. After a code fence with an indent, or after a line that can open
+an HTML block, it cannot tell until the end of the text. So a post makes no
+mention, no broadcast and no channel link. Slack's reference does not state
+that a `markdown` block parses these forms (**unverified**).
 
 In `text`, the adapter escapes `&`, `<` and `>` ([slack-format]). Code spans
 and fences stay code. A heading becomes one bold line. A table becomes a

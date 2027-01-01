@@ -1369,7 +1369,7 @@ pub fn defuse(markdown: &str) -> String {
             continue;
         }
         let opening = fence.filter(Fence::can_open);
-        fences_are_unsure |= opening.is_some_and(|f| f.indent > 0);
+        fences_are_unsure |= opening.is_some_and(|f| f.indent > 0) || may_open_html(line);
         if let Some(f) = opening.filter(|_| !fences_are_unsure) {
             open_fence = Some((f.mark, f.length));
             code_is_unsure = false;
@@ -1431,6 +1431,19 @@ fn may_be_a_tag_around_a_backtick(chars: &[char]) -> bool {
     let backtick = chars.iter().position(|c| *c == '`');
     let end = chars.iter().rposition(|c| *c == '>');
     starts_a_tag && (end.is_none() || backtick.is_some_and(|b| Some(b) < end))
+}
+
+fn may_open_html(line: &str) -> bool {
+    let Some(html) = line.trim_start().strip_prefix('<') else {
+        return false;
+    };
+    if html.starts_with('?') {
+        return true;
+    }
+    let tag = html.strip_prefix('/').unwrap_or(html);
+    let after_name = tag.trim_start_matches(|c: char| c.is_ascii_alphanumeric() || c == '-');
+    tag.starts_with(|c: char| c.is_ascii_alphabetic())
+        && (after_name.is_empty() || after_name.starts_with([' ', '\t', '>', '/']))
 }
 
 fn fence_of(line: &str) -> Option<Fence<'_>> {
@@ -2406,6 +2419,16 @@ mod tests {
             (
                 "1. a\n   ```\n   x\n```\n<!here>",
                 "1. a\n   ```\n   x\n```\n\\<!here>",
+            ),
+            (
+                "<div>\n```\n</div>\n\n<!channel>",
+                "<div>\n```\n</div>\n\n\\<!channel>",
+            ),
+            ("<!--\n```\n-->\n<!here>", "\\<!--\n```\n-->\n<!here>"),
+            ("<?a\n```\n?>\n<!here>", "<?a\n```\n?>\n\\<!here>"),
+            (
+                "<https://e.test>\n```\n<@U1>\n```",
+                "<https://e.test>\n```\n<@U1>\n```",
             ),
             ("~~~\r~~~\r\n<!channel>", "~~~\n~~~\n\\<!channel>"),
             ("~~~ `\nx\n~~~\n<!channel>", "~~~ `\nx\n~~~\n\\<!channel>"),
