@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use fleet_api::harness::{claude_trust_dialog, codex_trust_dialog, profile};
+use fleet_api::harness::{claude_trust_dialog, codex_trust_dialog, copilot_trust_dialog, profile};
 use fleet_api::screen::{Screen, ScreenState, bundled};
 use serde::Deserialize;
 
@@ -164,28 +164,30 @@ fn claude_asks_for_trust_on_each_captured_trust_dialog_and_on_no_other_screen() 
     }
 }
 
+type Matcher = fn(&str) -> bool;
+
 #[test]
-fn codex_asks_for_trust_on_its_dialog_and_not_where_a_resumed_transcript_quotes_it() {
-    let shown = |name: &str| {
-        let (_, _, text) = FIXTURES
+fn a_trust_dialog_is_one_only_while_no_composer_is_below_it() {
+    let asks_for_trust: [(&str, &str, Matcher); 2] = [
+        ("codex", "trust", codex_trust_dialog),
+        ("copilot", "folder-trust", copilot_trust_dialog),
+    ];
+    for (harness, trust, asks) in asks_for_trust {
+        let screens: Vec<(&str, Fixture)> = FIXTURES
             .iter()
-            .find(|(h, n, _)| *h == "codex" && *n == name)
-            .expect("fixture");
-        toml::from_str::<Fixture>(text).expect("fixture").text
-    };
-    let dialog = shown("trust");
-    for (_, name, text) in FIXTURES.iter().filter(|(h, ..)| *h == "codex") {
-        let f: Fixture = toml::from_str(text).expect("fixture");
-        assert_eq!(
-            codex_trust_dialog(&f.text),
-            f.rule == "codex/trust",
-            "{name}"
-        );
-        if f.rule == "codex/composer" || f.rule == "codex/spinner" {
-            let resumed = format!("{dialog}{}", f.text);
-            assert!(!codex_trust_dialog(&resumed), "quoted above {name}");
-            let started = format!("{}{dialog}", f.text);
-            assert!(codex_trust_dialog(&started), "asked below {name}");
+            .filter(|(h, ..)| *h == harness)
+            .map(|(_, name, text)| (*name, toml::from_str(text).expect("fixture")))
+            .collect();
+        let (_, dialog) = screens.iter().find(|(n, _)| *n == trust).expect("dialog");
+        for (name, shown) in &screens {
+            assert_eq!(asks(&shown.text), *name == trust, "{harness}/{name}");
+            if shown.state == ScreenState::Blocked {
+                continue;
+            }
+            let resumed = format!("{}{}", dialog.text, shown.text);
+            assert!(!asks(&resumed), "{harness}: quoted above {name}");
+            let started = format!("{}{}", shown.text, dialog.text);
+            assert!(asks(&started), "{harness}: asked below {name}");
         }
     }
 }

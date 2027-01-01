@@ -857,18 +857,22 @@ pub fn kimi_process(foreground: &str) -> bool {
 
 pub fn copilot_initial_composer(output: &str, cursor_row: usize, cursor_col: usize) -> bool {
     let lines: Vec<&str> = output.lines().collect();
+    cursor_col == 2
+        && copilot_empty_composer(&lines, cursor_row)
+        && lines[cursor_row..]
+            .iter()
+            .any(|l| l.contains("· / commands"))
+}
+
+fn copilot_empty_composer(lines: &[&str], row: usize) -> bool {
     let rule = |at: Option<usize>| {
         at.and_then(|at| lines.get(at))
             .map(|l| l.trim())
             .is_some_and(|l| !l.is_empty() && l.chars().all(|c| c == '─'))
     };
-    cursor_col == 2
-        && lines.get(cursor_row).map(|l| l.trim_end()) == Some("❯")
-        && rule(cursor_row.checked_sub(1))
-        && rule(cursor_row.checked_add(1))
-        && lines[cursor_row..]
-            .iter()
-            .any(|l| l.contains("· / commands"))
+    lines.get(row).map(|l| l.trim_end()) == Some("❯")
+        && rule(row.checked_sub(1))
+        && rule(row.checked_add(1))
 }
 
 // Copilot's npm package leads its process group as `node`; the native binary is a child.
@@ -880,12 +884,16 @@ pub fn copilot_process(foreground: &str) -> bool {
 }
 
 pub fn copilot_trust_dialog(output: &str) -> bool {
-    output
-        .lines()
+    let lines: Vec<&str> = output.lines().collect();
+    lines
+        .iter()
         .any(|l| l.contains("Do you trust the files in this folder?"))
-        && output
-            .lines()
-            .any(|l| l.contains("Yes, and remember this folder"))
+        && lines
+            .iter()
+            .rposition(|l| l.contains("Yes, and remember this folder"))
+            .is_some_and(|choice| {
+                !(choice..lines.len()).any(|row| copilot_empty_composer(&lines, row))
+            })
 }
 
 pub fn claude_initial_composer(output: &str, cursor_row: usize, cursor_col: usize) -> bool {
