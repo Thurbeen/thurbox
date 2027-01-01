@@ -93,6 +93,32 @@ fn doctor_names_each_unreadable_file() {
 }
 
 #[test]
+fn doctor_names_a_plugins_record_that_fleet_cannot_read() {
+    let env = two_tasks("doctor-plugin-record");
+    let task = fs::read_to_string(env.data.join("objects/Task/other.json")).expect("a record");
+    let mut ticket: Value = serde_json::from_str(&task).expect("a record");
+    ticket["kind"] = "Ticket".into();
+    ticket["spec"] = serde_json::json!({});
+    ticket["status"] = Value::Null;
+    ticket["metadata"]["name"] = "whole".into();
+    let tickets = env.data.join("objects/Ticket");
+    fs::create_dir_all(&tickets).expect("a folder");
+    fs::write(tickets.join("whole.json"), ticket.to_string()).expect("a record");
+    ticket["metadata"]["name"] = "damaged".into();
+    ticket["metadata"]["resourceVersion"] = 0.into();
+    fs::write(tickets.join("damaged.json"), ticket.to_string()).expect("a record");
+
+    let report = env.fleet(&["doctor", "--json"]).json();
+
+    assert_eq!(check_named(&report, "Ticket/damaged")["level"], "fail");
+    let named = |name: &str| {
+        let checks = report["checks"].as_array().unwrap();
+        checks.iter().any(|c| c["name"] == name)
+    };
+    assert!(!named("Ticket/whole"), "{report:#}");
+}
+
+#[test]
 fn doctor_says_to_keep_the_events_of_an_unreadable_board() {
     let env = two_tasks("doctor-board");
     torn_board(&env);

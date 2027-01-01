@@ -333,7 +333,7 @@ impl FileStore {
             for path in files {
                 let file = path.file_name().unwrap_or_default().to_string_lossy();
                 let name = file.strip_suffix(".json");
-                if let Some(why) = why_unreadable(root, &kind, name, &path) {
+                if let Some(why) = why_unreadable(root, &kind, name) {
                     found.push(UnreadableRecord {
                         key: format!("{kind}/{}", name.unwrap_or(&file)),
                         denied: fs::File::open(&path).is_err_and(|e| is_denied(&e)),
@@ -420,24 +420,13 @@ fn is_denied(e: &io::Error) -> bool {
     e.kind() == io::ErrorKind::PermissionDenied
 }
 
-fn why_unreadable(root: &Path, kind: &str, name: Option<&str>, path: &Path) -> Option<String> {
+fn why_unreadable(root: &Path, kind: &str, name: Option<&str>) -> Option<String> {
     let Some(name) = name else {
         return Some("a file that is no record".into());
     };
-    if kinds::is_served(kind) {
-        return match FileStore::peek_object(root, kind, name) {
-            Observation::Known(_) => None,
-            Observation::Unknown { why } => Some(why),
-        };
-    }
-    match fs::read(path) {
-        Ok(bytes) => match serde_json::from_slice::<Object>(&bytes) {
-            Ok(o) if o.kind == kind && o.metadata.name == name => None,
-            Ok(o) => Some(format!("holds {}", o.key())),
-            Err(e) => Some(e.to_string()),
-        },
-        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-        Err(e) => Some(e.to_string()),
+    match FileStore::peek_object(root, kind, name) {
+        Observation::Known(_) => None,
+        Observation::Unknown { why } => Some(why),
     }
 }
 
