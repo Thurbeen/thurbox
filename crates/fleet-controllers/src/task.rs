@@ -85,6 +85,7 @@ const TRUST_UNMAPPED: &str = "TrustUnmapped";
 const WORKSPACE_UNTRUSTED: &str = "WorkspaceUntrusted";
 const BRIEF_HELD: &str = "BriefHeld";
 const BRIEF_HELD_AFTER_MS: Millis = 60_000;
+const FIRST_REPORT_WATCH_MS: Millis = 60_000;
 const BRIEF_NOT_TAKEN: &str = "BriefNotTaken";
 const BRIEF_UNCONFIRMED: &str = "BriefUnconfirmed";
 const BRIEF_SUBMIT_AFTER_MS: Millis = 10_000;
@@ -173,11 +174,7 @@ impl TaskController {
                 if let Some(s) = &st.session {
                     activity_probe(input, &spec, &st, s, &mut probes);
                     probes.push(Probe::Lost { session: s.clone() });
-                    probes.push(Probe::WorkspaceTrust {
-                        session: s.clone(),
-                        workspace: spec.workspace.clone(),
-                        ready: st.workspace.clone(),
-                    });
+                    probes.push(trust_probe(&spec, &st, s));
                     probes.push(Probe::Ready { session: s.clone() });
                     if spec.is_interactive() {
                         probes.push(Probe::Paused { session: s.clone() });
@@ -201,6 +198,9 @@ impl TaskController {
                 if let Some(s) = &st.session {
                     probes.push(Probe::Lost { session: s.clone() });
                     probes.push(Probe::Paused { session: s.clone() });
+                    if trust_unsettled(&spec, &st) {
+                        probes.push(trust_probe(&spec, &st, s));
+                    }
                     delivery_probes(&st, s, &mut probes);
                     activity_probe(input, &spec, &st, s, &mut probes);
                 }
@@ -211,7 +211,7 @@ impl TaskController {
                     || st.catch_up.is_some()
                     || session_recheck_due(&st, input.now)
                     || reviving(&st)
-                    || watched(input.task, &spec, &st) =>
+                    || watched_at(input.task, &spec, &st, input.now) =>
             {
                 let mut probes = Vec::new();
                 let recheck = session_recheck_due(&st, input.now);
@@ -220,12 +220,15 @@ impl TaskController {
                 }
                 if let Some(s) = &st.session {
                     let delivering = next_entry(&st).is_some() || st.catch_up.is_some();
-                    let watching = delivering || watched(input.task, &spec, &st);
+                    let watching = delivering || watched_at(input.task, &spec, &st, input.now);
                     if watching || recheck || reviving(&st) {
                         probes.push(Probe::Lost { session: s.clone() });
                     }
                     if watching {
                         probes.push(Probe::Paused { session: s.clone() });
+                    }
+                    if watching && trust_unsettled(&spec, &st) {
+                        probes.push(trust_probe(&spec, &st, s));
                     }
                     if delivering {
                         delivery_probes(&st, s, &mut probes);
@@ -634,25 +637,14 @@ impl Pass<'_, '_> {
             self.st.prompts.remove(key);
             self.st.loose_prompts.remove(key);
         }
-        let still_given_up = self
-            .st
-            .inbox
-            .iter()
-            .find(|e| {
-                self.st
-                    .delivery_attempts
-                    .get(&e.key)
-                    .is_some_and(|a| a.failed)
-            })
-            .map(|e| format!("inbox entry {} from {}", e.key, e.from));
         let delivery_reasons = ["DeliveryUnconfirmed", "DeliveryFailed", "DeliveryQueued"];
-        match still_given_up {
+        match self.still_given_up() {
             None => {
                 for reason in delivery_reasons {
                     self.settle_attention(reason);
                 }
             }
-            Some(what) => {
+            Some((_, message)) => {
                 let raised = condition(&self.st.conditions, NEEDS_ATTENTION)
                     .filter(|c| {
                         c.status == ConditionStatus::True
@@ -660,16 +652,61 @@ impl Pass<'_, '_> {
                     })
                     .map(|c| c.reason.clone());
                 if let Some(reason) = raised {
-                    self.needs_attention(
-                        &reason,
-                        format!(
-                            "{what} is given up on and stays in status.inbox; \
-                             fleet send --retry or --drop resolves it"
-                        ),
-                    );
+                    self.needs_attention(&reason, message);
                 }
             }
         }
+    }
+
+    fn still_given_up(&self) -> Option<(&'static str, String)> {
+        let entry = self.st.inbox.iter().find(|e| {
+            self.st
+                .delivery_attempts
+                .get(&e.key)
+                .is_some_and(|a| a.failed)
+        })?;
+        let reason = match self.st.receipts.get(&entry.key).map(|r| &r.outcome) {
+            Some(Observation::Known(EffectOutcome::Queued { .. })) => "DeliveryQueued",
+            Some(Observation::Known(EffectOutcome::Failed { .. })) => "DeliveryFailed",
+            _ => "DeliveryUnconfirmed",
+        };
+        let message = format!(
+            "inbox entry {} from {} is given up on and stays in status.inbox; \
+             fleet send --retry or --drop resolves it",
+            entry.key, entry.from
+        );
+        Some((reason, message))
+    }
+
+    fn settle_trust_attention(&mut self) {
+        let raised = condition(&self.st.conditions, NEEDS_ATTENTION)
+            .is_some_and(|c| c.status == ConditionStatus::True && c.reason == WORKSPACE_UNTRUSTED);
+        if !raised {
+            return;
+        }
+        self.settle_attention(WORKSPACE_UNTRUSTED);
+        if let Some((reason, message)) = self.still_given_up() {
+            self.needs_attention(reason, message);
+        }
+    }
+
+    fn trust_no_longer_asked(&mut self, why: &str) {
+        if waits_for_trust(&self.st) {
+            self.cond(
+                WORKSPACE_TRUSTED,
+                ConditionStatus::Unknown,
+                "TrustUnknown",
+                why,
+            );
+            self.settle_trust_attention();
+        }
+    }
+
+    fn agent_seen_stopped(&self) -> bool {
+        let o = &self.input.observations;
+        let gone = matches!(&o.find, Some(Observation::Known(found)) if *found != self.st.session);
+        gone || o.lost == Some(Observation::Known(true))
+            || o.paused == Some(Observation::Known(true))
     }
 
     fn settle_attention(&mut self, reason: &str) {
@@ -682,6 +719,9 @@ impl Pass<'_, '_> {
 
     fn advance(&mut self) {
         self.forget_resolved_entries();
+        if self.agent_seen_stopped() {
+            self.trust_no_longer_asked("the agent that asked does not run now");
+        }
         match self.st.phase {
             Phase::Stalled => return,
             Phase::Concluded => return self.concluded(),
@@ -908,12 +948,13 @@ impl Pass<'_, '_> {
             if self.restart_step(&session) || self.pause_state(&session) {
                 return;
             }
-            if self.asks_for_trust() {
-                self.hold_message_until_trusted();
-            } else {
+            if !self.held_for_trust() {
                 self.deliver(session.clone());
             }
             return self.pause_step(session);
+        }
+        if self.st.intents.contains_key(&brief_key(self.input.task)) && self.held_for_trust() {
+            return;
         }
         self.brief_step(session.clone());
         let sent = self.st.intents.contains_key(&brief_key(self.input.task));
@@ -1134,6 +1175,14 @@ impl Pass<'_, '_> {
         self.record_prompt_boundary(&key);
     }
 
+    fn held_for_trust(&mut self) -> bool {
+        let asks = self.asks_for_trust();
+        if asks {
+            self.hold_message_until_trusted();
+        }
+        asks
+    }
+
     fn asks_for_trust(&mut self) -> bool {
         match self.input.observations.workspace_trust.clone() {
             Some(Observation::Known(WorkspaceTrust::Trusted { how })) => {
@@ -1146,7 +1195,9 @@ impl Pass<'_, '_> {
             }
             Some(Observation::Unknown { .. }) | None => {
                 if self.screen_shows_no_dialog() {
-                    self.settle_attention(WORKSPACE_UNTRUSTED);
+                    self.trust_no_longer_asked(
+                        "the agent no longer asks whether to trust its workspace, and has not reported yet",
+                    );
                 }
                 false
             }
@@ -1165,26 +1216,27 @@ impl Pass<'_, '_> {
     }
 
     fn hold_message_until_trusted(&mut self) {
-        let Some(entry) = next_entry(&self.st) else {
-            return;
+        let waiting = match (&self.st.catch_up, next_entry(&self.st)) {
+            (Some(key), _) => format!("catch-up note {key}"),
+            (None, Some(entry)) => format!("inbox entry {} from {}", entry.key, entry.from),
+            (None, None) => return self.release_message_hold(),
         };
-        let why = format!(
-            "inbox entry {} from {}: the agent asks whether to trust its workspace",
-            entry.key, entry.from
-        );
+        let why = format!("{waiting}: the agent asks whether to trust its workspace");
         self.cond(MESSAGE_HELD, ConditionStatus::True, DIALOG_OPEN, why);
     }
 
     fn found_trusted(&mut self, how: String) {
-        self.cond(WORKSPACE_TRUSTED, ConditionStatus::True, "Trusted", how);
-        self.settle_attention(WORKSPACE_UNTRUSTED);
+        if !is_true(&self.st.conditions, WORKSPACE_TRUSTED) {
+            self.cond(WORKSPACE_TRUSTED, ConditionStatus::True, "Trusted", how);
+        }
+        self.settle_trust_attention();
     }
 
     fn found_untrusted(&mut self, gap: TrustGap, why: String) {
-        let then = if self.spec.is_interactive() {
-            ""
-        } else {
+        let then = if self.brief_unproven() {
             "; the brief follows"
+        } else {
+            ""
         };
         let why = match gap {
             TrustGap::Unsupported => format!(
@@ -1280,11 +1332,15 @@ impl Pass<'_, '_> {
             || self.lost(&session, true)
             || self.restart_step(&session)
             || self.pause_state(&session)
-            || self.catch_up(session.clone())
         {
             return;
         }
-        self.deliver(session.clone());
+        if !self.held_for_trust() {
+            if self.catch_up(session.clone()) {
+                return;
+            }
+            self.deliver(session.clone());
+        }
         self.pause_step(session);
     }
 
@@ -1294,6 +1350,7 @@ impl Pass<'_, '_> {
             self.st.idle_since = None;
         }
         if next_entry(&self.st).is_none() && self.st.catch_up.is_none() {
+            self.release_message_hold();
             let asked = view_asked(&self.st, self.now());
             let revive = asked || reviving(&self.st);
             let lost_known = matches!(self.input.observations.lost, Some(Observation::Known(_)));
@@ -1310,9 +1367,11 @@ impl Pass<'_, '_> {
             }
             match self.st.session.clone() {
                 Some(session)
-                    if self.restart_settled || watched(self.input.task, self.spec, &self.st) =>
+                    if self.restart_settled
+                        || watched_at(self.input.task, self.spec, &self.st, self.now()) =>
                 {
                     if !self.restart_step(&session) && !self.pause_state(&session) {
+                        self.held_for_trust();
                         self.pause_step(session);
                     }
                 }
@@ -1327,6 +1386,7 @@ impl Pass<'_, '_> {
             || self.lost(&session, true)
             || self.restart_step(&session)
             || self.pause_state(&session)
+            || self.held_for_trust()
         {
             return;
         }
@@ -1875,6 +1935,7 @@ impl Pass<'_, '_> {
         if !was_lost {
             return;
         }
+        self.st.activity = None;
         self.st.not_before = None;
         self.cond(
             SESSION_LOST,
@@ -2006,6 +2067,7 @@ impl Pass<'_, '_> {
         let key = self.key(RESTART, Some(self.st.restarts));
         if effect_in_flight(&self.st, &key, RESTART) {
             self.restart_settled = true;
+            self.st.activity = None;
             let outcome = self.st.receipts.get(&key).map(|r| r.outcome.clone());
             self.st.intents.remove(&key);
             self.st.receipts.remove(&key);
@@ -2353,6 +2415,7 @@ impl Pass<'_, '_> {
             self.st.receipts.remove(key);
         }
         self.st.resume_attempts = 0;
+        self.st.activity = None;
         self.st.idle_since = None;
         self.cond(
             PAUSED,
@@ -2970,7 +3033,40 @@ fn watched(obj: &Object, spec: &TaskSpec, st: &TaskStatus) -> bool {
         && (pause_candidate(spec, st)
             || (st.pause_is_requested() && pausable(spec, st))
             || in_flight(obj, st)
+            || waits_for_trust(st)
             || (spec.dispatch && (wake_requested(st) || restart_requested(st).is_some())))
+}
+
+fn watched_at(obj: &Object, spec: &TaskSpec, st: &TaskStatus, now: Millis) -> bool {
+    watched(obj, spec, st) || awaits_first_report(spec, st, now)
+}
+
+fn awaits_first_report(spec: &TaskSpec, st: &TaskStatus, now: Millis) -> bool {
+    !hooks_say(spec, st)
+        && started_again_at(st).is_some_and(|at| at.saturating_add(FIRST_REPORT_WATCH_MS) > now)
+}
+
+fn started_again_at(st: &TaskStatus) -> Option<Millis> {
+    let stopped = [PAUSED, SESSION_LOST, WORKER_GONE]
+        .iter()
+        .any(|c| is_true(&st.conditions, c));
+    if stopped {
+        return None;
+    }
+    let since = |type_, reasons: &[&str]| {
+        condition(&st.conditions, type_)
+            .filter(|c| reasons.contains(&c.reason.as_str()))
+            .map(|c| c.last_transition_time)
+    };
+    [
+        since(PAUSED, &["Resumed"]),
+        since(SESSION_LOST, &["Revived"]),
+        since(RESTARTED, &["Resumed", "Fresh", RESTART_UNCONFIRMED]),
+        st.restart_request_answered.map(|r| r.at),
+    ]
+    .into_iter()
+    .flatten()
+    .max()
 }
 
 fn activity_probe(
@@ -2987,15 +3083,34 @@ fn activity_probe(
         session: session.clone(),
     });
     let profile = fleet_api::harness::profile(&spec.harness);
-    let hooks_say = profile.authority == fleet_api::harness::Authority::Full
-        && st
-            .activity
-            .as_ref()
-            .is_some_and(|a| a.source == fleet_api::screen::Source::Hook);
-    if profile.screen_rules().is_some() && !hooks_say {
+    if profile.screen_rules().is_some() && !hooks_say(spec, st) {
         probes.push(Probe::Screen {
             session: session.clone(),
         });
+    }
+}
+
+fn hooks_say(spec: &TaskSpec, st: &TaskStatus) -> bool {
+    fleet_api::harness::profile(&spec.harness).authority == fleet_api::harness::Authority::Full
+        && st
+            .activity
+            .as_ref()
+            .is_some_and(|a| a.source == fleet_api::screen::Source::Hook)
+}
+
+fn waits_for_trust(st: &TaskStatus) -> bool {
+    condition(&st.conditions, WORKSPACE_TRUSTED).is_some_and(|c| c.status == ConditionStatus::False)
+}
+
+fn trust_unsettled(spec: &TaskSpec, st: &TaskStatus) -> bool {
+    waits_for_trust(st) || !hooks_say(spec, st)
+}
+
+fn trust_probe(spec: &TaskSpec, st: &TaskStatus, session: &SessionRef) -> Probe {
+    Probe::WorkspaceTrust {
+        session: session.clone(),
+        workspace: spec.workspace.clone(),
+        ready: st.workspace.clone(),
     }
 }
 
@@ -3137,7 +3252,8 @@ fn cannot_resume(st: &TaskStatus) -> bool {
 
 pub fn due_at_rest(obj: &Object, now: Millis) -> bool {
     decode(obj).map_or(true, |(spec, st)| {
-        session_recheck_due(&st, now)
+        awaits_first_report(&spec, &st, now)
+            || session_recheck_due(&st, now)
             || reviving(&st)
             || watched(obj, &spec, &st)
             || st.pause_request_ends_in_one_pass()

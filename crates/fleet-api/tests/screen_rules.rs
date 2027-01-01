@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use fleet_api::harness::{claude_trust_dialog, profile};
+use fleet_api::harness::{claude_trust_dialog, codex_trust_dialog, copilot_trust_dialog, profile};
 use fleet_api::screen::{Screen, ScreenState, bundled};
 use serde::Deserialize;
 
@@ -161,6 +161,34 @@ fn claude_asks_for_trust_on_each_captured_trust_dialog_and_on_no_other_screen() 
         };
         let rules = profile("claude").screen_rules().expect("rules");
         assert_eq!(rules.evaluate(&screen), None, "{other}");
+    }
+}
+
+type Matcher = fn(&str) -> bool;
+
+#[test]
+fn a_trust_dialog_is_one_only_while_no_composer_is_below_it() {
+    let asks_for_trust: [(&str, &str, Matcher); 2] = [
+        ("codex", "trust", codex_trust_dialog),
+        ("copilot", "folder-trust", copilot_trust_dialog),
+    ];
+    for (harness, trust, asks) in asks_for_trust {
+        let screens: Vec<(&str, Fixture)> = FIXTURES
+            .iter()
+            .filter(|(h, ..)| *h == harness)
+            .map(|(_, name, text)| (*name, toml::from_str(text).expect("fixture")))
+            .collect();
+        let (_, dialog) = screens.iter().find(|(n, _)| *n == trust).expect("dialog");
+        for (name, shown) in &screens {
+            assert_eq!(asks(&shown.text), *name == trust, "{harness}/{name}");
+            if shown.state == ScreenState::Blocked {
+                continue;
+            }
+            let resumed = format!("{}{}", dialog.text, shown.text);
+            assert!(!asks(&resumed), "{harness}: quoted above {name}");
+            let started = format!("{}{}", shown.text, dialog.text);
+            assert!(asks(&started), "{harness}: asked below {name}");
+        }
     }
 }
 

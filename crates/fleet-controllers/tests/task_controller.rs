@@ -1041,6 +1041,11 @@ fn the_oldest_inbox_entry_is_sent_to_a_ready_session_under_its_key() {
             },
             Probe::Lost { session: session() },
             Probe::Paused { session: session() },
+            Probe::WorkspaceTrust {
+                session: session(),
+                workspace: fleet_api::task::Workspace::default(),
+                ready: None,
+            },
             Probe::Ready { session: session() },
             Probe::Activity { session: session() },
             Probe::Screen { session: session() }
@@ -1458,6 +1463,11 @@ fn a_concluded_task_delivers_its_inbox_and_concludes_nothing_else() {
             },
             Probe::Lost { session: session() },
             Probe::Paused { session: session() },
+            Probe::WorkspaceTrust {
+                session: session(),
+                workspace: fleet_api::task::Workspace::default(),
+                ready: None,
+            },
             Probe::Ready { session: session() },
             Probe::Activity { session: session() },
             Probe::Screen { session: session() }
@@ -1475,10 +1485,9 @@ fn a_concluded_task_delivers_its_inbox_and_concludes_nothing_else() {
     assert_eq!(plan.effects.len(), 1);
     assert_eq!(plan.effects[0].key, "task/t/u7/send/1");
     assert_eq!(st.phase, Phase::Concluded);
-    assert_eq!(
-        st.conditions.len(),
-        0,
-        "no condition is touched by a delivery"
+    assert!(
+        st.conditions.iter().all(|c| c.type_ == "WorkspaceTrusted"),
+        "a delivery touches no other condition"
     );
 }
 
@@ -1816,8 +1825,8 @@ fn a_screen_without_a_dialog_ends_the_attention_for_trust() {
     );
     assert_eq!(cond(&st, "NeedsAttention").reason, "WorkspaceUntrusted");
     let asked = with_status(&asks, &st);
-    let after = |text: &str| {
-        let (_, st) = run(
+    let after_screen = |text: &str| {
+        run(
             &asked,
             Observations {
                 ready: Some(Observation::unknown("no report yet")),
@@ -1828,14 +1837,395 @@ fn a_screen_without_a_dialog_ends_the_attention_for_trust() {
                 }))),
                 ..pause_obs(working(), Observation::Known(false))
             },
-        );
-        cond(&st, "NeedsAttention").status
+        )
     };
+    let after = |text: &str| cond(&after_screen(text).1, "NeedsAttention").status;
     assert_eq!(
         after("› Ask Codex to do anything\n  ? for shortcuts"),
         ConditionStatus::False
     );
     assert_eq!(after("loading"), ConditionStatus::True);
+    let (_, st) = after_screen("› Ask Codex to do anything\n  ? for shortcuts");
+    assert_eq!(
+        cond(&st, "WorkspaceTrusted").status,
+        ConditionStatus::Unknown
+    );
+}
+
+fn asks_for_trust() -> Observations {
+    Observations {
+        workspace_trust: Some(Observation::Known(WorkspaceTrust::Untrusted {
+            gap: TrustGap::Unsupported,
+            why: "trust it once".into(),
+        })),
+        ..pause_obs(not_asked(), Observation::Known(false))
+    }
+}
+
+fn trust_answered() -> Observations {
+    Observations {
+        workspace_trust: trusted(),
+        ..pause_obs(working(), Observation::Known(false))
+    }
+}
+
+fn concluded_with(inbox: &[&str], extra: impl FnOnce(&mut TaskStatus)) -> Object {
+    briefed_with(inbox, |st| {
+        st.phase = Phase::Concluded;
+        st.result =
+            Some(serde_json::from_value(json!({"outcome": "shipped", "generation": 1})).unwrap());
+        st.session_checked_at = Some(NOW);
+        extra(st);
+    })
+}
+
+fn asks_to_trust(obj: &Object) -> bool {
+    probes(obj)
+        .iter()
+        .any(|p| matches!(p, Probe::WorkspaceTrust { .. }))
+}
+
+#[test]
+fn a_resumed_agent_that_asks_for_trust_raises_attention_once_and_holds_the_inbox() {
+    const KEY: &str = "task/t/u7/send/1";
+    for waiting in [briefed_with(&[KEY], |_| {}), concluded_with(&[KEY], |_| {})] {
+        assert!(asks_to_trust(&waiting));
+        let (plan, st) = run(&waiting, asks_for_trust());
+        assert!(plan.effects.is_empty(), "nothing is typed into the dialog");
+        assert_eq!(cond(&st, "WorkspaceTrusted").status, ConditionStatus::False);
+        assert_eq!(cond(&st, "WorkspaceTrusted").reason, "Unsupported");
+        let asks = cond(&st, "NeedsAttention");
+        assert_eq!(asks.reason, "WorkspaceUntrusted");
+        assert!(
+            asks.message.contains("terminal of Task t") && !asks.message.contains("brief"),
+            "{asks:?}"
+        );
+        assert_eq!(cond(&st, "MessageHeld").reason, "DialogOpen");
+        assert!(st.delivery_attempts.is_empty() && st.inbox.len() == 1);
+
+        let asked = with_status(&waiting, &st);
+        let (plan, _) = run_at(&asked, asks_for_trust(), NOW + 1_000);
+        assert!(plan.status.is_none(), "the same question is not news");
+
+        let (plan, st) = run(&asked, trust_answered());
+        assert_eq!(plan.effects.len(), 1, "{plan:#?}");
+        assert_eq!(plan.effects[0].key, KEY);
+        assert!(after_dialog(&plan));
+        assert_eq!(cond(&st, "NeedsAttention").status, ConditionStatus::False);
+        assert_eq!(cond(&st, "WorkspaceTrusted").status, ConditionStatus::True);
+    }
+}
+
+#[test]
+fn a_revived_agent_that_asks_for_trust_raises_attention_while_its_catch_up_note_waits() {
+    const KEY: &str = "task/t/u7/catchup/1";
+    let revived = briefed_with(&[], |st| {
+        st.catch_ups = 1;
+        st.catch_up = Some(KEY.into());
+    });
+    let (plan, st) = run(&revived, asks_for_trust());
+    assert!(plan.effects.is_empty(), "{plan:#?}");
+    assert_eq!(cond(&st, "NeedsAttention").reason, "WorkspaceUntrusted");
+    assert!(cond(&st, "MessageHeld").message.contains(KEY));
+
+    let (plan, _) = run(&with_status(&revived, &st), trust_answered());
+    assert_eq!(plan.effects[0].key, KEY);
+    assert!(after_dialog(&plan));
+}
+
+#[test]
+fn an_agent_that_asks_for_trust_after_its_brief_was_sent_raises_attention() {
+    const KEY: &str = "task/t/u7/brief";
+    let sent = spawned(|st| {
+        st.brief_sends = 1;
+        st.intents.insert(KEY.into(), intent(NOW - 5));
+        st.prompts.insert(KEY.into(), "digest".into());
+    });
+    let (plan, st) = run(&sent, asks_for_trust());
+    assert!(plan.effects.is_empty(), "{plan:#?}");
+    assert_eq!(cond(&st, "NeedsAttention").reason, "WorkspaceUntrusted");
+}
+
+#[test]
+fn a_question_for_trust_is_followed_until_it_is_gone() {
+    let reports = |st: &mut TaskStatus| {
+        st.activity = Some(fleet_api::screen::AgentActivity {
+            source: fleet_api::screen::Source::Hook,
+            rule: None,
+            at: NOW,
+        });
+    };
+    assert!(!asks_to_trust(&briefed_with(&[], reports)));
+    assert!(probes(&concluded_with(&[], reports)).is_empty());
+
+    for quiet in [briefed_with(&[], reports), concluded_with(&[], reports)] {
+        let (_, mut st) = run(&briefed_with(&[], |_| {}), asks_for_trust());
+        st.phase = serde_json::from_value(quiet.status["phase"].clone()).unwrap();
+        st.result = serde_json::from_value(quiet.status["result"].clone()).unwrap();
+        st.session_checked_at = Some(NOW);
+        reports(&mut st);
+        let asked = with_status(&quiet, &st);
+        assert!(asks_to_trust(&asked), "{:?}", st.phase);
+
+        let (_, unread) = run(
+            &asked,
+            Observations {
+                workspace_trust: Some(Observation::unknown("unreadable")),
+                ..trust_answered()
+            },
+        );
+        assert_eq!(cond(&unread, "NeedsAttention").reason, "WorkspaceUntrusted");
+
+        let (_, st) = run(&asked, trust_answered());
+        assert_eq!(cond(&st, "NeedsAttention").status, ConditionStatus::False);
+        assert_eq!(cond(&st, "WorkspaceTrusted").status, ConditionStatus::True);
+    }
+}
+
+fn asked_for_trust(obj: &Object) -> Object {
+    let mut asking = obj.clone();
+    if asking.status["phase"] == "Concluded" {
+        asking.status["phase"] = json!("Briefed");
+        asking.status["result"] = json!(null);
+    }
+    let (_, st) = run(&asking, asks_for_trust());
+    assert_eq!(cond(&st, "NeedsAttention").reason, "WorkspaceUntrusted");
+    let mut asked = with_status(obj, &st);
+    asked.status["phase"] = obj.status["phase"].clone();
+    asked.status["result"] = obj.status["result"].clone();
+    asked
+}
+
+#[test]
+fn an_entry_given_up_on_asks_for_attention_again_after_the_trust_answer() {
+    const KEY: &str = "task/t/u7/send/1";
+    let queued = EffectOutcome::Queued {
+        why: "nobody reads it".into(),
+    };
+    let refused = EffectOutcome::Failed { why: "busy".into() };
+    for (outcome, reason) in [
+        (Observation::Known(queued), "DeliveryQueued"),
+        (Observation::Known(refused), "DeliveryFailed"),
+        (Observation::unknown("timed out"), "DeliveryUnconfirmed"),
+    ] {
+        let given_up = |st: &mut TaskStatus| {
+            st.inbox = vec![entry(KEY)];
+            st.receipts
+                .insert(KEY.into(), receipt("brief", outcome.clone()));
+            st.delivery_attempts.insert(
+                KEY.into(),
+                fleet_api::inbox::DeliveryAttempt {
+                    sends: 1,
+                    failed: true,
+                    ..Default::default()
+                },
+            );
+            fleet_api::condition::set_condition(
+                &mut st.conditions,
+                "NeedsAttention",
+                ConditionStatus::True,
+                reason,
+                "",
+                1,
+                NOW - 5,
+            );
+        };
+        for obj in [
+            briefed_with(&[], given_up),
+            concluded_with(&[], given_up),
+            interactive(given_up),
+        ] {
+            let asked = asked_for_trust(&obj);
+            for after in [
+                trust_answered(),
+                pause_obs(not_asked(), Observation::Known(true)),
+            ] {
+                let (_, st) = run(&asked, after);
+                let attention = cond(&st, "NeedsAttention");
+                assert_eq!(attention.status, ConditionStatus::True);
+                assert_eq!(attention.reason, reason);
+                assert!(
+                    attention.message.contains(KEY) && attention.message.contains("--drop"),
+                    "{attention:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_session_seen_stopped_or_gone_asks_for_trust_no_more_and_an_unread_one_still_does() {
+    let paused = || pause_obs(not_asked(), Observation::Known(true));
+    let gone = || Observations {
+        find: Some(Observation::Known(None)),
+        ..Default::default()
+    };
+    let unread = || Observations {
+        find: Some(Observation::unknown("unreadable")),
+        lost: Some(Observation::unknown("unreadable")),
+        workspace_trust: Some(Observation::unknown("unreadable")),
+        ..pause_obs(not_asked(), not_asked())
+    };
+    for obj in [
+        briefed_with(&[], |_| {}),
+        concluded_with(&[], |_| {}),
+        interactive(|_| {}),
+    ] {
+        let asked = asked_for_trust(&obj);
+        for stopped in [paused(), gone(), lost_obs(true)] {
+            let (_, st) = run(&asked, stopped);
+            let trust = cond(&st, "WorkspaceTrusted");
+            assert_eq!(trust.status, ConditionStatus::Unknown, "{:?}", st.phase);
+            assert_eq!(trust.reason, "TrustUnknown");
+            let attention = cond(&st, "NeedsAttention");
+            assert!(
+                attention.reason != "WorkspaceUntrusted",
+                "{:?}: {attention:?}",
+                st.phase
+            );
+            if st.phase == Phase::Concluded {
+                assert!(
+                    probes(&with_status(&obj, &st)).is_empty(),
+                    "at rest again: {:#?}",
+                    st.conditions
+                );
+            }
+        }
+        let (_, st) = run(&asked, unread());
+        assert_eq!(cond(&st, "WorkspaceTrusted").status, ConditionStatus::False);
+        assert_eq!(cond(&st, "NeedsAttention").reason, "WorkspaceUntrusted");
+    }
+}
+
+fn signals(state: Option<State>) -> Option<Observation<Reported>> {
+    Some(match state {
+        Some(state) => Observation::Known(Reported {
+            state: Some(state),
+            ..Reported::default()
+        }),
+        None => Observation::unknown("unreadable"),
+    })
+}
+
+fn just_started_again(how: &str) -> Object {
+    const LONG_AGO: u64 = 1_000;
+    let (action, outcome) = match how {
+        "resume" => ("resume", EffectOutcome::Resumed),
+        "revive" => ("revive", EffectOutcome::Revived),
+        _ => ("restart", EffectOutcome::Restarted),
+    };
+    concluded_with(&[], |st| {
+        let key = format!("task/t/u7/{action}/1");
+        st.intents.insert(key.clone(), effect_intent(action));
+        st.receipts
+            .insert(key, receipt(action, Observation::Known(outcome)));
+        st.activity = Some(fleet_api::screen::AgentActivity {
+            source: fleet_api::screen::Source::Hook,
+            rule: None,
+            at: LONG_AGO,
+        });
+        let condition = match how {
+            "resume" => {
+                st.resumes = 1;
+                "Paused"
+            }
+            "revive" => {
+                st.revivals = 1;
+                st.revive_attempts = 1;
+                "SessionLost"
+            }
+            _ => {
+                st.restarts = 1;
+                st.restart_requested = Some(fleet_api::task::RestartRequest {
+                    at: NOW - 20,
+                    fresh: false,
+                });
+                st.restart_request_answered = st.restart_requested;
+                "Restarted"
+            }
+        };
+        fleet_api::condition::set_condition(
+            &mut st.conditions,
+            condition,
+            ConditionStatus::True,
+            "",
+            "",
+            1,
+            LONG_AGO,
+        );
+    })
+}
+
+fn due_at_rest(obj: &Object, now: u64) -> bool {
+    fleet_controllers::task::due_at_rest(obj, now)
+}
+
+#[test]
+fn a_concluded_agent_started_again_is_watched_until_it_reports_or_asks() {
+    for how in ["resume", "revive", "restart"] {
+        for harness in ["claude-code", "codex"] {
+            for read in [Some(State::Started), None] {
+                let mut obj = just_started_again(how);
+                obj.spec["harness"] = json!(harness);
+                let starting = || Observations {
+                    signals: signals(read),
+                    workspace_trust: Some(Observation::unknown("nothing on the screen yet")),
+                    ..pause_obs(not_asked(), Observation::Known(false))
+                };
+                let (_, st) = run(&obj, starting());
+                let obj = with_status(&obj, &st);
+                assert!(asks_to_trust(&obj), "{how} {harness} {read:?}");
+                assert!(due_at_rest(&obj, NOW + 1_000));
+
+                let (_, st) = run_at(&obj, starting(), NOW + 1_000);
+                let obj = with_status(&obj, &st);
+                assert!(asks_to_trust(&obj), "an unknown answer is none");
+                let (_, silent) = run_at(&obj, starting(), NOW + 61_000);
+                assert!(
+                    !due_at_rest(&with_status(&obj, &silent), NOW + 61_000),
+                    "{how} {harness}: an agent that never reports is left at rest"
+                );
+
+                let asking = Observations {
+                    signals: signals(read),
+                    ..asks_for_trust()
+                };
+                let (plan, st) = run_at(&obj, asking, NOW + 2_000);
+                assert!(plan.effects.is_empty(), "{plan:#?}");
+                assert_eq!(cond(&st, "NeedsAttention").reason, "WorkspaceUntrusted");
+                assert!(due_at_rest(&with_status(&obj, &st), NOW + 120_000));
+            }
+        }
+    }
+}
+
+#[test]
+fn a_concluded_agent_that_reports_after_its_start_is_left_at_rest() {
+    for how in ["resume", "restart"] {
+        let obj = just_started_again(how);
+        let reports = Observations {
+            signals: signals(Some(State::Idle)),
+            ..pause_obs(idle(), Observation::Known(false))
+        };
+        let (_, st) = run(&obj, reports);
+        let obj = with_status(&obj, &st);
+        assert!(probes(&obj).is_empty(), "{how}: {st:#?}");
+        assert!(!due_at_rest(&obj, NOW));
+    }
+}
+
+#[test]
+fn no_message_is_held_once_a_concluded_task_has_none_to_deliver() {
+    let (_, held) = run(
+        &concluded_with(&["task/t/u7/send/1"], |_| {}),
+        asks_for_trust(),
+    );
+    assert_eq!(cond(&held, "MessageHeld").status, ConditionStatus::True);
+    let nothing_left = concluded_with(&[], |st| st.conditions = held.conditions.clone());
+    for obs in [asks_for_trust(), trust_answered()] {
+        let (_, st) = run(&nothing_left, obs);
+        assert_eq!(cond(&st, "MessageHeld").status, ConditionStatus::False);
+    }
 }
 
 #[test]
