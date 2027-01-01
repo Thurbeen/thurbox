@@ -184,6 +184,7 @@ Three rules apply to every controller:
 | `inbox`, `answered`, `threads` | Nobody. `fleet send`, `fleet amend` and the Forge and Gateway relays append through a typed store mutation. TaskController removes an entry after it delivers it. `fleet send --retry` and `--drop` remove an entry given up on. `threads` is the feedback on a declared [Artifact](artifact.md); the store sets each thread's `state`. |
 | `wakeRequestedAt` | Nobody. `fleet attach` and `fleet shell` set it through a typed store mutation: with `--wake` for a paused Task, and for a lost session. |
 | `pauseRequestedAt` | Nobody. `fleet pause` sets it through a typed store mutation. |
+| `pauseOnlyIfIdle` | Nobody. The same mutation sets it. The store removes it when `pauseRequestAnswered` answers the request. |
 | `restartRequested` | Nobody. `fleet restart` sets it through a typed store mutation. |
 | `releaseRequestedAt` | Nobody. `fleet delete task NAME --now` sets it through a typed store mutation. |
 | Every other field | TaskController. |

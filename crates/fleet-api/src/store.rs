@@ -261,6 +261,7 @@ pub trait Store {
         &self,
         _name: &str,
         _at: crate::meta::Millis,
+        _when: crate::task::PauseWhen,
         _expected: u64,
         _by: FieldManager,
     ) -> Result<Object, StoreError> {

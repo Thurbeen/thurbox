@@ -66,7 +66,7 @@ pub mod conditions {
     pub const WORKSPACE_TRUSTED: &str = "WorkspaceTrusted";
     pub const SESSION_LOST: &str = "SessionLost";
     pub const NEEDS_ATTENTION: &str = "NeedsAttention";
-    pub const PAUSED: &str = "Paused";
+    pub use fleet_api::task::PAUSED;
     pub const RESTARTED: &str = "Restarted";
     pub const WORKSPACE_READY: &str = "WorkspaceReady";
     pub const LOGIN_HELD: &str = "LoginHeld";
@@ -263,6 +263,9 @@ impl TaskController {
             r.ask_to_restart_again();
         }
         settle_transitions(&mut r.st.conditions, &before.conditions);
+        if r.st.pause_request_ends_in_one_pass() {
+            r.st.pause_request_answered = r.st.pause_requested_at;
+        }
         r.start_outbox_unread(&before);
         r.queue_phase_event(&before);
         let status = if r.st == before && r.delivery.is_none() {
@@ -350,6 +353,17 @@ impl Pass<'_, '_> {
         self.st.retired_doing = self.st.retired_doing.max(stored).max(reported);
     }
 
+    fn seen_on_screen(&self) -> Option<fleet_api::screen::Seen> {
+        match &self.input.observations.screen {
+            Some(Observation::Known(Some(screen))) => {
+                fleet_api::harness::profile(&self.spec.harness)
+                    .screen_rules()?
+                    .evaluate(screen)
+            }
+            _ => None,
+        }
+    }
+
     fn observe_session(&mut self) {
         let Some(session) = &self.st.session else {
             self.st.session_state = None;
@@ -375,12 +389,7 @@ impl Pass<'_, '_> {
             self.st.activity = None;
         }
         let screen = &self.input.observations.screen;
-        let seen = match screen {
-            Some(Observation::Known(Some(s))) => {
-                profile.screen_rules().and_then(|rules| rules.evaluate(s))
-            }
-            _ => None,
-        };
+        let seen = self.seen_on_screen();
         let unread = fleet_api::signal::Reported::default();
         let r = match &self.input.observations.signals {
             Some(Observation::Known(r)) => r,
@@ -1743,6 +1752,7 @@ impl Pass<'_, '_> {
             "the session list no longer shows the session holding its key",
         );
         self.needs_attention("WorkerGone", "the session list no longer shows the session");
+        self.end_pause_in_flight("the session is gone");
         true
     }
 
@@ -1755,6 +1765,7 @@ impl Pass<'_, '_> {
             }
             _ => return false,
         }
+        self.end_pause_in_flight("the session is lost");
         if cannot_resume(&self.st) {
             return true;
         }
@@ -2263,10 +2274,11 @@ impl Pass<'_, '_> {
     }
 
     fn paused_by_fleet(&mut self, key: &str) {
+        let on_request = self.st.idle_since.is_none() && paused_on_request(&self.st);
         self.st.intents.remove(key);
         self.st.receipts.remove(key);
         self.st.idle_since = None;
-        let (reason, message) = if paused_on_request(&self.st) {
+        let (reason, message) = if on_request {
             (
                 "Requested",
                 "Fleet paused the session because fleet pause asked for it",
@@ -2275,6 +2287,13 @@ impl Pass<'_, '_> {
             ("Idle", "Fleet paused the session while its agent was idle")
         };
         self.cond(PAUSED, ConditionStatus::True, reason, message);
+    }
+
+    fn end_pause_in_flight(&mut self, why: &str) {
+        let key = self.key(PAUSE, Some(self.st.pauses));
+        if effect_in_flight(&self.st, &key, PAUSE) {
+            self.pause_refused(&key, why.into());
+        }
     }
 
     fn pause_refused(&mut self, key: &str, why: String) {
@@ -2344,6 +2363,20 @@ impl Pass<'_, '_> {
         self.settle_attention(RESUME_FAILED);
     }
 
+    fn no_message_or_turn_to_cut_off(&self) -> bool {
+        let o = &self.input.observations;
+        let Some(Observation::Known(reported)) = &o.signals else {
+            return false;
+        };
+        let authority = fleet_api::harness::profile(&self.spec.harness).authority;
+        let merged = fleet_api::screen::merge(authority, reported, self.seen_on_screen().as_ref());
+        self.st.inbox.is_empty()
+            && o.activity == Some(Observation::Known(Activity::Idle))
+            && merged.state == task::AgentState::Idle
+            && (authority == fleet_api::harness::Authority::Full
+                || merged.source == fleet_api::screen::Source::Screen)
+    }
+
     fn pause_step(&mut self, session: SessionRef) {
         let o = &self.input.observations;
         let safe = pausable(self.spec, &self.st)
@@ -2352,15 +2385,17 @@ impl Pass<'_, '_> {
             && !self.st.not_before.is_some_and(|t| t > self.now())
             && o.lost != Some(Observation::Known(true))
             && o.paused == Some(Observation::Known(false));
-        let requested = safe && pause_requested(&self.st);
-        let idle = safe
-            && pauses_when_idle(self.spec)
-            && o.activity == Some(Observation::Known(Activity::Idle));
+        let agent_is_idle = o.activity == Some(Observation::Known(Activity::Idle));
+        let requested = safe
+            && self.st.pause_is_requested()
+            && (!self.st.pause_only_if_idle || self.no_message_or_turn_to_cut_off());
+        let idle = safe && pauses_when_idle(self.spec) && agent_is_idle;
         if !idle {
             self.st.idle_since = None;
         }
         if requested {
             self.st.pause_request_answered = self.st.pause_requested_at;
+            self.st.idle_since = None;
         } else if !self.idle_long_enough(idle) {
             return;
         }
@@ -2933,7 +2968,7 @@ fn effect_in_flight(st: &TaskStatus, key: &str, action: &str) -> bool {
 fn watched(obj: &Object, spec: &TaskSpec, st: &TaskStatus) -> bool {
     !obj.is_deleting()
         && (pause_candidate(spec, st)
-            || (pause_requested(st) && pausable(spec, st))
+            || (st.pause_is_requested() && pausable(spec, st))
             || in_flight(obj, st)
             || (spec.dispatch && (wake_requested(st) || restart_requested(st).is_some())))
 }
@@ -3052,26 +3087,13 @@ fn wake_requested(st: &TaskStatus) -> bool {
         .is_some_and(|(asked, paused)| asked >= paused)
 }
 
-fn pause_requested(st: &TaskStatus) -> bool {
-    st.pause_requested_at
-        .is_some_and(|asked| st.pause_request_answered.is_none_or(|a| asked > a))
-        && pause_request_since_last_transition(st, st.pause_requested_at)
-}
-
 fn restart_requested(st: &TaskStatus) -> Option<RestartRequest> {
     st.restart_requested
         .filter(|asked| st.restart_request_answered.is_none_or(|a| asked.at > a.at))
 }
 
 fn paused_on_request(st: &TaskStatus) -> bool {
-    pause_request_since_last_transition(st, st.pause_request_answered)
-}
-
-fn pause_request_since_last_transition(st: &TaskStatus, asked: Option<Millis>) -> bool {
-    let transition = condition(&st.conditions, PAUSED).map(|c| c.last_transition_time);
-    asked.is_some_and(|asked| {
-        transition.is_none_or(|t| asked > t) && st.wake_requested_at.is_none_or(|w| asked > w)
-    })
+    st.asks_after_last_pause_or_wake(st.pause_request_answered)
 }
 
 fn answered_relay(st: &TaskStatus, key: &str) -> bool {
@@ -3118,6 +3140,7 @@ pub fn due_at_rest(obj: &Object, now: Millis) -> bool {
         session_recheck_due(&st, now)
             || reviving(&st)
             || watched(obj, &spec, &st)
+            || st.pause_request_ends_in_one_pass()
             || !inbox::forgotten(&st.inbox, &st.delivery_attempts).is_empty()
     })
 }

@@ -2360,6 +2360,14 @@ while IFS= read -r line; do
 done
 "#;
 
+const CODEX_IN_A_LATER_TURN: &str = r#"#!/bin/sh
+printf '\033]2;\342\240\271 codex\007\n  ? for shortcuts\n'
+fleet signal idle '{"type":"agent-turn-complete","thread-id":"t9","input-messages":["hi"]}'
+until [ -e "$PWD/turn-over" ]; do sleep 0.1; done
+printf '\033]2;codex\007'
+exec sleep 300
+"#;
+
 const AGENT_THAT_WAITS: &str = r#"#!/bin/sh
 { printf '%s\n' "$@"; echo --; } >> "$PWD/argv.log"
 while IFS= read -r line; do :; done
@@ -2752,6 +2760,47 @@ fn a_codex_task_on_runtime_mux_is_briefed_before_its_first_turn_ends() {
     let typed = fs::read_to_string(work.join("typed.log")).unwrap_or_default();
     assert_eq!(typed, "Do the work for t1.\n");
     assert_eq!(env.get("t1")["status"]["conversation"], "t9");
+}
+
+#[test]
+fn a_codex_in_a_turn_its_hook_does_not_report_is_not_paused_as_idle() {
+    let (Some(program), Some(_)) = (runtime_mux(), tmux()) else {
+        return;
+    };
+    let sockets = Sockets::new("codex-if-idle");
+    let mut env = mux_env("runtime-mux-codex-if-idle", &program, &sockets);
+    stand_in(&mut env, "codex", "codex", CODEX_IN_A_LATER_TURN);
+    let work = env.root.join("work").join("t1");
+    fs::create_dir_all(&work).expect("workspace");
+    let mut task = interactive_task("t1");
+    task["spec"]["harness"] = json!("codex");
+    task["spec"]["env"] = json!({"CODEX_MANAGED_BY_NPM": "1"});
+    task["spec"]["workspace"] = json!([format!("file://{}", work.display())]);
+    env.apply(json!([task])).ok();
+    let shows = |env: &Env, state: &str| {
+        let status = env.get("t1")["status"].clone();
+        status["conversation"] == "t9" && status["agentState"] == state
+    };
+    reconcile_until(&env, "working, from the screen", |env| {
+        shows(env, "working")
+    });
+
+    env.fleet(&["pause", "--if-idle", "t1"]).ok();
+    reconcile_until(&env, "answered", |env| {
+        let status = env.get("t1")["status"].clone();
+        status["pauseRequestAnswered"] == status["pauseRequestedAt"]
+    });
+    env.reconcile().ok();
+    let status = env.get("t1")["status"].clone();
+    assert!(status["pauses"].is_null(), "it works on a turn: {status:#}");
+
+    fs::write(work.join("turn-over"), "").expect("turn-over");
+    reconcile_until(&env, "idle, from the screen", |env| shows(env, "idle"));
+    env.fleet(&["pause", "--if-idle", "t1"]).ok();
+    reconcile_until(&env, "paused", |env| {
+        env.get("t1")["status"]["sessionState"] == "Paused"
+    });
+    support::assert_condition(&env.get("t1")["status"], "Paused", "True", "Requested");
 }
 
 #[test]

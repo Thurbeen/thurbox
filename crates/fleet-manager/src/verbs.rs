@@ -977,7 +977,12 @@ pub fn keep_alive(store: &dyn Store, name: &str, on: bool) -> Result<Object, Sto
     )))
 }
 
-pub fn pause(store: &dyn Store, clock: &dyn Clock, name: &str) -> Result<Object, StoreError> {
+pub fn pause(
+    store: &dyn Store,
+    clock: &dyn Clock,
+    name: &str,
+    when: task::PauseWhen,
+) -> Result<Object, StoreError> {
     for _ in 0..CAS_TRIES {
         let obj = match store.get(task::KIND, name) {
             Observation::Known(Some(o)) => o,
@@ -989,6 +994,7 @@ pub fn pause(store: &dyn Store, clock: &dyn Clock, name: &str) -> Result<Object,
         match store.request_pause(
             name,
             clock.now(),
+            when,
             obj.metadata.resource_version,
             FieldManager::Cli,
         ) {

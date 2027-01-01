@@ -454,6 +454,8 @@ pub struct TaskStatus {
     pub wake_requested_at: Option<Millis>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pause_requested_at: Option<Millis>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pause_only_if_idle: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub restart_requested: Option<RestartRequest>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -476,7 +478,46 @@ fn is_zero(n: &u32) -> bool {
     *n == 0
 }
 
+pub const PAUSED: &str = "Paused";
+
 impl TaskStatus {
+    pub fn pause_request_is_unanswered(&self) -> bool {
+        self.pause_requested_at
+            .is_some_and(|asked| self.pause_request_answered.is_none_or(|a| asked > a))
+    }
+
+    pub fn next_pause_request_time(&self, now: Millis) -> Millis {
+        let transition =
+            crate::condition::condition(&self.conditions, PAUSED).map(|c| c.last_transition_time);
+        [self.pause_requested_at, transition, self.wake_requested_at]
+            .into_iter()
+            .flatten()
+            .map(|before| before.saturating_add(1))
+            .fold(now, Millis::max)
+    }
+
+    pub fn pause_is_requested(&self) -> bool {
+        self.pause_request_is_unanswered()
+            && self.asks_after_last_pause_or_wake(self.pause_requested_at)
+    }
+
+    pub fn pause_request_ends_in_one_pass(&self) -> bool {
+        self.pause_request_is_unanswered()
+            && (self.pause_only_if_idle || !self.pause_is_requested())
+    }
+
+    pub fn forget_the_terms_of_an_answered_pause_request(&mut self) {
+        self.pause_only_if_idle &= self.pause_request_is_unanswered();
+    }
+
+    pub fn asks_after_last_pause_or_wake(&self, asked: Option<Millis>) -> bool {
+        let transition =
+            crate::condition::condition(&self.conditions, PAUSED).map(|c| c.last_transition_time);
+        asked.is_some_and(|asked| {
+            transition.is_none_or(|t| asked > t) && self.wake_requested_at.is_none_or(|w| asked > w)
+        })
+    }
+
     pub fn record_answers(&mut self, entry: &InboxEntry) {
         for id in &entry.answers {
             self.answered.entry(id.clone()).or_insert_with(|| Answer {
@@ -507,6 +548,12 @@ pub struct BriefRecord {
 
 pub use crate::session::{AgentState, SessionRef, SessionState, session_key, uid_of_session_key};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PauseWhen {
+    Now,
+    OnlyIfIdle,
+}
+
 pub const WORKER_FIELDS: &[&str] = &["result", "declared"];
 
 pub const FORGE_FIELDS: &[&str] = &["forge"];
@@ -519,6 +566,7 @@ pub const UNOWNED_FIELDS: &[&str] = &[
     "threads",
     "wakeRequestedAt",
     "pauseRequestedAt",
+    "pauseOnlyIfIdle",
     "restartRequested",
     "releaseRequestedAt",
 ];

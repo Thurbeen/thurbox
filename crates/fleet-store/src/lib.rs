@@ -608,13 +608,17 @@ fn push_checked(obj: &Object, st: &mut TaskStatus, entry: InboxEntry) -> Result<
     Ok(())
 }
 
-fn with_settled_threads(kind: &str, status: Value) -> Result<Value, StoreError> {
-    if kind != task::KIND || status.get("threads").is_none() {
+fn with_settled_requests(kind: &str, status: Value) -> Result<Value, StoreError> {
+    let unsettled = ["threads", "pauseOnlyIfIdle"]
+        .iter()
+        .any(|field| status.get(field).is_some());
+    if kind != task::KIND || !unsettled {
         return Ok(status);
     }
     let mut st: TaskStatus = serde_json::from_value(status)
         .map_err(|e| StoreError::Invalid(format!("Task status: {e}")))?;
     fleet_api::artifact::settle(&mut st.threads, &st.declared);
+    st.forget_the_terms_of_an_answered_pause_request();
     encode_status(&st)
 }
 
@@ -1130,7 +1134,7 @@ impl Store for FileStore {
         } else {
             check_owned(kind, &obj.status, &status, by)?;
         }
-        let status = with_settled_threads(kind, status)?;
+        let status = with_settled_requests(kind, status)?;
         if kind == task::KIND
             && workflow::is_settled_node_task(&obj)
             && obj.status.get("result") != status.get("result")
@@ -1284,6 +1288,7 @@ impl Store for FileStore {
         &self,
         name: &str,
         at: fleet_api::meta::Millis,
+        when: task::PauseWhen,
         expected: u64,
         by: FieldManager,
     ) -> Result<Object, StoreError> {
@@ -1303,7 +1308,9 @@ impl Store for FileStore {
             )));
         }
         let mut st = task_status(&obj)?;
-        st.pause_requested_at = Some(at);
+        let plain_one_waits = st.pause_is_requested() && !st.pause_only_if_idle;
+        st.pause_requested_at = Some(st.next_pause_request_time(at));
+        st.pause_only_if_idle = when == task::PauseWhen::OnlyIfIdle && !plain_one_waits;
         obj.status = encode_status(&st)?;
         obj.metadata.resource_version = self.next_rv()?;
         self.write(&obj)?;
@@ -1506,6 +1513,7 @@ impl Store for FileStore {
         };
         let entry = st.inbox.remove(at);
         st.deliveries.record(&entry, receipt);
+        st.forget_the_terms_of_an_answered_pause_request();
         obj.status = encode_status(&st)?;
         obj.metadata.resource_version = self.next_rv()?;
         self.write(&obj)?;

@@ -12,8 +12,11 @@ the [Task resource](../../../docs/fleet/resources/task.md); inspect supported ki
 `spec.dispatch`, `spec.keepAlive`, `spec.forge` and `spec.subscriptions` may change; `fleet
 event subscribe TASK` adds a subscription. `fleet amend TASK` adds to the
 brief and reaches the same session; `fleet send TASK TEXT` queues a message
-for it. `fleet pause TASK` stops its session until a message or a view
-resumes it; `fleet keep-alive [--off] TASK` exempts it from the idle pause, or
+for it. `fleet pause TASK` stops its session, also in the middle of a turn,
+until a message or a view resumes it; `fleet pause --if-idle TASK` stops it only
+when its agent is idle and its inbox is empty, and its answer is in `fleet get
+task TASK` ([how to read it](../../../docs/fleet/controllers/task.md#reading-the-answer));
+`fleet keep-alive [--off] TASK` exempts it from the idle pause, or
 ends the exemption; `fleet restart TASK` stops its agent mid-turn and starts it again on
 its conversation, and `--fresh` starts a new conversation that is briefed
 again. Send only what the requester authorized, and never type into a busy
