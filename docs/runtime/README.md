@@ -921,6 +921,9 @@ are. Its layout:
   - a folder with a file or folder that git or the release cannot read, or
     that the release cannot remove, such as data a container made. This holds
     for an ignored one too;
+  - a folder with a mount at or below it, so the release never deletes the
+    files behind the mount. The mount moves with the folder. `discard` and a
+    make that finishes a release move such a folder too;
   - a folder with a nested repository whose folder name is not UTF-8;
   - a sparse checkout with a new file outside its folders.
 - The preserved ref of a set-aside worktree holds the part that git could
@@ -963,7 +966,12 @@ are. Its layout:
   branches are the user's and are never deleted. A repository another call
   holds is left for the next make. A set-aside folder that the runtime's user
   cannot delete, such as data a container made as another user, stays until a
-  person deletes it: no answer names it, and each make tries again.
+  person deletes it: no answer names it, and each make tries again. A
+  set-aside folder stays also while a mount is in it.
+- On Linux, `/proc/self/mountinfo` names the mounts. When it cannot be read,
+  the release takes each folder for one with a mount. On macOS, a mount is a
+  change of the device number. When the key's directory itself is a mount
+  point, the release answers Unknown and touches nothing until it is unmounted.
 - Git never waits for a person: `GIT_TERMINAL_PROMPT=0`, and ssh runs in
   batch mode unless `GIT_SSH_COMMAND` or `GIT_SSH` names another command.
 
