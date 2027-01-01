@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -903,8 +903,7 @@ fn changes_and_folders(tree: &Path) -> Result<(bool, BTreeSet<String>), String> 
         &["ls-files", "-v", "--stage", "-z", "--", ":(top)"],
         &[],
     )?;
-    let sparse = ["config", "--type=bool", "--get", "core.sparseCheckout"];
-    let is_sparse = git(tree, &sparse, &[]).is_ok_and(|answer| answer == "true");
+    let is_sparse = is_sparse(tree);
     let mut is_changed = !status.is_empty();
     let mut folders: BTreeSet<&[u8]> = BTreeSet::new();
     for entry in status.split(|byte| *byte == 0) {
@@ -1015,12 +1014,10 @@ impl Repository {
             .filter(|path| verify(&tree.join(path), "HEAD").is_none())
             .collect();
         let index = dir.join(".fleet-preserve.index");
-        for left in [&index, &dir.join(".fleet-preserve.index.lock")] {
-            let _ = fs::remove_file(left);
-        }
+        remove_index(&index);
         let has_history = shared.is_some() || has_whole_history(tree)?;
         let commit = commit_everything(tree, &index, &unborn, &commits, has_history, &message);
-        let _ = fs::remove_file(&index);
+        remove_index(&index);
         if shared.is_some() {
             let (commit, files) = commit.map_err(Failure::Writing)?;
             keep_commit(source, &commit, kept_as, &message).map_err(Failure::Writing)?;
@@ -1170,16 +1167,25 @@ fn commit_everything(
     has_history: bool,
     message: &str,
 ) -> Result<(String, Files), String> {
-    let index = index.display().to_string();
-    let env = [("GIT_INDEX_FILE", index.as_str())];
+    let index_name = index.display().to_string();
+    let env = [("GIT_INDEX_FILE", index_name.as_str())];
     let head = verify(tree, "HEAD");
     let mut taken_in = Files::Kept;
+    let mut staged = None;
     let files = if has_working_files(tree)? {
         git(
             tree,
             &["read-tree", head.as_deref().unwrap_or("--empty")],
             &env,
         )?;
+        let listed = git_bytes(tree, &["ls-files", "--stage", "-z", "--", ":(top)"], &[]);
+        let entries = listed.as_deref().map(entries_of).map_err(String::clone);
+        let is_tracked = entries
+            .as_ref()
+            .is_ok_and(|entries| put_in_index(tree, entries, &env).is_ok());
+        if !is_tracked {
+            taken_in = Files::Missed;
+        }
         let left_out: Vec<String> = unborn
             .iter()
             .map(|path| format!(":(top,exclude,literal){path}"))
@@ -1189,7 +1195,18 @@ fn commit_everything(
         if git(tree, &add, &env).is_err() {
             taken_in = Files::Missed;
         }
-        git(tree, &["write-tree"], &env)?
+        if is_sparse(tree) && !has_every_file_on_disk(tree, &env) {
+            taken_in = Files::Missed;
+        }
+        let files = git(tree, &["write-tree"], &env)?;
+        remove_index(index);
+        let only_staged = entries
+            .and_then(|entries| files_only_the_index_holds(tree, index, &entries, &files, &head));
+        match only_staged {
+            Ok(tree) => staged = tree,
+            Err(_) => taken_in = Files::Missed,
+        }
+        files
     } else {
         let tip = commits.first().map_or("HEAD", String::as_str);
         format!("{tip}^{{tree}}")
@@ -1197,6 +1214,12 @@ fn commit_everything(
     let mut parents: Vec<String> = Vec::new();
     if has_history {
         parents.extend(head);
+    }
+    if let Some(staged) = staged {
+        let message = format!("{message} (staged)");
+        let date = git(tree, &["log", "-1", "--format=%cI", "HEAD"], &[]).ok();
+        let commit = commit_tree_at(tree, &staged, &parents, &message, date.as_deref())?;
+        parents.push(commit);
     }
     for commit in commits {
         let parent = if has_history {
@@ -1212,26 +1235,115 @@ fn commit_everything(
     Ok((commit, taken_in))
 }
 
+fn remove_index(index: &Path) {
+    let _ = fs::remove_file(index);
+    let _ = fs::remove_file(index.with_extension("index.lock"));
+}
+
+fn entries_of(listed: &[u8]) -> Vec<&[u8]> {
+    let entries = listed.split(|byte| *byte == 0);
+    entries.filter(|entry| !entry.is_empty()).collect()
+}
+
+fn stage_of(entry: &[u8]) -> Option<usize> {
+    let tab = entry.iter().position(|byte| *byte == b'\t')?;
+    tab.checked_sub(1)
+}
+
+fn put_in_index(tree: &Path, entries: &[&[u8]], env: &[(&str, &str)]) -> Result<(), String> {
+    let mut merged = Vec::new();
+    for entry in entries {
+        let start = merged.len();
+        merged.extend_from_slice(entry);
+        if let Some(stage) = stage_of(entry) {
+            merged[start + stage] = b'0';
+        }
+        merged.push(0);
+    }
+    let put = ["update-index", "-z", "--replace", "--index-info"];
+    git_fed(tree, &put, env, &merged).map(|_| ())
+}
+
+fn is_sparse(tree: &Path) -> bool {
+    let sparse = ["config", "--type=bool", "--get", "core.sparseCheckout"];
+    git(tree, &sparse, &[]).is_ok_and(|answer| answer == "true")
+}
+
+fn has_every_file_on_disk(tree: &Path, env: &[(&str, &str)]) -> bool {
+    let compare = [
+        "diff",
+        "--quiet",
+        "--no-ext-diff",
+        "--ignore-submodules=all",
+        "--diff-filter=d",
+    ];
+    git(tree, &compare, env).is_ok()
+}
+
+fn files_only_the_index_holds(
+    tree: &Path,
+    copy: &Path,
+    entries: &[&[u8]],
+    files: &str,
+    head: &Option<String>,
+) -> Result<Option<String>, String> {
+    let index = tree.join(git(tree, &["rev-parse", "--git-path", "index"], &[])?);
+    if !index.exists() {
+        return Ok(None);
+    }
+    fs::copy(&index, copy).map_err(|e| format!("cannot copy {}: {e}", index.display()))?;
+    let copy = copy.display().to_string();
+    let env = [("GIT_INDEX_FILE", copy.as_str())];
+    let mut unmerged = entries.to_vec();
+    unmerged.retain(|entry| stage_of(entry).is_some_and(|stage| entry[stage] != b'0'));
+    if !unmerged.is_empty() {
+        put_in_index(tree, &unmerged, &env)?;
+    }
+    let staged = git(tree, &["write-tree"], &env)?;
+    let differs_from = |other: &str| {
+        let compare = ["diff-tree", "-r", "-z", "--name-only", "--diff-filter=d"];
+        git_bytes(tree, &[&compare[..], &[other, &staged]].concat(), &[])
+    };
+    let from_files = differs_from(files)?;
+    let mut only_staged = entries_of(&from_files);
+    if let Some(head) = head.as_deref().filter(|_| !only_staged.is_empty()) {
+        let from_head = differs_from(head)?;
+        let from_head: HashSet<&[u8]> = entries_of(&from_head).into_iter().collect();
+        only_staged.retain(|path| from_head.contains(path));
+    }
+    Ok((!only_staged.is_empty()).then_some(staged))
+}
+
 fn commit_tree(
     repository: &Path,
     files: &str,
     parents: &[String],
     message: &str,
 ) -> Result<String, String> {
+    commit_tree_at(repository, files, parents, message, None)
+}
+
+fn commit_tree_at(
+    repository: &Path,
+    files: &str,
+    parents: &[String],
+    message: &str,
+    date: Option<&str>,
+) -> Result<String, String> {
     let mut args = vec!["commit-tree", "--no-gpg-sign", files, "-m", message];
     for parent in parents {
         args.extend(["-p", parent]);
     }
-    git(
-        repository,
-        &args,
-        &[
-            ("GIT_AUTHOR_NAME", "Fleet"),
-            ("GIT_AUTHOR_EMAIL", "fleet@localhost"),
-            ("GIT_COMMITTER_NAME", "Fleet"),
-            ("GIT_COMMITTER_EMAIL", "fleet@localhost"),
-        ],
-    )
+    let mut env = vec![
+        ("GIT_AUTHOR_NAME", "Fleet"),
+        ("GIT_AUTHOR_EMAIL", "fleet@localhost"),
+        ("GIT_COMMITTER_NAME", "Fleet"),
+        ("GIT_COMMITTER_EMAIL", "fleet@localhost"),
+    ];
+    if let Some(date) = date {
+        env.extend([("GIT_AUTHOR_DATE", date), ("GIT_COMMITTER_DATE", date)]);
+    }
+    git(repository, &args, &env)
 }
 
 fn worktree(
@@ -1549,6 +1661,15 @@ fn git(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Result<String, String
 }
 
 fn git_bytes(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Result<Vec<u8>, String> {
+    git_fed(dir, args, env, &[])
+}
+
+fn git_fed(
+    dir: &Path,
+    args: &[&str],
+    env: &[(&str, &str)],
+    input: &[u8],
+) -> Result<Vec<u8>, String> {
     let mut cmd = git_command(dir);
     if let Some(hooks) = hooks_of_the_checkout(dir) {
         cmd.arg("-c").arg(format!("core.hooksPath={hooks}"));
@@ -1569,10 +1690,13 @@ fn git_bytes(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Result<Vec<u8>,
     for (k, v) in env {
         cmd.env(k, v);
     }
-    let out = cmd
-        .args(args)
-        .output()
-        .map_err(|e| format!("cannot run git: {e}"))?;
+    cmd.args(args);
+    let out = if input.is_empty() {
+        cmd.output()
+    } else {
+        output_fed(&mut cmd, input)
+    };
+    let out = out.map_err(|e| format!("cannot run git: {e}"))?;
     if out.status.success() {
         Ok(out.stdout)
     } else {
@@ -1582,6 +1706,21 @@ fn git_bytes(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Result<Vec<u8>,
             String::from_utf8_lossy(&out.stderr).trim()
         ))
     }
+}
+
+fn output_fed(cmd: &mut Command, input: &[u8]) -> std::io::Result<Output> {
+    use std::io::Write;
+    let mut child = cmd
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let sent = child.stdin.take().map(|mut stdin| stdin.write_all(input));
+    let out = child.wait_with_output()?;
+    if out.status.success() {
+        sent.transpose()?;
+    }
+    Ok(out)
 }
 
 fn git_command(dir: &Path) -> Command {

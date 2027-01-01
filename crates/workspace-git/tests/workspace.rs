@@ -2213,6 +2213,199 @@ fn a_release_keeps_the_changes_that_a_stopped_rebase_or_merge_put_away() {
     }
 }
 
+fn try_git(dir: &Path, args: &[&str]) -> bool {
+    let mut command = Command::new("git");
+    for var in GIT_LOCATION_ENV {
+        command.env_remove(var);
+    }
+    command
+        .current_dir(dir)
+        .args(["-c", "user.name=Test", "-c", "user.email=t@example.invalid"])
+        .args(["-c", "commit.gpgsign=false", "-c", "core.editor=true"])
+        .args(args)
+        .output()
+        .expect("run git")
+        .status
+        .success()
+}
+
+fn stop_on_a_conflict(tree: &Path, stop: &[&str]) {
+    git(tree, &["checkout", "-q", "-b", "side"]);
+    fs::write(tree.join("README"), "side").expect("README");
+    git(tree, &["commit", "-q", "-a", "-m", "side"]);
+    git(tree, &["checkout", "-q", "k.a1"]);
+    fs::write(tree.join("README"), "mine").expect("README");
+    git(tree, &["commit", "-q", "-a", "-m", "mine"]);
+    assert!(!try_git(tree, stop), "{stop:?} stops on a conflict");
+}
+
+fn stage_work_that_git_ignores(tree: &Path) {
+    fs::write(tree.join(".gitignore"), "*.env\nbuild/\n").expect("ignore");
+    commit(tree, "edited");
+    git(tree, &["add", ".gitignore"]);
+    fs::create_dir(tree.join("build")).expect("folder");
+    for name in ["test.env", "edited", "removed", "removed.env", "build/out"] {
+        fs::write(tree.join(name), "staged").expect("staged");
+        git(tree, &["add", "-f", name]);
+    }
+    fs::write(tree.join("edited"), "on disk").expect("edit");
+    fs::write(tree.join("build/out"), "on disk").expect("edit");
+    for name in ["removed", "removed.env"] {
+        fs::remove_file(tree.join(name)).expect("remove");
+    }
+    fs::write(tree.join("named.env"), "on disk").expect("file");
+    git(tree, &["add", "-f", "-N", "named.env"]);
+}
+
+fn assert_staged_work_is_kept(source: &Path, kept: &str) {
+    let on_disk = ["test.env", "edited", "build/out", "named.env"];
+    for (name, content) in on_disk
+        .iter()
+        .zip(["staged", "on disk", "on disk", "on disk"])
+    {
+        let file = format!("{kept}:{name}");
+        assert_eq!(git(source, &["show", &file]), content, "{name}");
+    }
+    let names = git(source, &["ls-tree", "-r", "--name-only", kept]);
+    assert!(!names.contains("removed"), "{names}");
+    let find = ["log", "--format=%H", "--fixed-strings", "--grep=(staged)"];
+    let staged = git(source, &[&find[..], &[kept]].concat());
+    for name in ["test.env", "edited", "removed", "removed.env", "build/out"] {
+        let file = format!("{staged}:{name}");
+        assert_eq!(git(source, &["show", &file]), "staged", "{name}");
+    }
+}
+
+#[test]
+fn a_release_keeps_what_only_the_index_holds() {
+    let s = Sandbox::new();
+    let (tree, source) = worktree_of_a_bare(&s, "k.a1");
+    stage_work_that_git_ignores(&tree);
+
+    release(&s.cfg, "k.a1").expect("release");
+
+    assert_staged_work_is_kept(&source, "refs/fleet/preserved/k.a1/app");
+    assert_eq!(set_aside(&s, "k.a1"), Vec::<PathBuf>::new());
+}
+
+#[test]
+fn a_release_keeps_what_only_the_index_of_a_nested_repository_holds() {
+    let s = Sandbox::new();
+    let (tree, source) = tree_with_submodule(&s);
+    stage_work_that_git_ignores(&tree.join("library"));
+    let clone = s.origin("other").display().to_string();
+    git(&tree, &["clone", "-q", &clone, "zoo"]);
+    stage_work_that_git_ignores(&tree.join("zoo"));
+
+    release(&s.cfg, "k.a1").expect("release");
+
+    for n in [1, 2] {
+        let kept = format!("refs/fleet/preserved/k.a1/app+nested/{n}");
+        assert_staged_work_is_kept(&source, &kept);
+    }
+}
+
+#[test]
+fn a_release_keeps_the_index_of_a_repository_without_a_commit() {
+    let s = Sandbox::new();
+    let (tree, source) = worktree_of_a_bare(&s, "k.a1");
+    let nested = tree.join("new");
+    fs::create_dir(&nested).expect("folder");
+    git(&nested, &["init", "-q"]);
+    fs::write(nested.join("draft"), "staged").expect("draft");
+    git(&nested, &["add", "draft"]);
+    fs::write(nested.join("draft"), "on disk").expect("draft");
+
+    release(&s.cfg, "k.a1").expect("release");
+
+    let kept = "refs/fleet/preserved/k.a1/app+nested/1";
+    assert_eq!(git(&source, &["show", &format!("{kept}:draft")]), "on disk");
+    assert_eq!(
+        git(&source, &["show", &format!("{kept}^1:draft")]),
+        "staged"
+    );
+}
+
+#[test]
+fn a_release_keeps_what_is_staged_beside_a_conflict() {
+    let s = Sandbox::new();
+    let (tree, source) = worktree_of_a_bare(&s, "k.a1");
+    stop_on_a_conflict(&tree, &["merge", "side"]);
+    fs::write(tree.join("other"), "staged").expect("other");
+    git(&tree, &["add", "other"]);
+    fs::write(tree.join("other"), "on disk").expect("other");
+    fs::write(tree.join("README"), "half merged").expect("README");
+
+    release(&s.cfg, "k.a1").expect("release");
+
+    let kept = "refs/fleet/preserved/k.a1/app";
+    for (file, content) in [
+        (format!("{kept}:README"), "half merged"),
+        (format!("{kept}:other"), "on disk"),
+        (format!("{kept}^2:other"), "staged"),
+    ] {
+        assert_eq!(git(&source, &["show", &file]), content, "{file}");
+    }
+    assert_eq!(set_aside(&s, "k.a1"), Vec::<PathBuf>::new());
+}
+
+#[test]
+fn a_worktree_with_a_damaged_index_keeps_its_files() {
+    let s = Sandbox::new();
+    let (tree, source) = worktree_of_a_bare(&s, "k.a1");
+    fs::write(tree.join("draft"), "draft").expect("draft");
+    let index = git(&tree, &["rev-parse", "--git-path", "index"]);
+    fs::write(tree.join(index), "no index").expect("index");
+
+    release(&s.cfg, "k.a1").expect("release");
+
+    let kept = "refs/fleet/preserved/k.a1/app:draft";
+    assert_eq!(git(&source, &["show", kept]), "draft");
+    assert!(set_aside(&s, "k.a1")[0].join("draft").exists());
+}
+
+#[test]
+fn a_staged_file_outside_the_folders_of_a_sparse_checkout_is_set_aside_when_it_differs() {
+    let s = Sandbox::new();
+    let (tree, source) = worktree_of_a_bare(&s, "k.a1");
+    fs::create_dir(tree.join("inside")).expect("folder");
+    commit(&tree, "inside/tracked");
+    git(&tree, &["sparse-checkout", "set", "inside"]);
+    fs::create_dir(tree.join("outside")).expect("folder");
+    fs::write(tree.join("outside/draft"), "staged").expect("draft");
+    git(&tree, &["add", "--sparse", "outside/draft"]);
+    fs::write(tree.join("outside/draft"), "on disk").expect("draft");
+
+    release(&s.cfg, "k.a1").expect("release");
+
+    let folder = &set_aside(&s, "k.a1")[0];
+    let on_disk = fs::read_to_string(folder.join("outside/draft")).expect("draft");
+    assert_eq!(on_disk, "on disk");
+    let kept = "refs/fleet/preserved/k.a1/app:outside/draft";
+    assert_eq!(git(&source, &["show", kept]), "staged");
+}
+
+#[test]
+fn a_release_that_is_tried_again_keeps_the_staged_work_once() {
+    let s = Sandbox::new();
+    let (app, web) = (s.origin("app"), s.origin("web"));
+    let urls = [url("git+file", &app), url("git+file", &web)];
+    let (dirs, _) = s.made("k.a1", &urls);
+    stage_work_that_git_ignores(Path::new(&dirs[0]));
+    fs::write(Path::new(&dirs[1]).join("draft"), "draft").expect("draft");
+    let lock = web.join(".git/refs/fleet/preserved/k.a1/web.lock");
+    fs::create_dir_all(lock.parent().expect("parent")).expect("refs");
+    fs::write(&lock, "").expect("lock");
+    release(&s.cfg, "k.a1").expect_err("the ref is locked");
+    let kept = ["rev-parse", "refs/fleet/preserved/k.a1/app"];
+    let first = git(&app, &kept);
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+
+    release(&s.cfg, "k.a1").expect_err("the ref is still locked");
+
+    assert_eq!(git(&app, &kept), first);
+}
+
 #[test]
 fn a_folder_whose_git_file_names_nothing_is_kept_as_files() {
     let s = Sandbox::new();

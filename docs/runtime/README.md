@@ -855,6 +855,11 @@ are. Its layout:
   `refs/fleet/preserved/<key>/<name>` in its repository; then the worktree
   goes. That work is:
   - the uncommitted files, untracked ones included, through a temporary index;
+  - what is staged: a file that git ignores counts as work once it is staged.
+    The preserved ref holds the files as they are on the disk. Staged content
+    that differs from them, also of a file that is deleted from the disk, is
+    in one of the ref's parents, a commit whose message ends in `(staged)`. Of
+    a file with a conflict, that commit holds the other side's version;
   - the commits of a detached `HEAD` that no branch, tag or remote branch
     holds;
   - the changes that a stopped `rebase --autostash` or `merge --autostash`
@@ -881,8 +886,7 @@ are. Its layout:
 - Not kept: what git ignores, a separate clone in an ignored directory
   included; commits that only the reflog names, such as those a rebase
   replaced; in a sparse checkout, an edit of a file marked `skip-worktree`;
-  staged content that differs from the file on the disk,
-  a staged file that is deleted from the disk included; the large files that
+  the large files that
   Git LFS stores in a nested clone, of which the pointers are kept; a worktree
   whose folder was deleted before the release, except its branches; what is
   behind a link that leads out of the key's directory, which stays where it
