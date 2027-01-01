@@ -116,6 +116,7 @@ struct App {
     control_observed: Option<serde_json::Value>,
     control_events: std::collections::VecDeque<serde_json::Value>,
     control_tickets: std::collections::HashMap<String, PendingConfirmation>,
+    control_awaiting_log: Vec<coordinator::control::AwaitingLog>,
     control_state_version: u64,
     control_registry_version: u64,
     control_placed: Vec<thurbox::kernel::layout::SlotRect>,

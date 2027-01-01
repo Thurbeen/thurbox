@@ -6993,6 +6993,128 @@ fn a_confirmed_ui_action_restarts_a_session_on_its_conversation_or_a_fresh_one()
     assert!(tui.quit().success());
 }
 
+fn ui_command(profile: &Profile, args: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_thurbox-cli"));
+    profile.apply(&mut command);
+    command.args(["--json", "ui"]).args(args);
+    command
+}
+
+fn ui_answer(output: &std::process::Output) -> serde_json::Value {
+    serde_json::from_slice(&output.stdout).unwrap_or_else(|_| {
+        panic!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        )
+    })
+}
+
+fn ticket_to_restart_napping(profile: &Profile) -> String {
+    let asked = ui_command(
+        profile,
+        &["action", "sessions.restart", "--session", "napping"],
+    )
+    .output()
+    .expect("ui action");
+    let asked = ui_answer(&asked);
+    asked["result"]["error"]["ticket"]
+        .as_str()
+        .unwrap_or_else(|| panic!("no ticket: {asked}"))
+        .to_string()
+}
+
+fn hold_the_action_log(profile: &Profile) -> std::fs::File {
+    let log = std::fs::OpenOptions::new()
+        .append(true)
+        .open(profile.path("data/ui-control/audit.jsonl"))
+        .expect("action log");
+    log.lock().expect("lock the action log");
+    log
+}
+
+fn restarts(calls: &Path) -> usize {
+    std::fs::read_to_string(calls)
+        .unwrap_or_default()
+        .lines()
+        .filter(|call| *call == "restart napping")
+        .count()
+}
+
+#[test]
+fn a_confirmed_ui_action_waits_for_its_log_while_the_interface_still_answers() {
+    let profile = Profile::new();
+    let calls = fleet_restarting_napping(&profile, "echo 'Task/napping restart requested'");
+    let mut tui = Tui::spawn(&profile, 40, 160);
+    tui.wait_until("the napping row", |frame| frame.contains("napping"));
+    tui.wait_until_quiet();
+    let ticket = ticket_to_restart_napping(&profile);
+
+    let held = hold_the_action_log(&profile);
+    let mut confirm = ui_command(&profile, &["confirm", &ticket])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("ui confirm");
+    let held_since = Instant::now();
+    while confirm.try_wait().expect("ui confirm").is_none()
+        && held_since.elapsed() < Duration::from_millis(400)
+    {
+        let state = ui_command(&profile, &["state"]).output().expect("ui state");
+        assert!(state.status.success(), "{}", ui_answer(&state));
+    }
+    assert_eq!(restarts(&calls), 0, "restarted before its log entry");
+    held.unlock().expect("release the action log");
+
+    let confirmed = ui_answer(&confirm.wait_with_output().expect("ui confirm"));
+    assert_eq!(confirmed["result"]["ok"], true, "{confirmed}");
+    tui.wait_until("one restart", |_| restarts(&calls) == 1);
+    assert!(tui.quit().success());
+}
+
+#[test]
+fn a_ui_action_refused_for_want_of_its_log_is_logged_as_refused_later() {
+    let profile = Profile::new();
+    let calls = fleet_restarting_napping(&profile, "echo 'Task/napping restart requested'");
+    let mut tui = Tui::spawn(&profile, 40, 160);
+    tui.wait_until("the napping row", |frame| frame.contains("napping"));
+    tui.wait_until_quiet();
+    let ticket = ticket_to_restart_napping(&profile);
+
+    let held = hold_the_action_log(&profile);
+    let refused = ui_command(&profile, &["confirm", &ticket])
+        .output()
+        .expect("ui confirm");
+    let refused = ui_answer(&refused);
+    assert_eq!(
+        refused["result"]["error"]["code"], "audit_unavailable",
+        "{refused}"
+    );
+    held.unlock().expect("release the action log");
+
+    let outcomes = || -> Vec<String> {
+        std::fs::read_to_string(profile.path("data/ui-control/audit.jsonl"))
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+            .filter(|entry| entry["request_id"] == refused["request_id"])
+            .filter_map(|entry| entry["outcome"].as_str().map(str::to_string))
+            .collect()
+    };
+    tui.wait_until("the late log entries", |_| {
+        outcomes() == ["attempted", "confirmed", "audit_unavailable"]
+    });
+    assert_eq!(restarts(&calls), 0, "a refused action ran");
+
+    let ticket = ticket_to_restart_napping(&profile);
+    let confirmed = ui_command(&profile, &["confirm", &ticket])
+        .output()
+        .expect("ui confirm");
+    let confirmed = ui_answer(&confirmed);
+    assert_eq!(confirmed["result"]["ok"], true, "{confirmed}");
+    assert!(tui.quit().success());
+}
+
 fn select_in_the_list(profile: &Profile, tui: &mut Tui, session: &str) {
     let mut command = Command::new(env!("CARGO_BIN_EXE_thurbox-cli"));
     profile.apply(&mut command);

@@ -1,7 +1,7 @@
 pub(crate) mod boot;
 pub(crate) mod chrome;
 mod commands;
-mod control;
+pub(crate) mod control;
 mod draw;
 pub(crate) mod editor;
 pub(crate) mod events;
