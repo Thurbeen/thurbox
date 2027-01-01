@@ -240,7 +240,7 @@ pub static SESSION: Class = Class {
         )
         .opt()
         .doc(
-            "What Fleet does about a session whose agent's window is gone, as after a reboot: `restoring`, it brings it back by itself; `waiting`, it will once its manager runs; `at_rest`, the work is finished and a start, a view or a message brings the agent back; `held`, its Task is held; `failing`, the revives keep failing; `harness_unknown`, Fleet has no profile for its harness; `cannot_resume`, its agent cannot resume its conversation; `ended`, the session is gone for good. Absent for every other session.",
+            "What Fleet does about a session whose agent's window is gone, as after a reboot: `restoring`, it brings it back by itself; `waiting`, it will once its manager runs and can read its Tasks; `at_rest`, the work is finished and a start, a view or a message brings the agent back; `held`, its Task is held; `failing`, the revives keep failing; `harness_unknown`, Fleet has no profile for its harness; `cannot_resume`, its agent cannot resume its conversation; `ended`, the session is gone for good. Absent for every other session.",
         ),
         leaf("backend", "string"),
         leaf("repo", "string").opt(),

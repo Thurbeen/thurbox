@@ -6428,8 +6428,9 @@ fn fleet_after_a_reboot(
     write_script(
         &profile.bin.join("fleet"),
         &format!(
-            "#!/bin/sh\ncase \"$1\" in\n  watch) {lost}echo '{synced}'; until [ -e '{revived}' ]; do kill -0 $PPID 2>/dev/null || exit 0; sleep 0.2; done; {back}while kill -0 $PPID 2>/dev/null; do sleep 1; done ;;\n  version) echo '{{\"apiVersions\":[\"fleet/v1alpha1\"],\"manager\":{{\"held\":{manager_runs}}}}}' ;;\n  attach) exit 3 ;;\n  *) exit 1 ;;\nesac\n",
+            "#!/bin/sh\ncase \"$1\" in\n  watch) {lost}echo '{synced}'; until [ -e '{revived}' ]; do kill -0 $PPID 2>/dev/null || exit 0; [ -e '{unreadable}' ] && {{ echo 'warning: could not read the Tasks; nothing assumed' >&2; rm '{unreadable}'; }}; sleep 0.2; done; {back}while kill -0 $PPID 2>/dev/null; do sleep 1; done ;;\n  version) echo '{{\"apiVersions\":[\"fleet/v1alpha1\"],\"manager\":{{\"held\":{manager_runs}}}}}' ;;\n  attach) exit 3 ;;\n  *) exit 1 ;;\nesac\n",
             revived = revived.display(),
+            unreadable = revived.with_file_name("unreadable").display(),
         ),
     );
 }
@@ -6871,6 +6872,28 @@ fn a_session_is_not_called_restoring_while_fleet_does_not_run() {
 }
 
 #[test]
+fn a_session_is_not_called_restoring_while_fleet_cannot_read_its_tasks() {
+    let profile = Profile::new();
+    let revived = profile.root.path().join("revived");
+    let docs_site = lost_task("docs-site", "Briefed", true, window_gone());
+    fleet_after_a_reboot(&profile, true, &[docs_site], &revived);
+    let mut tui = Tui::spawn(&profile, 40, 130);
+    tui.wait_for("Restoring docs-site…");
+    std::fs::write(revived.with_file_name("unreadable"), "").expect("unreadable");
+    tui.wait_until("the pane to say what the session waits for", |frame| {
+        row_of(frame, "docs-site").contains("waiting for")
+            && frame.contains("docs-site waits for Fleet")
+            && frame.contains("once it can read its Tasks")
+            && frame.contains("with fleet doctor")
+    });
+    let frame = tui.frame();
+    for text in ["estoring", "once its manager runs"] {
+        assert!(!frame.contains(text), "{text}: {frame}");
+    }
+    assert!(tui.quit().success());
+}
+
+#[test]
 fn a_restoring_session_spins_and_a_start_sends_nothing() {
     let profile = Profile::new();
     let revived = profile.root.path().join("revived");
@@ -6919,8 +6942,8 @@ fn a_start_on_a_session_that_waits_for_fleet_sends_nothing() {
     start_on_the_only_lost_session_answers(
         false,
         lost_task("docs-site", "Briefed", true, window_gone()),
-        "waiting for Fleet",
-        "docs-site comes back once Fleet runs",
+        "waiting for",
+        "docs-site comes back once Fleet works again",
     );
 }
 

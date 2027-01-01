@@ -293,7 +293,8 @@ impl SnapshotSource for FleetWatch {
                     row.status = SessionState::Unreachable;
                     row.recovery = None;
                 }
-                if row.recovery == Some(Recovery::Restoring) && self.fleet.state != FleetState::Up {
+                let fleet_works = self.fleet.state == FleetState::Up && self.watch_error.is_none();
+                if row.recovery == Some(Recovery::Restoring) && !fleet_works {
                     row.recovery = Some(Recovery::Waiting);
                 }
                 if let Some(state) = state {
@@ -1150,6 +1151,7 @@ mod tests {
             ("WindowGone", "ReviveFailed", Recovery::Failing),
             ("WindowGone", "HarnessUnknown", Recovery::HarnessUnknown),
             ("WindowGone", "CannotResume", Recovery::Restoring),
+            ("WindowGone", "WorkspaceUntrusted", Recovery::Restoring),
         ] {
             assert_eq!(
                 row(
@@ -1473,6 +1475,64 @@ mod tests {
             until(&mut store, FleetState::Unreachable);
             std::fs::remove_file(&hold).expect("release");
             until(&mut store, FleetState::Up);
+        });
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_lost_session_reads_as_restoring_only_while_fleet_runs_and_reads_its_tasks() {
+        let task = serde_json::json!({"type": "changed", "revision": 1, "object": {
+            "metadata": {"name": "t", "uid": "u"},
+            "spec": {"harness": "claude", "workspace": [], "dispatch": true},
+            "status": {"phase": "Briefed", "sessionState": "Lost", "conditions": [
+                {"type": "SessionLost", "status": "True", "reason": "WindowGone"}]}}});
+        let synced = serde_json::json!({"type": "synced", "revision": 1, "names": ["t"]});
+        let remote = crate::fleet_link::testing::Remote::new(&format!(
+            "here=$(dirname \"$0\")\n\
+             case \"$1\" in\n\
+             version) echo '{{\"apiVersions\":[\"fleet/v1alpha1\"],\"manager\":{{\"held\":true}}}}' ;;\n\
+             runtime) echo '{{\"places\":null}}' ;;\n\
+             watch) [ -e \"$here/cut\" ] && exit 255\n\
+             echo '{task}'; echo '{synced}'\n\
+             until [ -e \"$here/torn\" ]; do kill -0 $PPID || exit 0; sleep 0.05; done\n\
+             echo 'warning: could not read the Tasks; nothing assumed: Task/other' >&2\n\
+             while [ -e \"$here/torn\" ]; do kill -0 $PPID || exit 0; sleep 0.05; done\n\
+             echo '{synced}'\n\
+             until [ -e \"$here/cut\" ]; do kill -0 $PPID || exit 0; sleep 0.05; done\n\
+             exit 255 ;;\n\
+             esac",
+        ));
+        let (torn, cut) = (
+            remote.dir().join("remote/torn"),
+            remote.dir().join("remote/cut"),
+        );
+        crate::paths::with_path(remote.path(), || {
+            let mut store = super::super::SnapshotStore::with_source(
+                Box::new(FleetWatch::spawn_every(remote.link.clone(), SOON)),
+                &Default::default(),
+            );
+            let mut until = |case: &str, want: Option<Recovery>| {
+                let deadline = std::time::Instant::now() + Duration::from_secs(10);
+                loop {
+                    store.refresh_if_due();
+                    let seen = store.current().sessions.first().map(|row| row.recovery);
+                    if seen == Some(want) {
+                        return;
+                    }
+                    assert!(
+                        std::time::Instant::now() < deadline,
+                        "{case}: {seen:?}, never {want:?}"
+                    );
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            };
+            until("Fleet runs", Some(Recovery::Restoring));
+            std::fs::write(&torn, "").expect("torn");
+            until("a stored Task cannot be read", Some(Recovery::Waiting));
+            std::fs::remove_file(&torn).expect("mended");
+            until("every Task can be read again", Some(Recovery::Restoring));
+            std::fs::write(&cut, "").expect("cut");
+            until("Fleet cannot be reached", None);
         });
     }
 

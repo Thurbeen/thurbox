@@ -1561,6 +1561,15 @@ fn after_a_reboot_only_the_session_fleet_revives_reads_as_restoring() {
     until("the manager is seen to run", || {
         recovery("returns") == Some(Recovery::Restoring)
     });
+    let torn = fleet.data().join("objects/Task/torn.json");
+    std::fs::write(&torn, "{").expect("a torn record");
+    until("the unreadable record is seen", || {
+        recovery("returns") == Some(Recovery::Waiting)
+    });
+    std::fs::remove_file(&torn).expect("mended");
+    until("every record can be read again", || {
+        recovery("returns") == Some(Recovery::Restoring)
+    });
     std::fs::remove_file(work("returns").join("broken")).expect("mended");
     until("the session is back", || recovery("returns").is_none());
     let conditions = &status("returns")["conditions"];

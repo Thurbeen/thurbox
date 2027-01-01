@@ -67,7 +67,8 @@ pane prints it after the name.
 A lost or gone row also carries `recovery`, what Fleet does about it
 (`recovery` in the same file; the table is in `docs/thurbox/features.md` →
 After a reboot). `restoring` is only for a session Fleet revives by itself, and
-`FleetWatch::poll` turns it into `waiting` while the Fleet is not `up`. When
+`FleetWatch::poll` turns it into `waiting` while the Fleet is not `up` or its watch cannot read the
+Tasks. When
 `TaskController::lost` or `concluded` changes what it revives, change
 `recovery` with it. The panes draw the words and the dot from it
 (`session_model.state_text`, `ui.session_status`) in place of `state_why` and

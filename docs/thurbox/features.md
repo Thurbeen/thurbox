@@ -200,7 +200,7 @@ wins:
 | `NeedsAttention/ReviveFailed` | `failing` | red `✗`, `not restored · revives fail` | Read why with `fleet doctor` and `fleet get task`; while it runs, Fleet tries again every 30 s by itself |
 | `NeedsAttention/HarnessUnknown` | `harness_unknown` | red `✗`, `cannot restore · harness unknown` | Add the harness profile, then press `s` |
 | Concluded, with no message, catch-up note or revive pending | `at_rest` | green `○`, `finished · agent not running` | Nothing; `s` brings the agent back |
-| any other lost Task, while no manager is known to run | `waiting` | grey `◌`, `waiting for Fleet` | Start Fleet; the message band names the command |
+| any other lost Task, while no manager is known to run or `fleet watch` cannot read the Tasks | `waiting` | grey `◌`, `waiting for Fleet` | Start Fleet with the command in the message band, or mend the record that `fleet doctor` names |
 | any other lost Task | `restoring` | accent spinner, `restoring…` | Nothing |
 
 - From two restoring sessions up, the list's title reads
@@ -214,6 +214,8 @@ wins:
 - A paused session has no window to lose. It still reads `paused · idle`.
 - The text says that the terminal closed, as after a restart: Fleet
   cannot tell a reboot from a multiplexer server that stopped.
+- One stored Task that cannot be read stops the manager from reconciling any
+  Task, so no session is called `restoring` until every Task can be read.
 - Until a manager has looked at a session, its row keeps the state Fleet
   recorded before the reboot.
 - `status` stays `failed` and `state_why` keeps its values (`lost · window

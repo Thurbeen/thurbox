@@ -614,12 +614,27 @@ local function restoring_lines(name, elapsed)
   }
 end
 
-local function waiting_lines(name)
-  return {
+local function manager_runs(session)
+  for _, fleet in ipairs(thurbox.fleets or {}) do
+    if fleet.name == session.fleet then
+      return fleet.state == "up"
+    end
+  end
+  return false
+end
+
+local function waiting_lines(name, session)
+  local lines = {
     { { text = name .. " waits for Fleet", style = { fg = theme.secondary, bold = true } } },
     { muted("Its terminal closed, as after a computer restart.") },
-    { muted("Fleet brings it back by itself once its manager runs.") },
   }
+  if manager_runs(session) then
+    lines[#lines + 1] = { muted("Fleet brings it back by itself once it can read its Tasks.") }
+    lines[#lines + 1] = { muted("See which one it cannot read with fleet doctor.") }
+  else
+    lines[#lines + 1] = { muted("Fleet brings it back by itself once its manager runs.") }
+  end
+  return lines
 end
 
 local RECOVERY_HEADLINE = {
@@ -700,7 +715,7 @@ local function not_running_lines(session, revival, elapsed)
     return restoring_lines(name, elapsed)
   end
   if session.recovery == "waiting" then
-    return waiting_lines(name)
+    return waiting_lines(name, session)
   end
   local paused = revival == "start" and (session.state_why or ""):find("^paused")
   local style = { fg = paused and theme.accent or theme.secondary, bold = true }
