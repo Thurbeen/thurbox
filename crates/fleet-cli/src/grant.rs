@@ -6,7 +6,9 @@ use fleet_api::signal::{TASK_ENV, TASK_UID_ENV};
 use fleet_api::validate::typed;
 use fleet_api::{Millis, Object, Observation, Store, StoreError, secret};
 use fleet_broker::{BrokerError, Client, Use, UseLog, UseOutcome};
-use fleet_manager::{AccessRequest, allow_grant, ask_grant, end_grant, refuse_grant};
+use fleet_manager::{
+    AccessRequest, allow_grant, ask_grant, check_reporter, end_grant, refuse_grant,
+};
 use fleet_store::SystemClock;
 use serde_json::json;
 
@@ -249,20 +251,31 @@ fn list(store: &dyn Store, broker: &Client, all: bool, json_out: bool) -> Result
     Ok(())
 }
 
-fn this_task() -> Result<TaskRef, Failure> {
+pub fn calling_task() -> Option<TaskRef> {
     let var = |name| std::env::var(name).ok().filter(|v| !v.is_empty());
-    match (var(TASK_ENV), var(TASK_UID_ENV)) {
-        (Some(name), Some(uid)) => Ok(TaskRef {
-            name,
-            uid,
-            generation: 0,
-        }),
-        _ => Err(Failure {
-            code: exit::ERROR,
-            message: "fleet grant ask works only inside a Task: a Grant belongs to the Task that asks"
+    Some(TaskRef {
+        name: var(TASK_ENV)?,
+        uid: var(TASK_UID_ENV)?,
+        generation: 0,
+    })
+}
+
+fn this_task() -> Result<TaskRef, Failure> {
+    calling_task().ok_or_else(|| Failure {
+        code: exit::ERROR,
+        message: "fleet grant ask works only inside a Task: a Grant belongs to the Task that asks"
+            .into(),
+        hint: Some(
+            "a session that started under an older Fleet gets its names with `fleet restart TASK`"
                 .into(),
-            hint: Some("a session that started under an older Fleet gets its names with `fleet restart TASK`".into()),
-        }),
+        ),
+    })
+}
+
+pub fn only_a_related_task_reports(store: &dyn Store, task: &str) -> Result<(), Failure> {
+    match calling_task() {
+        Some(reporter) => Ok(check_reporter(store, &reporter, task)?),
+        None => Ok(()),
     }
 }
 

@@ -110,7 +110,7 @@ Each event has these fields. Their names follow CloudEvents.
 | `subject` | The publisher | Optional. What the event is about, at most 256 characters. |
 | `key` | The publisher | Optional. At most 256 characters. See [Lifecycle](#lifecycle). |
 | `correlation` | The publisher | Optional. An id for the events of one piece of work, at most 256 characters. |
-| `data` | The publisher | Any JSON value, at most `maxDataBytes` bytes. |
+| `data` | The publisher | Any JSON value, at most `maxDataBytes` bytes and nested at most 64 levels deep. |
 
 The store refuses an event that breaks one of these rules, and appends
 nothing.

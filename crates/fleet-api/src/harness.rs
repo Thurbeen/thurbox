@@ -729,6 +729,7 @@ impl Profile {
     }
 
     pub fn resume(&self, launch: &[String], conversation: Option<&str>) -> Vec<String> {
+        let conversation = conversation.filter(|id| crate::signal::is_conversation_id(id));
         let (Some(id), Some((program, rest))) = (conversation, launch.split_first()) else {
             return launch.to_vec();
         };
@@ -1316,6 +1317,15 @@ mod tests {
         assert!(with("\".x\"").is_ok());
         for bad in ["\"\"", "\"..\"", "\"a/b\"", "\":(glob)x\""] {
             assert!(with(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_resume_takes_no_flag_for_a_conversation() {
+        let codex = profile("codex");
+        let launch = codex.launch(&[], None, &[]).unwrap();
+        for id in ["--last", "", " ", "a\0b"] {
+            assert_eq!(codex.resume(&launch, Some(id)), launch, "{id:?}");
         }
     }
 

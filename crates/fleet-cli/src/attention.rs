@@ -95,16 +95,34 @@ fn event(change: &Change) -> Value {
 fn line(item: &Item) -> String {
     let mut wheres = item.act.commands.clone();
     wheres.extend(item.act.urls.iter().cloned());
-    format!("{}  {}  {}", item.id, item.summary, wheres.join(" | "))
+    printable(&format!(
+        "{}  {}  {}",
+        item.id,
+        item.summary,
+        wheres.join(" | ")
+    ))
+    .replace('\n', "\n    ")
+}
+
+pub fn printable(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.replace("\r\n", "\n").chars() {
+        if c.is_control() && !matches!(c, '\n' | '\t') {
+            out.extend(c.escape_default());
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }
 
 fn event_line(e: &Value) -> String {
     match e["type"].as_str() {
         Some("raised") => match serde_json::from_value::<Item>(e["item"].clone()) {
             Ok(item) => format!("raised {}", line(&item)),
-            Err(_) => format!("raised {}", e["id"].as_str().unwrap_or("?")),
+            Err(_) => printable(&format!("raised {}", e["id"].as_str().unwrap_or("?"))),
         },
-        Some("cleared") => format!("cleared {}", e["id"].as_str().unwrap_or("?")),
+        Some("cleared") => printable(&format!("cleared {}", e["id"].as_str().unwrap_or("?"))),
         _ => "synced".to_string(),
     }
 }

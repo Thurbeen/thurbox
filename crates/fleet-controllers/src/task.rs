@@ -2056,7 +2056,11 @@ impl Pass<'_, '_> {
             self.hold_restart(&why);
             return false;
         }
-        let resumable = self.st.conversation.is_some()
+        let resumable = self
+            .st
+            .conversation
+            .as_deref()
+            .is_some_and(fleet_api::signal::is_conversation_id)
             && fleet_api::harness::profile(&self.spec.harness).resumes();
         let request = RestartRequest {
             fresh: request.fresh || !resumable || self.brief_unproven(),

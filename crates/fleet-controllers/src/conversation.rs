@@ -97,7 +97,7 @@ impl ConversationController {
         if obs.opener.is_none()
             && st.task.is_none()
             && !unjudged(&st).is_empty()
-            && let Some(name) = opener_of(&st)
+            && let Some((name, _)) = opener_of(&st)
         {
             probes.push(Probe::Object {
                 kind: task::KIND.to_string(),
@@ -296,12 +296,12 @@ fn create_receipt_waiting(uid: &str, st: &ConversationStatus) -> bool {
         .is_some_and(|r| r.receipt.is_some())
 }
 
-fn opener_of(st: &ConversationStatus) -> Option<&str> {
+fn opener_of(st: &ConversationStatus) -> Option<(&str, &str)> {
     let starter = st.starter.as_ref()?;
-    if starter.removed {
+    if starter.removed || starter.kind != Some(AuthorKind::Fleet) {
         return None;
     }
-    task_of_key(starter.key.as_deref()?).map(|(name, _)| name)
+    task_of_key(starter.key.as_deref()?)
 }
 
 fn opened_unjudged(st: &ConversationStatus) -> bool {
@@ -1484,10 +1484,7 @@ impl Pass<'_, '_> {
         if starter.removed {
             return true;
         }
-        let Some(key) = starter.key.as_deref() else {
-            return starter.kind != Some(AuthorKind::Fleet);
-        };
-        let Some((_, uid)) = task_of_key(key) else {
+        let Some((_, uid)) = opener_of(&self.st) else {
             return starter.kind != Some(AuthorKind::Fleet);
         };
         match &self.input.observations.opener {
@@ -1501,10 +1498,7 @@ impl Pass<'_, '_> {
         if self.st.task.is_some() {
             return;
         }
-        let Some(key) = self.st.starter.as_ref().and_then(|s| s.key.clone()) else {
-            return;
-        };
-        let Some((name, uid)) = task_of_key(&key) else {
+        let Some((name, uid)) = opener_of(&self.st) else {
             return;
         };
         if let Some(Observation::Known(Some(obj))) = &self.input.observations.opener

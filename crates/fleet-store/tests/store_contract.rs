@@ -4771,3 +4771,114 @@ fn a_delete_now_marks_the_task_and_asks_for_its_release_in_one_write() {
         .unwrap_err();
     assert!(matches!(err, StoreError::Forbidden(_)), "{err}");
 }
+
+fn nested(levels: usize) -> Value {
+    (0..levels).fold(json!(1), |inner, _| json!([inner]))
+}
+
+#[test]
+fn a_status_that_would_not_read_back_is_refused_and_the_old_one_stays() {
+    let dir = Dir::new("reads-back");
+    let store = FileStore::open(&dir.0).unwrap();
+    let made = store.create(task("a"), FieldManager::Apply).unwrap();
+    let mut status = made.status.as_object().cloned().unwrap_or_default();
+    status.insert(
+        "declared".into(),
+        json!([{"kind": "Note", "x": nested(200)}]),
+    );
+
+    let refused = store.update_status(
+        "Task",
+        "a",
+        Value::Object(status),
+        made.metadata.resource_version,
+        FieldManager::Worker,
+        None,
+    );
+
+    assert!(
+        matches!(refused, Err(StoreError::Invalid(_))),
+        "{refused:?}"
+    );
+    assert_eq!(known(store.get("Task", "a")), Some(made));
+}
+
+#[test]
+fn a_stored_declaration_deeper_than_a_new_one_may_be_stays_readable_and_writable() {
+    let dir = Dir::new("deep-declaration");
+    let store = FileStore::open(&dir.0).unwrap();
+    let made = store.create(task("a"), FieldManager::Apply).unwrap();
+    let deep = json!({"kind": "Note", "x": nested(100)});
+    assert!(fleet_api::follow::validate_declaration(&deep).is_err());
+    let path = dir.0.join("objects/Task/a.json");
+    let mut stored = serde_json::to_value(&made).unwrap();
+    stored["status"] = json!({"declared": [deep]});
+    fs::write(&path, serde_json::to_vec(&stored).unwrap()).unwrap();
+
+    let read = known(store.get("Task", "a")).expect("the Task");
+
+    assert_eq!(read.status["declared"][0], deep);
+    assert_eq!(FileStore::unreadable_records(&dir.0).unwrap(), []);
+    store
+        .update_status(
+            "Task",
+            "a",
+            read.status.clone(),
+            read.metadata.resource_version,
+            FieldManager::Worker,
+            None,
+        )
+        .unwrap();
+}
+
+#[test]
+fn an_event_that_would_not_read_back_is_refused_and_the_board_stays_readable() {
+    let dir = Dir::new("event-reads-back");
+    let store = FileStore::open(&dir.0).unwrap();
+    store
+        .create(board("shared", json!({})), FieldManager::Apply)
+        .unwrap();
+    let mut deep = note(None);
+    deep.data = nested(200);
+
+    let refused = store.append_events("shared", &cli("alice"), vec![deep], FieldManager::Cli, None);
+
+    assert!(
+        matches!(refused, Err(StoreError::Invalid(_))),
+        "{refused:?}"
+    );
+    publish(&store, "shared", None);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_store_directory_is_private_also_when_it_was_made_open() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = Dir::new("private");
+    fs::create_dir_all(&dir.0).unwrap();
+    fs::set_permissions(&dir.0, fs::Permissions::from_mode(0o755)).unwrap();
+
+    FileStore::open(&dir.0).unwrap();
+
+    let mode = fs::metadata(&dir.0).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o700);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_store_behind_a_linked_directory_is_private_and_keeps_its_link() {
+    use std::os::unix::fs::PermissionsExt;
+    let (dir, link) = (Dir::new("linked"), Dir::new("link"));
+    fs::create_dir_all(&dir.0).unwrap();
+    fs::set_permissions(&dir.0, fs::Permissions::from_mode(0o755)).unwrap();
+    std::os::unix::fs::symlink(&dir.0, &link.0).unwrap();
+
+    let store = FileStore::open(&link.0).unwrap();
+    store.create(task("a"), FieldManager::Apply).unwrap();
+
+    let mode = fs::metadata(&dir.0).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o700);
+    assert!(fs::symlink_metadata(&link.0).unwrap().is_symlink());
+    assert!(dir.0.join("objects/Task/a.json").exists());
+    fs::remove_file(&link.0).unwrap();
+}

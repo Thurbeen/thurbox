@@ -368,7 +368,9 @@ fn board_status(obj: &Object) -> Result<BoardStatus, StoreError> {
 }
 
 fn push_line<T: Serialize>(bytes: &mut Vec<u8>, value: &T) -> Result<(), StoreError> {
-    serde_json::to_writer(&mut *bytes, value).map_err(|e| StoreError::Invalid(e.to_string()))?;
+    let line = serde_json::to_vec(value).map_err(|e| StoreError::Invalid(e.to_string()))?;
+    super::check_reads_back::<serde_json::Value>(&line)?;
+    bytes.extend(line);
     bytes.push(b'\n');
     Ok(())
 }

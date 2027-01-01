@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::meta::{Millis, Object};
+use crate::validate::check_depth;
 
 pub const RESERVED_PREFIX: &str = "fleet.";
 
@@ -240,6 +241,7 @@ pub fn validate_publish(p: &Publish, max_data_bytes: u64) -> Result<(), String> 
             p.event_type
         ));
     }
+    check_depth(&p.data).map_err(|why| format!("data: {why}"))?;
     validate_envelope(p, max_data_bytes)
 }
 

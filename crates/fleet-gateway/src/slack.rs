@@ -1352,36 +1352,144 @@ pub fn to_mrkdwn(markdown: &str) -> String {
 
 pub fn defuse(markdown: &str) -> String {
     let mut out = String::with_capacity(markdown.len());
-    let mut in_fence = false;
+    let mut open_fence: Option<(char, usize)> = None;
+    let mut fences_are_unsure = false;
+    let mut code_is_unsure = false;
+    let markdown = markdown.replace("\r\n", "\n").replace('\r', "\n");
     for (n, line) in markdown.split('\n').enumerate() {
         if n > 0 {
             out.push('\n');
         }
-        if line.trim_start().starts_with("```") {
-            in_fence = !in_fence;
+        let fence = fence_of(line);
+        if let Some((mark, length)) = open_fence {
+            out.push_str(line);
+            if fence.is_some_and(|f| f.mark == mark && f.length >= length && f.info.is_empty()) {
+                open_fence = None;
+            }
+            continue;
         }
-        if in_fence || line.trim_start().starts_with("```") {
+        let opening = fence.filter(Fence::can_open);
+        fences_are_unsure |= opening.is_some_and(|f| f.indent > 0) || may_open_html(line);
+        if let Some(f) = opening.filter(|_| !fences_are_unsure) {
+            open_fence = Some((f.mark, f.length));
+            code_is_unsure = false;
             out.push_str(line);
             continue;
         }
+        code_is_unsure = fences_are_unsure || (code_is_unsure && !line.trim().is_empty());
         let chars: Vec<char> = line.chars().collect();
         let mut i = 0;
         while i < chars.len() {
-            if chars[i] == '`'
-                && let Some(end) = find(&chars, i + 1, &['`'])
-            {
-                out.extend(&chars[i..=end]);
-                i = end + 1;
+            if chars[i] == '\\' && chars.get(i + 1).is_some_and(char::is_ascii_punctuation) {
+                out.extend(&chars[i..i + 2]);
+                i += 2;
                 continue;
             }
-            if chars[i] == '<' && matches!(chars.get(i + 1), Some('@' | '!' | '#')) {
-                out.push('\\');
+            if chars[i] == '`' {
+                let length = run_of(&chars, i, '`');
+                let end = (!code_is_unsure)
+                    .then(|| closing_run(&chars, i + length, length))
+                    .flatten()
+                    .filter(|end| !chars[i..*end].contains(&'|'));
+                code_is_unsure |= end.is_none();
+                let end = end.unwrap_or(i + length);
+                out.extend(&chars[i..end]);
+                i = end;
+                continue;
+            }
+            if chars[i] == '<' {
+                code_is_unsure |= may_be_a_tag_around_a_backtick(&chars[i..]);
+                if matches!(chars.get(i + 1), Some('@' | '!' | '#')) {
+                    out.push('\\');
+                }
             }
             out.push(chars[i]);
             i += 1;
         }
     }
     out
+}
+
+#[derive(Clone, Copy)]
+struct Fence<'a> {
+    indent: usize,
+    mark: char,
+    length: usize,
+    info: &'a str,
+}
+
+impl Fence<'_> {
+    fn can_open(&self) -> bool {
+        self.mark == '~' || !self.info.contains('`')
+    }
+}
+
+fn may_be_a_tag_around_a_backtick(chars: &[char]) -> bool {
+    let starts_a_tag = chars
+        .get(1)
+        .is_some_and(|c| c.is_ascii_alphabetic() || *c == '/');
+    let backtick = chars.iter().position(|c| *c == '`');
+    let end = chars.iter().rposition(|c| *c == '>');
+    starts_a_tag && (end.is_none() || backtick.is_some_and(|b| Some(b) < end))
+}
+
+fn after_list_and_quote_marks(line: &str) -> &str {
+    let text = line.trim_start();
+    let bullet = text.strip_prefix(['-', '*', '+']);
+    let number = text
+        .trim_start_matches(|c: char| c.is_ascii_digit())
+        .strip_prefix(['.', ')'])
+        .filter(|_| text.starts_with(|c: char| c.is_ascii_digit()));
+    let in_list = bullet
+        .or(number)
+        .filter(|rest| rest.starts_with([' ', '\t']));
+    match text.strip_prefix('>').or(in_list) {
+        Some(rest) => after_list_and_quote_marks(rest),
+        None => text,
+    }
+}
+
+fn may_open_html(line: &str) -> bool {
+    let Some(html) = after_list_and_quote_marks(line).strip_prefix('<') else {
+        return false;
+    };
+    if html.starts_with('?') {
+        return true;
+    }
+    let tag = html.strip_prefix('/').unwrap_or(html);
+    let after_name = tag.trim_start_matches(|c: char| c.is_ascii_alphanumeric() || c == '-');
+    tag.starts_with(|c: char| c.is_ascii_alphabetic())
+        && (after_name.is_empty() || after_name.starts_with([' ', '\t', '>', '/']))
+}
+
+fn fence_of(line: &str) -> Option<Fence<'_>> {
+    let text = line.trim_start_matches(' ');
+    let mark = text.chars().next().filter(|c| matches!(c, '`' | '~'))?;
+    let info = text.trim_start_matches(mark);
+    let length = text.len() - info.len();
+    let indent = line.len() - text.len();
+    (length >= 3 && indent <= 3).then(|| Fence {
+        indent,
+        mark,
+        length,
+        info: info.trim(),
+    })
+}
+
+fn run_of(chars: &[char], from: usize, mark: char) -> usize {
+    chars[from..].iter().take_while(|c| **c == mark).count()
+}
+
+fn closing_run(chars: &[char], from: usize, length: usize) -> Option<usize> {
+    let mut i = from;
+    while i < chars.len() {
+        match run_of(chars, i, '`') {
+            0 => i += 1,
+            found if found == length => return Some(i + found),
+            found => i += found,
+        }
+    }
+    None
 }
 
 fn heading(line: &str) -> Option<&str> {
@@ -2298,6 +2406,62 @@ mod tests {
                 "```\n<!channel>\n```\n\\<!channel>",
             ),
             ("| a |\n|---|\n", "| a |\n|---|\n"),
+            ("```x```\n<!channel>", "```x```\n\\<!channel>"),
+            ("\\`<!channel>`", "\\`\\<!channel>`"),
+            ("\\\\`a` <!here> `", "\\\\`a` \\<!here> `"),
+            ("\\<!here>", "\\<!here>"),
+            ("``a` <!here>``", "``a` <!here>``"),
+            ("`a\n` <!here> `", "`a\n` \\<!here> `"),
+            ("`a\n\n`<@U1>`", "`a\n\n`<@U1>`"),
+            ("~~~\n```\n~~~\n<!channel>", "~~~\n```\n~~~\n\\<!channel>"),
+            (
+                "````\n```\n<@U1>\n````\n<@U1>",
+                "````\n```\n<@U1>\n````\n\\<@U1>",
+            ),
+            (
+                "- ```\n  x\n  ```\n<!channel>",
+                "- ```\n  x\n  ```\n\\<!channel>",
+            ),
+            (
+                "- a\n  ```\n  x\n<!channel>",
+                "- a\n  ```\n  x\n\\<!channel>",
+            ),
+            (" ```\nx\n```\n<!channel>", " ```\nx\n```\n\\<!channel>"),
+            (
+                "  ```sh\nls\n```\n\ndone <!here>",
+                "  ```sh\nls\n```\n\ndone \\<!here>",
+            ),
+            (" ~~~\nx\n~~~\n<!channel>", " ~~~\nx\n~~~\n\\<!channel>"),
+            (
+                "1. a\n   ```\n   x\n```\n<!here>",
+                "1. a\n   ```\n   x\n```\n\\<!here>",
+            ),
+            (
+                "<div>\n```\n</div>\n\n<!channel>",
+                "<div>\n```\n</div>\n\n\\<!channel>",
+            ),
+            ("<!--\n```\n-->\n<!here>", "\\<!--\n```\n-->\n<!here>"),
+            ("<?a\n```\n?>\n<!here>", "<?a\n```\n?>\n\\<!here>"),
+            (
+                "<https://e.test>\n```\n<@U1>\n```",
+                "<https://e.test>\n```\n<@U1>\n```",
+            ),
+            (
+                "- <pre>\n  `<!here>`\n  </pre>",
+                "- <pre>\n  `\\<!here>`\n  </pre>",
+            ),
+            ("> <div>\n> `<!here>`", "> <div>\n> `\\<!here>`"),
+            ("> 1. <div>\n>    `<@U1>`", "> 1. <div>\n>    `\\<@U1>`"),
+            ("- a <b>\n- `<@U1>`", "- a <b>\n- `<@U1>`"),
+            ("~~~\r~~~\r\n<!channel>", "~~~\n~~~\n\\<!channel>"),
+            ("~~~ `\nx\n~~~\n<!channel>", "~~~ `\nx\n~~~\n\\<!channel>"),
+            ("| ` | <!channel> ` |", "| ` | \\<!channel> ` |"),
+            (
+                "<https://e.test/`> <!channel> `",
+                "<https://e.test/`> \\<!channel> `",
+            ),
+            ("a <b> and `<@U1>` stay", "a <b> and `\\<@U1>` stay"),
+            ("a < b and `<@U1>` stay", "a < b and `<@U1>` stay"),
         ] {
             assert_eq!(defuse(markdown), block, "{markdown:?}");
         }

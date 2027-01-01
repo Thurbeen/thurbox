@@ -3,6 +3,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::validate::check_depth;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Outcome {
@@ -59,7 +61,11 @@ pub fn validate_outputs(
                 decl.type_,
                 type_name(v)
             )),
-            Some(_) => {}
+            Some(v) => {
+                if let Err(why) = check_depth(v) {
+                    problems.push(format!("output {name:?}: {why}"));
+                }
+            }
         }
     }
     for name in outputs.keys() {

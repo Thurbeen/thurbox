@@ -354,7 +354,7 @@ curlConfig = "/etc/fleet/slack-curl.conf"   # operator-owned; holds the bot toke
 | `bot` | Required | Fleet's bot user id. `whoami` compares it with the `user_id` of `auth.test`. |
 | `inbound` | Required | `socket-mode`, an authenticated connection, or `events-api`, a signed HTTPS delivery. |
 | `cli` | `curl` | The client executable, a path or a name on `PATH`. |
-| `curlConfig` | Required | An absolute path. Fleet passes it to `curl --config` and never reads it. |
+| `curlConfig` | Required | An absolute path. Fleet passes it to `curl --config` and never reads it. Give it mode 0600, or 0640 with the manager's group: `fleet doctor` warns when every account can read it. |
 
 A Slack account refuses `messageContent`. The manager refuses an account that
 breaks these rules, with one of these errors:
@@ -488,9 +488,11 @@ Each post carries its text twice:
   `text` back.
 
 In the `markdown` block, the adapter escapes with a backslash each `<` that
-starts `<@`, `<!` or `<#` outside code. So a post makes no mention, no
-broadcast and no channel link. Slack's reference does not state that a
-`markdown` block parses these forms (**unverified**).
+starts `<@`, `<!` or `<#` outside code, and where it cannot tell whether the
+text is code. After a code fence with an indent, or after a line that can open
+an HTML block, it cannot tell until the end of the text. So a post makes no
+mention, no broadcast and no channel link. Slack's reference does not state
+that a `markdown` block parses these forms (**unverified**).
 
 In `text`, the adapter escapes `&`, `<` and `>` ([slack-format]). Code spans
 and fences stay code. A heading becomes one bold line. A table becomes a
@@ -717,7 +719,7 @@ curlConfig = "/etc/fleet/discord-curl.conf"   # operator-owned; holds the Author
 | `inbound` | Required | `discord-gateway`: the listener holds an authenticated Gateway WebSocket, so an envelope claims `verified = "connection"`. |
 | `messageContent` | `false` | `true` when the application holds the privileged `MESSAGE_CONTENT` intent. Only a Discord account accepts the key. |
 | `cli` | `curl` | The client executable, a path or a name on `PATH`. |
-| `curlConfig` | Required | An absolute path. Fleet passes it to `curl --config` and never reads it. |
+| `curlConfig` | Required | An absolute path. Fleet passes it to `curl --config` and never reads it. Give it mode 0600, or 0640 with the manager's group: `fleet doctor` warns when every account can read it. |
 
 A route's `channels` are text or announcement channels. A thread belongs to the
 route of its parent channel. A wildcard route, `channels = ["*"]`, covers

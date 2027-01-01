@@ -6,6 +6,7 @@ use serde_json::Value;
 use crate::condition::Condition;
 use crate::meta::Millis;
 use crate::plan::{Intent, Receipt, effect_key};
+use crate::validate::check_depth;
 
 pub const DECLARED_CHANGE_REQUEST: &str = "ChangeRequest";
 
@@ -192,6 +193,7 @@ pub fn validate_declared(items: &[Value]) -> Result<(), String> {
 /// differs from a known kind only in case, which no controller would act on.
 pub fn validate_declaration(item: &Value) -> Result<(), String> {
     let kind = declaration_kind(item)?;
+    check_depth(item)?;
     if is_known_declaration_kind(kind) {
         return Ok(());
     }

@@ -1627,6 +1627,7 @@ fn run(cli: Cli) -> Result<(), Failure> {
                 }
                 None => result_from_flags(generation, outcome, summary, artifacts, outputs)?,
             };
+            grant::only_a_related_task_reports(store, &task)?;
             let outcome = record_result(store, &task, result, secrets)?;
             println!(
                 "Task/{task} result {}",
@@ -1645,6 +1646,7 @@ fn run(cli: Cli) -> Result<(), Failure> {
             secrets,
         } => {
             let secrets = secrets.policy()?;
+            grant::only_a_related_task_reports(store, &task)?;
             cmd_declare(store, &config, &task, change_request, json, secrets)
         }
         Command::Send {
@@ -2647,11 +2649,9 @@ fn wait_unless_stopped(
 }
 
 fn current_sender() -> Sender {
-    use fleet_api::signal::{TASK_ENV, TASK_UID_ENV};
-    let var = |name| std::env::var(name).ok().filter(|v| !v.is_empty());
-    match (var(TASK_ENV), var(TASK_UID_ENV)) {
-        (Some(task), Some(_)) => Sender::Task(task),
-        _ => Sender::Person(current_user()),
+    match grant::calling_task() {
+        Some(task) => Sender::Task(task.name),
+        None => Sender::Person(current_user()),
     }
 }
 
@@ -3800,6 +3800,22 @@ fn runtime_mux_versions(config: &Config) -> Vec<(String, Option<String>)> {
         .collect()
 }
 
+#[cfg(unix)]
+fn open_to_all(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    let lets_others = |path: &Path, bit: u32| {
+        std::fs::metadata(path).is_ok_and(|meta| meta.permissions().mode() & bit != 0)
+    };
+    path.canonicalize().is_ok_and(|path| {
+        lets_others(&path, 0o004) && path.ancestors().skip(1).all(|dir| lets_others(dir, 0o001))
+    })
+}
+
+#[cfg(not(unix))]
+fn open_to_all(_path: &Path) -> bool {
+    false
+}
+
 fn cmd_doctor(
     config: &Config,
     profiles: &fleet_api::harness::Profiles,
@@ -3867,6 +3883,17 @@ fn cmd_doctor(
                 Observation::Unknown { why } => Err(why),
             };
             checks.push(doctor::board(name, found));
+        }
+        match FileStore::unreadable_records(data_dir) {
+            Ok(records) => checks.extend(records.iter().map(|r| {
+                doctor::unreadable_record(&r.key, &r.path.display().to_string(), &r.why, r.denied)
+            })),
+            Err(e) => checks.push(doctor::records_unknown(&e.to_string())),
+        }
+    }
+    for (name, account) in config.gateway.iter().flat_map(|g| &g.accounts) {
+        if let Some(path) = account.curl_config.as_deref().filter(|p| open_to_all(p)) {
+            checks.push(doctor::curl_config(name, &path.display().to_string()));
         }
     }
     if let Ok(Some((unit, why))) = service::stale_unit(data_dir) {
@@ -4929,7 +4956,7 @@ fn print_status(s: &Value) {
             field("type"),
             field("status"),
             field("reason"),
-            field("message")
+            attention::printable(field("message"))
         );
     }
     if let Some(id) = s["session"]["id"].as_str() {
@@ -4950,7 +4977,7 @@ fn print_status(s: &Value) {
         );
     }
     if !s["result"].is_null() {
-        println!("result {}", s["result"]);
+        println!("result {}", attention::printable(&s["result"].to_string()));
     }
     if let Some(nodes) = s["nodes"].as_array() {
         print_workflow_nodes(nodes);
@@ -5007,7 +5034,7 @@ fn print_status(s: &Value) {
                 field("type"),
                 field("status"),
                 field("reason"),
-                field("message").lines().next().unwrap_or("")
+                attention::printable(field("message").lines().next().unwrap_or(""))
             );
         }
     }
@@ -5033,13 +5060,14 @@ fn print_status(s: &Value) {
                 field("type"),
                 field("status"),
                 field("reason"),
-                field("message").lines().next().unwrap_or("")
+                attention::printable(field("message").lines().next().unwrap_or(""))
             );
         }
     }
     for (id, a) in s["answered"].as_object().into_iter().flatten() {
         println!(
-            "answered {id} by {} ({})",
+            "answered {} by {} ({})",
+            attention::printable(id),
             a["from"].as_str().unwrap_or("-"),
             a["key"].as_str().unwrap_or("-")
         );

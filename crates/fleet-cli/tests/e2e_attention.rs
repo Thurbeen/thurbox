@@ -110,6 +110,33 @@ fn a_blocked_agent_an_open_question_and_a_stuck_result_are_items_until_their_fac
         .ok();
     assert_eq!(attention(&env), Vec::<Value>::new());
 
+    env.fleet(&[
+        "declare",
+        "t1",
+        "--json",
+        r#"{"kind":"Question","id":"q2\u001b[1m","text":"Red \u001b[31m or\u009b2J blue?\r\nPick one."}"#,
+    ])
+    .ok();
+    let shown = env.fleet(&["attention"]);
+    assert!(
+        shown.stdout.contains(r"Red \u{1b}[31m or\u{9b}2J blue?"),
+        "{:?}",
+        shown.stdout
+    );
+    assert!(
+        shown.stdout.contains("blue?\n    Pick one."),
+        "{:?}",
+        shown.stdout
+    );
+    env.fleet(&["send", "t1", "--answers", "q2\u{1b}[1m", "red"])
+        .ok();
+    let shown = env.fleet(&["status", "task", "t1"]);
+    assert!(
+        shown.stdout.contains(r"answered q2\u{1b}[1m by"),
+        "{:?}",
+        shown.stdout
+    );
+
     let mut child = task("child", true);
     child["metadata"]["labels"]["gateway.fleet.dev/parent"] = json!("t1");
     child["metadata"]["labels"]["gateway.fleet.dev/parent-uid"] =

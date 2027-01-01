@@ -2038,6 +2038,27 @@ fn an_orphaned_thread_starts_the_next_task_on_any_admitted_message() {
 }
 
 #[test]
+fn a_thread_fleet_did_not_open_belongs_to_no_task() {
+    let mut opening = person("B0OTHERAPP", T0, "Which database?");
+    opening.author.kind = Kind::Bot;
+    opening.key = Some("task/asker/u9/gateway/question/q1".into());
+    let mention = person(ALEX, T0 + 300_000, "<@B0FLEET001> start something");
+    let obj = object(Some(&mirrored(vec![message("Ev01", mention)])));
+
+    let (plan, st) = run(
+        &obj,
+        ConversationObservations {
+            capabilities: Some(caps(true)),
+            history: Some(history(vec![opening])),
+            ..ConversationObservations::default()
+        },
+    );
+
+    assert_eq!(plan.creates.len(), 1, "the request starts its own Task");
+    assert_ne!(st.task.map(|t| t.name).as_deref(), Some("asker"));
+}
+
+#[test]
 fn a_thread_fleet_opened_belongs_to_its_questions_task_while_that_task_exists() {
     let mut opening = person("B0FLEET001", T0, "Which database?");
     opening.author.kind = Kind::Fleet;
