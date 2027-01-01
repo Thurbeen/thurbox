@@ -16,21 +16,39 @@ pub(crate) fn browser_available() -> bool {
         .any(|name| std::env::var(name).is_ok_and(|value| !value.trim().is_empty()))
 }
 
-pub(crate) fn open_url(url: &str) -> Result<(), String> {
+fn is_web_or_mail(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    ["https://", "http://", "mailto:"]
+        .iter()
+        .any(|scheme| lower.starts_with(scheme))
+}
+
+fn link_opener(url: &str) -> Result<std::process::Command, String> {
+    if url.chars().any(char::is_control) {
+        return Err("The link has a control character".to_string());
+    }
+    if !is_web_or_mail(url) {
+        return Err("Only web and mail links open".to_string());
+    }
     let (program, args) = if cfg!(target_os = "macos") {
         ("open", vec![url])
     } else if cfg!(target_os = "windows") {
-        // `start` reads its first quoted argument as the window title.
-        ("cmd", vec!["/C", "start", "", url])
+        ("rundll32", vec!["url.dll,FileProtocolHandler", url])
     } else {
-        if !browser_available() {
-            return Err("No display to open a browser on".to_string());
-        }
         ("xdg-open", vec![url])
     };
+    let mut command = std::process::Command::new(program);
+    command.args(args);
+    Ok(command)
+}
 
-    std::process::Command::new(program)
-        .args(&args)
+pub(crate) fn open_url(url: &str) -> Result<(), String> {
+    let mut opener = link_opener(url)?;
+    if !browser_available() {
+        return Err("No display to open a browser on".to_string());
+    }
+    let program = opener.get_program().to_string_lossy().into_owned();
+    opener
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -524,6 +542,72 @@ pub(crate) fn to_press(key: &KeyEvent) -> KeyPress {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn web_and_mail_links_are_the_only_kinds_opened() {
+        for url in [
+            "https://example.com/?a=1&b=%20",
+            "HTTP://example.com",
+            "mailto:someone@example.com",
+        ] {
+            let command = link_opener(url).unwrap();
+            assert_eq!(command.get_args().last().unwrap(), url);
+        }
+        for url in [
+            "file:///tmp/x.txt",
+            "vscode://file/x",
+            "/etc/passwd",
+            "--help",
+            "https:relative",
+            "",
+        ] {
+            let refusal = link_opener(url).unwrap_err();
+            assert_eq!(refusal, "Only web and mail links open", "{url:?}");
+        }
+    }
+
+    #[test]
+    fn a_link_with_a_control_character_says_why_it_does_not_open() {
+        let refusal = link_opener("https://example.com/\u{7}").unwrap_err();
+        assert_eq!(refusal, "The link has a control character");
+    }
+
+    #[cfg(windows)]
+    const RECORDED_ARGS: &str = "THURBOX_TEST_RECORDED_ARGS";
+
+    #[cfg(windows)]
+    #[test]
+    fn a_program_started_like_the_opener_records_its_arguments() {
+        if let Some(file) = std::env::var_os(RECORDED_ARGS) {
+            let args: Vec<String> = std::env::args().collect();
+            std::fs::write(file, args.join("\n")).unwrap();
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_link_reaches_the_opener_as_one_argument() {
+        let dir = tempfile::tempdir().unwrap();
+        let recorded = dir.path().join("args");
+        let url = "https://example.com/?a=1&b=%20&c=two words&d=\"q\"&e=日本";
+        let opener = link_opener(url).unwrap();
+        assert_eq!(opener.get_program(), "rundll32");
+        let args: Vec<_> = opener.get_args().collect();
+        assert_eq!(args, ["url.dll,FileProtocolHandler", url]);
+
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(opener.get_args())
+            .arg("a_program_started_like_the_opener_records_its_arguments")
+            .env(RECORDED_ARGS, &recorded)
+            .stdout(std::process::Stdio::null())
+            .status()
+            .unwrap();
+
+        assert!(status.success());
+        let args = std::fs::read_to_string(&recorded).unwrap();
+        assert!(args.lines().any(|arg| arg == url), "{args}");
+    }
+
     use thurbox::kernel::host::Float;
 
     use crate::App;

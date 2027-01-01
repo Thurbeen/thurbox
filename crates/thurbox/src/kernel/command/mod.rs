@@ -244,7 +244,11 @@ impl Command {
             | Command::Restart { .. }
             | Command::Create { .. }
             | Command::Mod { .. }
-            | Command::Delete { .. } => Some(Capability::Sessions),
+            | Command::Delete { .. }
+            | Command::Bookmark {
+                edit: BookmarkEdit::Clone { .. },
+                ..
+            } => Some(Capability::Sessions),
             Command::Order { .. }
             | Command::Rename { .. }
             | Command::Start { .. }
@@ -301,10 +305,13 @@ impl Command {
         let doing = match self.kind() {
             "send" => "type into a session",
             "create" => "create a session",
+            "pause" => "pause a session",
+            "restart" => "restart a session",
             "plugin" => "change a file of the interface",
             "open" => "open a link",
             "program" => "run a program in a pane",
             "action" => "paste into a session",
+            "bookmark" => "clone a repository",
             _ => "delete a session for good",
         };
         Some({
@@ -1118,6 +1125,39 @@ mod tests {
     }
 
     #[test]
+    fn a_refused_verb_says_what_it_would_do() {
+        let clone = Command::Bookmark {
+            host: String::new(),
+            path: "~/repo".into(),
+            edit: BookmarkEdit::Clone {
+                url: "https://example.com/r.git".into(),
+            },
+        };
+        let on_session = |kind: &str| {
+            let args = Args {
+                session: "s1".into(),
+                ..Args::default()
+            };
+            Command::parse(kind, args).unwrap()
+        };
+        let refusals = [
+            (clone, "clone a repository"),
+            (on_session("pause"), "pause a session"),
+            (on_session("restart"), "restart a session"),
+            (on_session("delete"), "delete a session for good"),
+        ]
+        .map(|(command, doing)| {
+            let refusal = command.refusal("mods/30_x.lua", |_, _| false).unwrap();
+            (refusal, format!("mods/30_x.lua may not {doing} without"))
+        });
+        let wrong: Vec<_> = refusals
+            .iter()
+            .filter(|(refusal, expected)| !refusal.starts_with(expected))
+            .collect();
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    #[test]
     fn every_verb_states_what_it_requires() {
         use super::super::host::Capability::{Program, Run, Sessions};
         let with = |args: Args| Args {
@@ -1257,6 +1297,25 @@ mod tests {
                     ..Args::default()
                 }),
                 None,
+            ),
+            (
+                "bookmark",
+                with(Args {
+                    repo: Some("/r".into()),
+                    action: Some("add".into()),
+                    ..Args::default()
+                }),
+                None,
+            ),
+            (
+                "bookmark",
+                with(Args {
+                    repo: Some("/r".into()),
+                    action: Some("clone".into()),
+                    text: Some("https://example.test/r.git".into()),
+                    ..Args::default()
+                }),
+                Some(Sessions),
             ),
             (
                 "action",

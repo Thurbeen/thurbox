@@ -4158,6 +4158,7 @@ dependencies = [
  "anyhow",
  "arboard",
  "base64 0.23.1",
+ "chrono",
  "clap",
  "crossterm",
  "crossterm_winapi",

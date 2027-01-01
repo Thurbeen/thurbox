@@ -480,14 +480,21 @@ fn discard_staged(staged: &[(PathBuf, PathBuf, String)]) {
     }
 }
 
-pub fn perform_update(force: bool) -> Result<UpdateOutcome, String> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpdateRequest {
+    AtStartup,
+    ByHand,
+    Forced,
+}
+
+pub fn perform_update(request: UpdateRequest) -> Result<UpdateOutcome, String> {
     let current = current_version().to_string();
 
-    if !force && crate::agent::fetch::is_dev_build() {
+    if request != UpdateRequest::Forced && crate::agent::fetch::is_dev_build() {
         return Ok(UpdateOutcome::SkippedDevBuild { current });
     }
 
-    perform_update_from(&ReleaseFeed::github(), &current, &install_dir()?, force)
+    perform_update_from(&ReleaseFeed::github(), &current, &install_dir()?, request)
 }
 
 fn install_dir() -> Result<PathBuf, String> {
@@ -742,12 +749,16 @@ fn perform_update_from(
     feed: &ReleaseFeed,
     current: &str,
     install_dir: &Path,
-    force: bool,
+    request: UpdateRequest,
 ) -> Result<UpdateOutcome, String> {
     let current = current.to_string();
     let releases = fetch_releases(&feed.releases)?;
-    let latest = releases.line.unwrap_or_else(|| current.clone());
-    if !force && decide_update(&current, &latest).is_none() {
+    let offered = match request {
+        UpdateRequest::AtStartup => releases.ready_at_startup,
+        UpdateRequest::ByHand | UpdateRequest::Forced => releases.line,
+    };
+    let latest = offered.unwrap_or_else(|| current.clone());
+    if request != UpdateRequest::Forced && decide_update(&current, &latest).is_none() {
         return Ok(UpdateOutcome::UpToDate {
             current,
             latest,
@@ -1700,7 +1711,30 @@ cccc3333  thurbox-v0.114.0-aarch64-apple-darwin.tar.gz
         }
 
         fn update(&self, current: &str, force: bool) -> Result<UpdateOutcome, String> {
-            perform_update_from(&self.feed(), current, &self.bin(), force)
+            let request = if force {
+                UpdateRequest::Forced
+            } else {
+                UpdateRequest::ByHand
+            };
+            perform_update_from(&self.feed(), current, &self.bin(), request)
+        }
+
+        fn update_at_startup(&self, current: &str) {
+            perform_update_from(&self.feed(), current, &self.bin(), UpdateRequest::AtStartup)
+                .unwrap();
+        }
+
+        fn publish(&self, version: &str, title: &str, age: std::time::Duration) {
+            let at = chrono::DateTime::<chrono::Utc>::from(std::time::SystemTime::now() - age);
+            std::fs::write(
+                self.root.path().join("list.json"),
+                serde_json::json!([{
+                    "tag_name": format!("v{version}"), "name": title,
+                    "published_at": at.to_rfc3339(), "draft": false, "prerelease": false,
+                }])
+                .to_string(),
+            )
+            .unwrap();
         }
 
         fn fail(&self, version: &str, code: u8, message: &str) {
@@ -1750,6 +1784,35 @@ cccc3333  thurbox-v0.114.0-aarch64-apple-darwin.tar.gz
             );
         }
         assert_eq!(feed.installed().as_deref(), Some("3.0.1"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_startup_leaves_a_release_of_the_last_hours_and_a_person_installs_it_by_hand() {
+        let feed = Feed::new(&["3.0.1"], "3.0.0");
+        let hour = std::time::Duration::from_secs(60 * 60);
+        feed.publish("3.0.1", "thurbox v3.0.1", hour);
+
+        feed.update_at_startup("3.0.0");
+        assert_eq!(feed.installed().as_deref(), Some("3.0.0"));
+
+        feed.update("3.0.0", false).unwrap();
+        assert_eq!(feed.installed().as_deref(), Some("3.0.1"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_startup_installs_a_release_that_is_a_day_old_or_marked_urgent() {
+        let hour = std::time::Duration::from_secs(60 * 60);
+        for (title, age) in [
+            ("thurbox v3.0.1", 24 * hour),
+            ("thurbox v3.0.1 (urgent)", hour),
+        ] {
+            let feed = Feed::new(&["3.0.1"], "3.0.0");
+            feed.publish("3.0.1", title, age);
+            feed.update_at_startup("3.0.0");
+            assert_eq!(feed.installed().as_deref(), Some("3.0.1"), "{title}");
+        }
     }
 
     #[cfg(unix)]
@@ -1825,7 +1888,7 @@ cccc3333  thurbox-v0.114.0-aarch64-apple-darwin.tar.gz
         let feed = Feed::new(&["3.0.2", "3.0.1"], "3.0.1");
         let tools = feed.prefix.path().join("tools");
         std::fs::rename(feed.bin(), &tools).unwrap();
-        perform_update_from(&feed.feed(), "3.0.1", &tools, false).unwrap();
+        perform_update_from(&feed.feed(), "3.0.1", &tools, UpdateRequest::ByHand).unwrap();
         let running = feed.home().join("releases/3.0.2/bin/thurbox");
         assert_eq!(bin_dir_of(&running), Some(tools));
     }
@@ -1912,7 +1975,8 @@ cccc3333  thurbox-v0.114.0-aarch64-apple-darwin.tar.gz
         if !crate::agent::fetch::is_dev_build() {
             return;
         }
-        let outcome = perform_update(false).expect("dev build short-circuits, no network");
+        let outcome =
+            perform_update(UpdateRequest::ByHand).expect("dev build short-circuits, no network");
         assert!(matches!(outcome, UpdateOutcome::SkippedDevBuild { .. }));
     }
 }

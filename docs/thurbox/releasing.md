@@ -50,6 +50,25 @@ What an added binary does to existing installs:
 So a binary added to `BINARIES` reaches existing v3 installs on their next
 update. One added only to the archive reaches nobody until they reinstall.
 
+## An urgent release
+
+The startup auto-update installs a release 12 hours after its publication. A
+release that is withdrawn in that time reaches nobody at startup. A startup
+takes the newest release that is old enough, so frequent releases do not
+delay each other. `thurbox-cli update` does not wait.
+
+When a release is bad, withdraw it or mark the release that repairs it as
+urgent. Otherwise startups install the bad release until the repair is 12 hours
+old too.
+
+To send a release to everybody at the next startup, put `(urgent)` at the end
+of its title:
+
+    gh release edit v3.50.4 --title "thurbox v3.50.4 (urgent)"
+
+The updater reads the title only. The release notes quote commit messages, so
+a mark there has no effect.
+
 ## Maintenance releases
 
 An older line is released from its own branch (`v1.x`, `v2.x`) by dispatching

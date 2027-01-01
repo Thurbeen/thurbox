@@ -1110,11 +1110,12 @@ network — see *Feature Flags*) cover staying current:
   and the `thurbox-cli version --check` query. The latest release is
   fetched from GitHub and cached for 24 h, so it costs at most one
   request a day.
-- **`auto_update`** adds a silent self-update on TUI startup and the
-  `thurbox-cli update` command, which downloads, checksum-verifies, and
-  replaces every installed program the release ships with the latest release. `--force`
-  bypasses the up-to-date and dev-build guards. On Windows the artifact is
-  a zip, and a running `thurbox.exe` cannot be renamed over, so the swap
+- **`auto_update`** adds a silent self-update on TUI startup. It takes the
+  newest release that is 12 hours old or marked urgent. The
+  `thurbox-cli update` command takes the newest release at once. Both download
+  the release, verify its checksum and replace every installed program that it
+  ships. `--force` bypasses the up-to-date and dev-build guards. On Windows the
+  artifact is a zip, and a running `thurbox.exe` cannot be renamed over, so the swap
   there moves each old program aside (`.thurbox.exe.old`) first, and puts
   back every program already swapped if one fails — see `[features]` in
   `docs/thurbox/config.md`. Neither restarts a running `fleet up`: after an
@@ -1990,6 +1991,12 @@ a cell (`Terminals::url_at` in `kernel::terminal::links`):
   Display-width column offsets keep positioning correct on rows with
   wide (CJK/emoji) glyphs.
 
+Only `https://`, `http://` and `mailto:` links open. A link of any other
+kind, such as `file://` or `vscode://`, is copied to the clipboard instead,
+and a toast says so. A link with a control character is copied too. The link
+is one argument of the system's opener
+(`open`, `xdg-open`, or `rundll32 url.dll,FileProtocolHandler` on Windows).
+
 ### Handing links back to the outer terminal
 
 thurbox re-renders the agent's screen through ratatui, which has no
@@ -2123,7 +2130,7 @@ couldn't be acted on is never indistinguishable from a click on plain
 text.
 
 `coordinator::chrome::open_url` hands the URL to the platform opener — `open` on
-macOS, `cmd /C start` on Windows, `xdg-open` elsewhere. On Linux/BSD it
+macOS, `rundll32 url.dll,FileProtocolHandler` on Windows, `xdg-open` elsewhere. On Linux/BSD it
 first checks there is something to open *into* (`DISPLAY`,
 `WAYLAND_DISPLAY`, or a `BROWSER` the user set): a thurbox running on a
 headless or SSH host has none, where spawning `xdg-open` either fails or

@@ -352,8 +352,8 @@ loaded mod holds (`granted.run`, `granted.program`, `granted.sessions`,
 `granted.files`). It exists because not every capability can be withheld by
 absence: `run` and `files` are
 globals, so `if not run then` is the check, but an interactive program pane, and
-the verbs that drive an agent or lose something for good (`sessions`), are asked for
-through `command`, which every mod has.
+the verbs that drive an agent, clone a repository or lose something for good
+(`sessions`), are asked for through `command`, which every mod has.
 
 **Deliberately absent**: `os`, `io`, `debug`, `package`, `print`, `dofile`,
 `load`, `loadstring`, `rawset`, `require` of anything outside `lib/`. They are not blocked,
@@ -427,9 +427,9 @@ These are the ones that cost real time.
   `capabilities = { "run" }` and the mod holds `run` as soon as it loads. There
   is no approval prompt.
 
-- **`send`, `create`, `fork`, `restart`, `dispatch`, `plugin` and a force
-  `delete` need `sessions`; `open` needs `run`.** Without
-  the capability declared, the command is refused and `command.failed` says why.
+- **`send`, `create`, `pause`, `restart`, `delete`, `mod` and a `bookmark`
+  that clones need `sessions`; `open` needs `run`.** Without the
+  capability declared, the command is refused and `command.failed` says why.
   `files` is nil unless the file declares `files`.
 
 - **A program pane needs `focusable = true`.** `capabilities = { "program" }` plus

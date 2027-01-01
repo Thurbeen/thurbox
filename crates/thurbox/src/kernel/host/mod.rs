@@ -177,7 +177,9 @@ impl Capability {
         match self {
             Capability::Run => "runs programs and reads their output",
             Capability::Program => "runs a program you interact with",
-            Capability::Sessions => "starts, types into and deletes sessions, edits the interface",
+            Capability::Sessions => {
+                "starts, types into and deletes sessions, clones repositories, edits the interface"
+            }
             Capability::Files => "reads the files in a session's directory",
         }
     }

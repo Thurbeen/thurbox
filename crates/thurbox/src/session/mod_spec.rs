@@ -149,6 +149,10 @@ pub fn pane_sources_of(text: &str) -> Vec<Option<String>> {
         .collect()
 }
 
+pub fn is_pane(file: &str) -> bool {
+    file.starts_with("mods/") || is_nested_pane(file)
+}
+
 pub fn is_nested_pane(file: &str) -> bool {
     !file.starts_with("mods/") && !file.starts_with("lib/") && file.contains('/')
 }

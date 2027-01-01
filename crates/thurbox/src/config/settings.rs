@@ -52,9 +52,9 @@ config_version = 1
 # network (GitHub) on startup. `version_check` only *notifies* (TUI header
 # "update available" badge + `thurbox-cli version --check`); `auto_update` goes
 # further and silently downloads, verifies, and replaces the installed binaries
-# when a newer release exists (the new version applies on the next launch).
-# `thurbox-cli update` does the same
-# binary update on demand. Set either to `false` to opt out. An update never
+# when a newer release is 12 hours old or marked urgent (the new version applies
+# on the next launch). `thurbox-cli update` installs the newest release on
+# demand, without the wait. Set either to `false` to opt out. An update never
 # restarts a running Fleet manager: it names the command that does
 # (`systemctl --user restart <unit>` for the unit Fleet names).
 #

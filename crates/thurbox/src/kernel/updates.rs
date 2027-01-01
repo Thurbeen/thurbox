@@ -25,18 +25,35 @@ pub struct Updates {
 
 impl Updates {
     pub fn start(features: &FeatureFlags, fleets: Vec<crate::fleet_link::FleetLink>) -> Self {
+        Self::start_with(features, fleets, crate::update::self_update::perform_update)
+    }
+
+    fn start_with(
+        features: &FeatureFlags,
+        fleets: Vec<crate::fleet_link::FleetLink>,
+        install: impl FnOnce(
+                crate::update::self_update::UpdateRequest,
+            ) -> Result<crate::update::self_update::UpdateOutcome, String>
+            + Send
+            + 'static,
+    ) -> Self {
         let mut updates = Self::default();
         if !features.version_check && !features.auto_update {
             return updates;
         }
 
+        let auto_update = features.auto_update;
         if features.version_check {
-            updates.latest = crate::update::version_check::read_cached_status().map(|s| s.latest);
+            updates.latest =
+                crate::update::version_check::read_cached_status(auto_update).map(|s| s.latest);
             if crate::update::version_check::cache_is_stale() {
                 let tx = updates.sender();
                 std::thread::spawn(move || {
                     let latest = match crate::update::version_check::refresh_cache() {
-                        Ok((_, status)) => status.map(|s| s.latest),
+                        Ok((releases, _)) => {
+                            crate::update::version_check::announced_status(&releases, auto_update)
+                                .map(|s| s.latest)
+                        }
                         Err(e) => {
                             tracing::warn!("update check failed: {e}");
                             return;
@@ -49,8 +66,8 @@ impl Updates {
 
         if features.auto_update {
             let tx = updates.sender();
-            std::thread::spawn(
-                move || match crate::update::self_update::perform_update(false) {
+            std::thread::spawn(move || {
+                match install(crate::update::self_update::UpdateRequest::AtStartup) {
                     Ok(crate::update::self_update::UpdateOutcome::Updated {
                         to,
                         next_major,
@@ -66,8 +83,8 @@ impl Updates {
                     }) => log_next_major(next_major.as_deref()),
                     Ok(_) => {}
                     Err(e) => tracing::warn!("auto-update failed: {e}"),
-                },
-            );
+                }
+            });
         }
         updates
     }
@@ -135,7 +152,7 @@ mod tests {
                     continue;
                 }
                 let body = std::fs::read_to_string(&path).expect("read");
-                if body.contains("perform_update(") {
+                if body.contains("perform_update") {
                     offenders.push(rel);
                 }
             }
@@ -164,6 +181,19 @@ mod tests {
         assert!(
             updates.channel.is_none(),
             "no worker may be started when neither switch is on"
+        );
+    }
+
+    #[test]
+    fn a_startup_asks_only_for_a_release_that_has_waited() {
+        let (asked, requests) = channel();
+        Updates::start_with(&features(false, true), Vec::new(), move |request| {
+            asked.send(request).expect("the test waits");
+            Err("installs nothing in a test".into())
+        });
+        assert_eq!(
+            requests.iter().collect::<Vec<_>>(),
+            [crate::update::self_update::UpdateRequest::AtStartup]
         );
     }
 
