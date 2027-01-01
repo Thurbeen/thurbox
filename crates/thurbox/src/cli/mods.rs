@@ -639,7 +639,10 @@ fn layout_fix(host: &crate::kernel::host::LuaHost, slot: &str) -> String {
 }
 
 fn placement_hint(host: &crate::kernel::host::LuaHost, file: &str) -> Option<String> {
-    let index = host.mods.iter().position(|loaded| loaded.path == file)?;
+    let index = host
+        .mods
+        .iter()
+        .position(|loaded| with_slashes(&loaded.path) == file)?;
     let loaded = &host.mods[index];
     if loaded.floats || loaded.decorates.is_some() {
         return None;
@@ -678,7 +681,11 @@ impl PaneCapabilities {
             if !crate::session::mod_spec::is_pane(file) {
                 continue;
             }
-            match host.mods.iter().find(|loaded| loaded.path == *file) {
+            let loaded = host
+                .mods
+                .iter()
+                .find(|loaded| with_slashes(&loaded.path) == *file);
+            match loaded {
                 Some(loaded) => found.held.extend(loaded.capabilities.iter().copied()),
                 None => found.not_loaded.push(file.clone()),
             }
@@ -702,19 +709,19 @@ impl PaneCapabilities {
     }
 }
 
+fn with_slashes(path: &str) -> String {
+    path.replace('\\', "/")
+}
+
 fn delivered_panes(dir: &Path, file: &str) -> Vec<String> {
-    let mut panes = vec![file.to_string()];
+    let mut panes = vec![with_slashes(file)];
     if let Ok(lock) = crate::kernel::packages::read_lock(dir) {
         if let Some(entry) = lock.entry(file) {
-            panes.extend(
-                entry
-                    .files
-                    .keys()
-                    .filter(|delivered| {
-                        delivered.as_str() != file && !delivered.starts_with("lib/")
-                    })
-                    .cloned(),
-            );
+            let delivered = entry.files.keys().map(|path| with_slashes(path));
+            let others: Vec<String> = delivered
+                .filter(|path| *path != panes[0] && !path.starts_with("lib/"))
+                .collect();
+            panes.extend(others);
         }
     }
     panes
@@ -1122,6 +1129,49 @@ fn available() -> Result<CommandOutput, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_pane_of_a_windows_install_is_listed_once() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let lock = r"
+            [[mod]]
+            src = 'clock'
+            file = 'mods\90_clock.lua'
+            resolved = ''
+            version = ''
+            files = { 'mods\90_clock.lua' = '1', 'mods\91_notes.lua' = '2', 'lib\time.lua' = '3' }
+        ";
+        std::fs::write(dir.path().join("mods.lock"), lock).expect("write");
+
+        let panes = delivered_panes(dir.path(), r"mods\90_clock.lua");
+
+        assert_eq!(panes, ["mods/90_clock.lua", "mods/91_notes.lua"]);
+    }
+
+    #[test]
+    fn a_pane_of_a_working_copy_is_found_when_its_path_has_both_separators() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::create_dir_all(dir.path().join("mods")).expect("mkdir");
+        let file = r"rail/mods\56_rail.lua";
+        let pane = dir.path().join(file);
+        std::fs::create_dir_all(pane.parent().expect("parent")).expect("mkdir");
+        std::fs::write(
+            &pane,
+            r#"return {
+                 name = "rail", slot = "rail", capabilities = { "run" },
+                 render = function() return { text = "" } end,
+               }"#,
+        )
+        .expect("write");
+        let spec = format!("[[mod]]\nsrc = 'rail'\nfile = '{file}'\n");
+        std::fs::write(dir.path().join("mods.toml"), spec).expect("write");
+        let host = crate::kernel::host::LuaHost::new(dir.path());
+
+        let found = PaneCapabilities::of(&host, &delivered_panes(dir.path(), file));
+
+        assert_eq!(found.names(), ["run"]);
+        assert!(found.not_loaded.is_empty(), "{:?}", found.not_loaded);
+    }
 
     #[test]
     fn check_refuses_a_subscription_to_an_unknown_event() {
