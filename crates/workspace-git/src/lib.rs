@@ -18,6 +18,7 @@ const KEY_SOURCES: &str = ".fleet-sources";
 
 const CHECKOUTS: &str = ".checkouts";
 
+const LONGEST_REF_NAME: usize = 200;
 const SET_ASIDE: &str = ".set-aside";
 
 const PRESERVED: &str = "refs/fleet/preserved";
@@ -705,6 +706,7 @@ fn ref_name(folder: &str) -> String {
     while name.contains("..") {
         name = name.replace("..", ".");
     }
+    name.truncate(LONGEST_REF_NAME);
     if name.ends_with('.') || name.ends_with(".lock") {
         name.push('-');
     }

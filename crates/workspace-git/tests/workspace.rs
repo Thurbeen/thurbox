@@ -2504,6 +2504,26 @@ fn a_release_keeps_the_commits_that_the_refs_of_one_worktree_name() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn a_folder_with_a_very_long_name_does_not_hold_the_release() {
+    let s = Sandbox::new();
+    let (tree, source) = worktree_of_a_bare(&s, "k.a1");
+    let library = s.origin("library").display().to_string();
+    let long = "a".repeat(250);
+    let folder = tree.join("..").join(&long);
+    git(&tree, &["clone", "-q", &library, &format!("../{long}")]);
+    let beside = commit(&folder, "beside");
+    git(&folder, &["clone", "-q", &library, "inner"]);
+    let inside = commit(&folder.join("inner"), "inside");
+
+    release(&s.cfg, "k.a1").expect("release");
+
+    let kept = format!("refs/fleet/preserved/k.a1/{}", "a".repeat(200));
+    assert!(reaches(&source, &kept, &beside));
+    assert!(reaches(&source, &format!("{kept}+nested/1"), &inside));
+}
+
 #[test]
 fn a_folder_whose_git_file_names_nothing_is_kept_as_files() {
     let s = Sandbox::new();
