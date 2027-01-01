@@ -331,11 +331,11 @@ impl FileStore {
                 }
             };
             for path in files {
-                let file = path.file_name().unwrap_or_default().to_string_lossy();
-                let name = file.strip_suffix(".json");
+                let file = path.file_name().unwrap_or_default();
+                let name = file.to_str().and_then(|f| f.strip_suffix(".json"));
                 if let Some(why) = why_unreadable(root, &kind, name) {
                     found.push(UnreadableRecord {
-                        key: format!("{kind}/{}", name.unwrap_or(&file)),
+                        key: format!("{kind}/{}", name.unwrap_or(&file.to_string_lossy())),
                         denied: fs::File::open(&path).is_err_and(|e| is_denied(&e)),
                         path,
                         why,

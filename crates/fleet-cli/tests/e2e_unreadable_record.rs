@@ -118,6 +118,19 @@ fn doctor_names_a_plugins_record_that_fleet_cannot_read() {
     assert!(!named("Ticket/whole"), "{report:#}");
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn doctor_names_a_file_whose_name_is_not_text() {
+    use std::os::unix::ffi::OsStrExt;
+    let env = two_tasks("doctor-file-name");
+    let name = std::ffi::OsStr::from_bytes(b"\xff.json");
+    fs::write(env.data.join("objects/Task").join(name), "{}").expect("a file");
+
+    let report = env.fleet(&["doctor", "--json"]).json();
+
+    assert_eq!(check_named(&report, "Task/\u{fffd}.json")["level"], "fail");
+}
+
 #[test]
 fn doctor_says_to_keep_the_events_of_an_unreadable_board() {
     let env = two_tasks("doctor-board");

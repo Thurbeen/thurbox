@@ -1433,8 +1433,24 @@ fn may_be_a_tag_around_a_backtick(chars: &[char]) -> bool {
     starts_a_tag && (end.is_none() || backtick.is_some_and(|b| Some(b) < end))
 }
 
+fn after_list_and_quote_marks(line: &str) -> &str {
+    let text = line.trim_start();
+    let bullet = text.strip_prefix(['-', '*', '+']);
+    let number = text
+        .trim_start_matches(|c: char| c.is_ascii_digit())
+        .strip_prefix(['.', ')'])
+        .filter(|_| text.starts_with(|c: char| c.is_ascii_digit()));
+    let in_list = bullet
+        .or(number)
+        .filter(|rest| rest.starts_with([' ', '\t']));
+    match text.strip_prefix('>').or(in_list) {
+        Some(rest) => after_list_and_quote_marks(rest),
+        None => text,
+    }
+}
+
 fn may_open_html(line: &str) -> bool {
-    let Some(html) = line.trim_start().strip_prefix('<') else {
+    let Some(html) = after_list_and_quote_marks(line).strip_prefix('<') else {
         return false;
     };
     if html.starts_with('?') {
@@ -2430,6 +2446,13 @@ mod tests {
                 "<https://e.test>\n```\n<@U1>\n```",
                 "<https://e.test>\n```\n<@U1>\n```",
             ),
+            (
+                "- <pre>\n  `<!here>`\n  </pre>",
+                "- <pre>\n  `\\<!here>`\n  </pre>",
+            ),
+            ("> <div>\n> `<!here>`", "> <div>\n> `\\<!here>`"),
+            ("> 1. <div>\n>    `<@U1>`", "> 1. <div>\n>    `\\<@U1>`"),
+            ("- a <b>\n- `<@U1>`", "- a <b>\n- `<@U1>`"),
             ("~~~\r~~~\r\n<!channel>", "~~~\n~~~\n\\<!channel>"),
             ("~~~ `\nx\n~~~\n<!channel>", "~~~ `\nx\n~~~\n\\<!channel>"),
             ("| ` | <!channel> ` |", "| ` | \\<!channel> ` |"),
