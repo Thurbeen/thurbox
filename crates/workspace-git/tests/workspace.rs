@@ -1077,7 +1077,7 @@ fn a_release_keeps_the_work_of_a_repository_inside_the_worktree() {
 
     release(&s.cfg, "k.a1").expect("release");
 
-    let kept = "refs/fleet/preserved/k.a1/app.nested/1";
+    let kept = "refs/fleet/preserved/k.a1/app+nested/1";
     assert!(preserved(&source).iter().any(|name| name == kept));
     assert!(reaches(&source, kept, &on_main));
     assert!(reaches(&source, kept, &on_other));
@@ -1128,7 +1128,7 @@ fn a_shallow_clone_inside_the_worktree_keeps_its_files() {
 
     release(&s.cfg, "k.a1").expect("release");
 
-    let kept = "refs/fleet/preserved/k.a1/app.nested/1";
+    let kept = "refs/fleet/preserved/k.a1/app+nested/1";
     assert_eq!(git(&source, &["show", &format!("{kept}:work")]), "work");
     assert_eq!(
         git(&source, &["rev-parse", "--is-shallow-repository"]),
@@ -1151,7 +1151,7 @@ fn a_repository_with_no_commit_inside_the_worktree_does_not_hold_the_release() {
     let kept = "refs/fleet/preserved/k.a1/app";
     assert_eq!(git(&source, &["show", &format!("{kept}:beside")]), "beside");
     assert_eq!(
-        git(&source, &["show", &format!("{kept}.nested/1:draft")]),
+        git(&source, &["show", &format!("{kept}+nested/1:draft")]),
         "draft"
     );
 }
@@ -1232,7 +1232,7 @@ fn a_release_keeps_commits_made_in_a_submodule() {
 
     release(&s.cfg, "k.a1").expect("release");
 
-    let kept = "refs/fleet/preserved/k.a1/app.nested/1";
+    let kept = "refs/fleet/preserved/k.a1/app+nested/1";
     assert!(reaches(&source, kept, &work));
 }
 
@@ -1271,7 +1271,7 @@ fn a_release_keeps_a_submodule_commit_that_the_branch_names() {
 
     release(&s.cfg, "k.a1").expect("release");
 
-    let kept = "refs/fleet/preserved/k.a1/app.nested/1";
+    let kept = "refs/fleet/preserved/k.a1/app+nested/1";
     assert_eq!(preserved(&source), [kept]);
     assert!(reaches(&source, kept, &work));
 }
@@ -1289,7 +1289,7 @@ fn a_release_keeps_another_branch_of_a_submodule_that_the_status_leaves_out() {
 
     release(&s.cfg, "k.a1").expect("release");
 
-    let kept = "refs/fleet/preserved/k.a1/app.nested/1";
+    let kept = "refs/fleet/preserved/k.a1/app+nested/1";
     assert!(reaches(&source, kept, &work));
     assert_eq!(git(&source, &["show", &format!("{kept}:draft")]), "draft");
 }
@@ -1310,7 +1310,7 @@ fn a_release_keeps_the_work_of_worktrees_beside_and_below_the_first() {
 
     let kept = "refs/fleet/preserved/k.a1";
     assert!(reaches(&source, &format!("{kept}/beside"), &beside));
-    assert!(reaches(&source, &format!("{kept}/app.nested/1"), &below));
+    assert!(reaches(&source, &format!("{kept}/app+nested/1"), &below));
     assert!(!git(&source, &["worktree", "list"]).contains("k.a1"));
 }
 
@@ -1370,7 +1370,7 @@ fn a_clone_without_its_whole_history_keeps_the_files_of_every_branch() {
 
         release(&s.cfg, "k.a1").expect(part);
 
-        let kept = "refs/fleet/preserved/k.a1/app.nested/1";
+        let kept = "refs/fleet/preserved/k.a1/app+nested/1";
         let show = |file: &str| git(&source, &["show", file]);
         assert_eq!(show(&format!("{kept}:draft")), "draft", "{part}");
         assert_eq!(show(&format!("{kept}^1:on-other")), "on-other", "{part}");
@@ -1458,7 +1458,7 @@ fn a_release_keeps_every_stash_of_a_clone_and_leaves_no_ref_behind() {
 
     assert!(reaches(
         &source,
-        "refs/fleet/preserved/k.a1/app.nested/1",
+        "refs/fleet/preserved/k.a1/app+nested/1",
         &older
     ));
     let refs = git(
@@ -1597,7 +1597,7 @@ fn a_release_keeps_a_repository_made_over_tracked_files() {
 
     assert!(reaches(
         &source,
-        "refs/fleet/preserved/k.a1/app.nested/1",
+        "refs/fleet/preserved/k.a1/app+nested/1",
         &side
     ));
 }
@@ -1639,7 +1639,7 @@ fn work_inside_a_worktree_goes_to_the_repository_of_that_worktree() {
     assert!(preserved(&api).is_empty());
     assert!(reaches(
         &web,
-        "refs/fleet/preserved/k.a1/web.nested/1",
+        "refs/fleet/preserved/k.a1/web+nested/1",
         &work
     ));
 }
@@ -1660,7 +1660,7 @@ fn a_release_keeps_commits_of_a_clone_that_only_a_tag_names() {
 
     assert!(reaches(
         &source,
-        "refs/fleet/preserved/k.a1/app.nested/1",
+        "refs/fleet/preserved/k.a1/app+nested/1",
         &work
     ));
 }
@@ -1700,7 +1700,7 @@ fn a_partial_clone_with_a_file_it_never_fetched_does_not_hold_the_release() {
 
     release(&s.cfg, "k.a1").expect("release");
 
-    let kept = "refs/fleet/preserved/k.a1/app.nested/1";
+    let kept = "refs/fleet/preserved/k.a1/app+nested/1";
     let names = git(&source, &["ls-tree", "--name-only", &format!("{kept}^1")]);
     assert!(names.contains("never-fetched"), "{names}");
 }
@@ -1833,6 +1833,87 @@ fn a_make_after_a_release_that_stopped_half_way_answers_whole_directories() {
         let kept = format!("refs/fleet/preserved/k.a1/{name}:draft");
         assert_eq!(git(repository, &["show", &kept]), "draft");
     }
+}
+
+#[test]
+fn a_folder_named_like_the_nested_work_of_another_does_not_hold_the_release() {
+    let s = Sandbox::new();
+    let (tree, source) = worktree_of_a_bare(&s, "k.a1");
+    let nested = tree.join("tools");
+    fs::create_dir_all(&nested).expect("nested");
+    git(&nested, &["init", "-q"]);
+    let inside = commit(&nested, "inside");
+    let library = s.origin("library").display().to_string();
+    let mut beside = Vec::new();
+    for name in ["app.nested", "app+nested"] {
+        git(&tree, &["clone", "-q", &library, &format!("../{name}")]);
+        beside.push(commit(&tree.join("..").join(name), name));
+    }
+
+    release(&s.cfg, "k.a1").expect("release");
+
+    let kept = |name: &str| format!("refs/fleet/preserved/k.a1/{name}");
+    assert!(reaches(&source, &kept("app+nested/1"), &inside));
+    assert!(reaches(&source, &kept("app.nested"), &beside[0]));
+    assert!(reaches(&source, &kept("app_nested"), &beside[1]));
+}
+
+#[test]
+fn folders_whose_names_git_cannot_tell_apart_are_preserved_apart() {
+    let s = Sandbox::new();
+    let (tree, source) = worktree_of_a_bare(&s, "k.a1");
+    let library = s.origin("library").display().to_string();
+    for name in ["a b", "a+b", "a_b"] {
+        let folder = tree.join("..").join(name);
+        git(&tree, &["clone", "-q", &library, &format!("../{name}")]);
+        fs::write(folder.join("draft"), name).expect("draft");
+    }
+
+    release(&s.cfg, "k.a1").expect("release");
+
+    for (kept, name) in [("a_b", "a b"), ("a_b+2", "a+b"), ("a_b+3", "a_b")] {
+        let draft = format!("refs/fleet/preserved/k.a1/{kept}:draft");
+        assert_eq!(git(&source, &["show", &draft]), name);
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn folders_whose_names_differ_only_in_case_get_refs_that_differ_in_more() {
+    let s = Sandbox::new();
+    let (tree, source) = worktree_of_a_bare(&s, "k.a1");
+    let library = s.origin("library").display().to_string();
+    for name in ["Lib", "lib"] {
+        git(&tree, &["clone", "-q", &library, &format!("../{name}")]);
+        commit(&tree.join("..").join(name), name);
+    }
+
+    release(&s.cfg, "k.a1").expect("release");
+
+    let names = ["Lib", "lib+2"].map(|name| format!("refs/fleet/preserved/k.a1/{name}"));
+    assert_eq!(preserved(&source), names);
+}
+
+#[test]
+fn nested_work_is_preserved_beside_the_ref_an_earlier_release_of_the_key_made() {
+    let s = Sandbox::new();
+    let (tree, source) = worktree_of_a_bare(&s, "k.a1");
+    fs::write(tree.join("draft"), "first").expect("draft");
+    release(&s.cfg, "k.a1").expect("release");
+    let kept = "refs/fleet/preserved/k.a1/app";
+    let first = git(&source, &["rev-parse", kept]);
+    let bare = url("git+file", &s.base.join("app.git"));
+    let (dirs, _) = s.made("k.a1", &[bare]);
+    let tree = Path::new(&dirs[0]);
+    let nested = tree.join("tools");
+    fs::create_dir_all(&nested).expect("nested");
+    git(&nested, &["init", "-q"]);
+    let inside = commit(&nested, "inside");
+
+    release(&s.cfg, "k.a1").expect("release again");
+
+    assert!(reaches(&source, kept, &first));
+    assert!(reaches(&source, &format!("{kept}+nested/1"), &inside));
 }
 
 #[test]

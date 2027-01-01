@@ -611,16 +611,15 @@ fn preserve(dir: &Path, key: &str, sources: &[PathBuf]) -> Result<Vec<PathBuf>, 
         mut not_kept,
         ..
     } = search;
-    let mut nested: BTreeMap<&Path, usize> = BTreeMap::new();
+    let mut names = RefNames::default();
     for repository in &found {
         let top = repository.home.folder.as_path();
-        let name = top.file_name().unwrap_or_default().to_string_lossy();
-        let mut kept_as = format!("{PRESERVED}/{key}/{}", ref_name(&name));
-        if repository.path != top {
-            let n = nested.entry(top).or_default();
-            *n += 1;
-            kept_as = format!("{kept_as}.nested/{n}");
-        }
+        let name = if repository.path == top {
+            names.of_folder(top)
+        } else {
+            names.of_nested_work(top)
+        };
+        let kept_as = format!("{PRESERVED}/{key}/{name}");
         match repository.keep(dir, key, sources, &kept_as) {
             Ok(Files::Kept) => {}
             Ok(Files::Missed) | Err(Failure::Reading) => {
@@ -631,6 +630,37 @@ fn preserve(dir: &Path, key: &str, sources: &[PathBuf]) -> Result<Vec<PathBuf>, 
     }
     roots.retain(|root| !not_kept.iter().any(|folder| root.starts_with(folder)));
     Ok(roots)
+}
+
+#[derive(Default)]
+struct RefNames<'a> {
+    of_folders: BTreeMap<&'a Path, String>,
+    lowercase: BTreeSet<String>,
+    nested: BTreeMap<&'a Path, usize>,
+}
+
+impl<'a> RefNames<'a> {
+    fn of_folder(&mut self, folder: &'a Path) -> String {
+        if let Some(name) = self.of_folders.get(folder) {
+            return name.clone();
+        }
+        let plain = ref_name(&folder.file_name().unwrap_or_default().to_string_lossy());
+        let mut name = plain.clone();
+        let mut n = 1;
+        while !self.lowercase.insert(name.to_lowercase()) {
+            n += 1;
+            name = format!("{plain}+{n}");
+        }
+        self.of_folders.insert(folder, name.clone());
+        name
+    }
+
+    fn of_nested_work(&mut self, folder: &'a Path) -> String {
+        let name = self.of_folder(folder);
+        let n = self.nested.entry(folder).or_default();
+        *n += 1;
+        format!("{name}+nested/{n}")
+    }
 }
 
 fn ref_name(folder: &str) -> String {

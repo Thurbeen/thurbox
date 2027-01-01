@@ -863,8 +863,11 @@ are. Its layout:
     such as a submodule, also one that left the worktree, or a new repository,
     and of any other git worktree below
     the key's directory. Each one inside `<name>` is kept as
-    `refs/fleet/preserved/<key>/<name>.nested/<n>`, and one beside it as
-    `refs/fleet/preserved/<key>/<its name>`. The commit's message names its
+    `refs/fleet/preserved/<key>/<name>+nested/<n>`, and one beside it as
+    `refs/fleet/preserved/<key>/<its name>`. In `<name>`, `_` replaces each
+    character that is not an ASCII letter, a digit, `.`, `-` or `_`. When two
+    folders would get one name, also when only the case differs, the second
+    gets `<name>+2`. The commit's message names its
     path. A commit that its own remote branches hold is not kept again. A
     commit that only a tag names is kept when that repository had it checked
     out or made it there, as its reflogs show; the release tags of a fresh
@@ -914,7 +917,7 @@ are. Its layout:
     repository, `git switch -c <branch> <ref>` does the same.
   - `git log --graph <ref>` shows the other branches, tags, stashes and
     put-away changes that the ref keeps. They are further parents, without
-    their names. The ref of nested work, `<name>.nested/<n>`, reads the same.
+    their names. The ref of nested work, `<name>+nested/<n>`, reads the same.
   - Copy the files out of a set-aside folder. The `.git` of a worktree there
     names nothing, so git commands do not work in it. A clone there is whole.
 - A preserved commit is new, so its retention starts at the release and not at

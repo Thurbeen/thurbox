@@ -34,7 +34,7 @@ TaskController records it in `status.workspace`.
   in the worktree to `refs/fleet/preserved/<key>/<name>` in the repository:
   uncommitted and untracked files, and commits that no branch names. Work in
   a repository inside the worktree goes to
-  `refs/fleet/preserved/<key>/<name>.nested/<n>`
+  `refs/fleet/preserved/<key>/<name>+nested/<n>`
   ([what is kept](../../runtime/README.md#workspace-git-the-shipped-workspace-provider)).
   Then it removes the worktree. The branch stays. A read-only directory in
   the worktree, such as a build's output, does not stop the removal:
