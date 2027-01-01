@@ -3005,6 +3005,69 @@ fn a_briefed_claude_that_asks_for_trust_when_resumed_raises_attention_until_the_
 }
 
 #[test]
+fn a_concluded_claude_that_asks_for_trust_when_a_view_resumes_it_raises_attention() {
+    let (Some(program), Some(_)) = (runtime_mux(), tmux()) else {
+        return;
+    };
+    let sockets = Sockets::new("claude-concluded-asks");
+    let mut env = mux_env("runtime-mux-claude-concluded-asks", &program, &sockets);
+    stand_in(&mut env, "claude", "claude", CLAUDE_THAT_ASKS_WHEN_RESUMED);
+    let work = env.root.join("work").join("t1");
+    fs::create_dir_all(&work).expect("workspace");
+    let screen =
+        include_str!("../../fleet-api/tests/fixtures/screens/claude/trust-repository.toml");
+    let fixture: toml::Table = toml::from_str(screen).expect("captured screen");
+    let shown = fixture["text"].as_str().unwrap().trim_end();
+    fs::write(work.join("screen"), shown).expect("screen");
+    let mut task = support::task("t1", true);
+    task["spec"]["workspace"] = json!([format!("file://{}", work.display())]);
+    env.apply(json!([task])).ok();
+    reconcile_until(&env, "briefed and idle", |env| {
+        let status = &env.get("t1")["status"];
+        status["phase"] == "Briefed" && status["agentState"] == "idle"
+    });
+    env.fleet(&[
+        "result",
+        "t1",
+        "--generation",
+        "1",
+        "--outcome",
+        "shipped",
+        "--output",
+        "prUrl=\"https://example.test/pr/1\"",
+    ])
+    .ok();
+    reconcile_until(&env, "concluded", |env| {
+        env.get("t1")["status"]["phase"] == "Concluded"
+    });
+    let paused = |env: &Env, status: &str| {
+        env.get("t1")["status"]["conditions"]
+            .as_array()
+            .is_some_and(|cs| {
+                cs.iter()
+                    .any(|c| c["type"] == "Paused" && c["status"] == status)
+            })
+    };
+    env.fleet(&["pause", "t1"]).ok();
+    reconcile_until(&env, "paused", |env| paused(env, "True"));
+
+    let mut attach = env.spawn(&["attach", "t1", "--wake", "--json"]);
+    reconcile_until(&env, "resumed for the view", |env| paused(env, "False"));
+    let _ = attach.kill();
+    let _ = support::wait(attach);
+    reconcile_until(&env, "the trust dialog raises attention", |env| {
+        attention(env) == "WorkspaceUntrusted"
+    });
+
+    fs::write(work.join("answered"), "").expect("the person answers");
+    reconcile_until(&env, "the answer clears it", |env| {
+        attention(env) == "Resolved"
+    });
+    let typed = fs::read_to_string(work.join("typed.log")).unwrap_or_default();
+    assert_eq!(typed, "Do the work for t1.\n");
+}
+
+#[test]
 fn a_briefed_claude_that_asks_for_a_permission_when_resumed_raises_no_trust_attention() {
     a_message_resumes_a_claude_that_shows(
         "claude-resumed-permission",

@@ -85,6 +85,7 @@ const TRUST_UNMAPPED: &str = "TrustUnmapped";
 const WORKSPACE_UNTRUSTED: &str = "WorkspaceUntrusted";
 const BRIEF_HELD: &str = "BriefHeld";
 const BRIEF_HELD_AFTER_MS: Millis = 60_000;
+const FIRST_REPORT_WATCH_MS: Millis = 60_000;
 const BRIEF_NOT_TAKEN: &str = "BriefNotTaken";
 const BRIEF_UNCONFIRMED: &str = "BriefUnconfirmed";
 const BRIEF_SUBMIT_AFTER_MS: Millis = 10_000;
@@ -210,7 +211,7 @@ impl TaskController {
                     || st.catch_up.is_some()
                     || session_recheck_due(&st, input.now)
                     || reviving(&st)
-                    || watched(input.task, &spec, &st) =>
+                    || watched_at(input.task, &spec, &st, input.now) =>
             {
                 let mut probes = Vec::new();
                 let recheck = session_recheck_due(&st, input.now);
@@ -219,7 +220,7 @@ impl TaskController {
                 }
                 if let Some(s) = &st.session {
                     let delivering = next_entry(&st).is_some() || st.catch_up.is_some();
-                    let watching = delivering || watched(input.task, &spec, &st);
+                    let watching = delivering || watched_at(input.task, &spec, &st, input.now);
                     if watching || recheck || reviving(&st) {
                         probes.push(Probe::Lost { session: s.clone() });
                     }
@@ -1357,7 +1358,8 @@ impl Pass<'_, '_> {
             }
             match self.st.session.clone() {
                 Some(session)
-                    if self.restart_settled || watched(self.input.task, self.spec, &self.st) =>
+                    if self.restart_settled
+                        || watched_at(self.input.task, self.spec, &self.st, self.now()) =>
                 {
                     if !self.restart_step(&session) && !self.pause_state(&session) {
                         self.held_for_trust();
@@ -1922,6 +1924,7 @@ impl Pass<'_, '_> {
         if !was_lost {
             return;
         }
+        self.st.activity = None;
         self.st.not_before = None;
         self.cond(
             SESSION_LOST,
@@ -2053,6 +2056,7 @@ impl Pass<'_, '_> {
         let key = self.key(RESTART, Some(self.st.restarts));
         if effect_in_flight(&self.st, &key, RESTART) {
             self.restart_settled = true;
+            self.st.activity = None;
             let outcome = self.st.receipts.get(&key).map(|r| r.outcome.clone());
             self.st.intents.remove(&key);
             self.st.receipts.remove(&key);
@@ -2392,6 +2396,7 @@ impl Pass<'_, '_> {
             self.st.receipts.remove(key);
         }
         self.st.resume_attempts = 0;
+        self.st.activity = None;
         self.st.idle_since = None;
         self.cond(
             PAUSED,
@@ -2997,6 +3002,38 @@ fn watched(obj: &Object, spec: &TaskSpec, st: &TaskStatus) -> bool {
             || (spec.dispatch && (wake_requested(st) || restart_requested(st).is_some())))
 }
 
+fn watched_at(obj: &Object, spec: &TaskSpec, st: &TaskStatus, now: Millis) -> bool {
+    watched(obj, spec, st) || awaits_first_report(spec, st, now)
+}
+
+fn awaits_first_report(spec: &TaskSpec, st: &TaskStatus, now: Millis) -> bool {
+    !hooks_say(spec, st)
+        && started_again_at(st).is_some_and(|at| at.saturating_add(FIRST_REPORT_WATCH_MS) > now)
+}
+
+fn started_again_at(st: &TaskStatus) -> Option<Millis> {
+    let stopped = [PAUSED, SESSION_LOST, WORKER_GONE]
+        .iter()
+        .any(|c| is_true(&st.conditions, c));
+    if stopped {
+        return None;
+    }
+    let since = |type_, reasons: &[&str]| {
+        condition(&st.conditions, type_)
+            .filter(|c| reasons.contains(&c.reason.as_str()))
+            .map(|c| c.last_transition_time)
+    };
+    [
+        since(PAUSED, &["Resumed"]),
+        since(SESSION_LOST, &["Revived"]),
+        since(RESTARTED, &["Resumed", "Fresh", RESTART_UNCONFIRMED]),
+        st.restart_request_answered.map(|r| r.at),
+    ]
+    .into_iter()
+    .flatten()
+    .max()
+}
+
 fn activity_probe(
     input: &TaskInput<'_>,
     spec: &TaskSpec,
@@ -3193,7 +3230,8 @@ fn cannot_resume(st: &TaskStatus) -> bool {
 
 pub fn due_at_rest(obj: &Object, now: Millis) -> bool {
     decode(obj).map_or(true, |(spec, st)| {
-        session_recheck_due(&st, now)
+        awaits_first_report(&spec, &st, now)
+            || session_recheck_due(&st, now)
             || reviving(&st)
             || watched(obj, &spec, &st)
             || !inbox::forgotten(&st.inbox, &st.delivery_attempts).is_empty()

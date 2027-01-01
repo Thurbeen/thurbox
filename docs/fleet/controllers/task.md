@@ -1211,6 +1211,8 @@ skips a Concluded Task whose inbox is empty, unless one of these holds:
   minutes old.
 - Its session may be paused, or a pause or resume waits for its outcome.
 - `WorkspaceTrusted` is False: its agent asks whether to trust the workspace.
+- Its agent was resumed, revived or restarted less than one minute ago, and no
+  hook of a harness with `authority = "full"` has reported since.
 
 #### Requested probes
 
@@ -1223,7 +1225,7 @@ skips a Concluded Task whose inbox is empty, unless one of these holds:
 | Briefed, no worker result for `status.brief.generation` | `Find`; `Lost`; `Paused`; `WorkspaceTrust` while the trust is unsettled; the delivery probes below; `Activity` when the session may be paused. |
 | Concluded, an inbox entry to deliver | `Find`; `Lost`; `Paused`; `WorkspaceTrust` while the trust is unsettled; the delivery probes below. |
 | Concluded, session recheck due | `Find`. |
-| Concluded, `WorkspaceTrusted` False, session may be paused, or a pause or resume in flight | `Find` when the recheck is due; `Lost`; `Paused`; `WorkspaceTrust` while the trust is unsettled; `Activity` when the session may be paused. |
+| Concluded, `WorkspaceTrusted` False, agent started again less than one minute ago without a report, session may be paused, or a pause or resume in flight | `Find` when the recheck is due; `Lost`; `Paused`; `WorkspaceTrust` while the trust is unsettled; `Activity` when the session may be paused. |
 | Concluded otherwise, or Stalled | None. |
 | Deleting, regardless of phase | `Find`; `AtRest` when a session is recorded. |
 

@@ -2097,6 +2097,123 @@ fn a_session_seen_stopped_or_gone_asks_for_trust_no_more_and_an_unread_one_still
     }
 }
 
+fn signals(state: Option<State>) -> Option<Observation<Reported>> {
+    Some(match state {
+        Some(state) => Observation::Known(Reported {
+            state: Some(state),
+            ..Reported::default()
+        }),
+        None => Observation::unknown("unreadable"),
+    })
+}
+
+fn just_started_again(how: &str) -> Object {
+    const LONG_AGO: u64 = 1_000;
+    let (action, outcome) = match how {
+        "resume" => ("resume", EffectOutcome::Resumed),
+        "revive" => ("revive", EffectOutcome::Revived),
+        _ => ("restart", EffectOutcome::Restarted),
+    };
+    concluded_with(&[], |st| {
+        let key = format!("task/t/u7/{action}/1");
+        st.intents.insert(key.clone(), effect_intent(action));
+        st.receipts
+            .insert(key, receipt(action, Observation::Known(outcome)));
+        st.activity = Some(fleet_api::screen::AgentActivity {
+            source: fleet_api::screen::Source::Hook,
+            rule: None,
+            at: LONG_AGO,
+        });
+        let condition = match how {
+            "resume" => {
+                st.resumes = 1;
+                "Paused"
+            }
+            "revive" => {
+                st.revivals = 1;
+                st.revive_attempts = 1;
+                "SessionLost"
+            }
+            _ => {
+                st.restarts = 1;
+                st.restart_requested = Some(fleet_api::task::RestartRequest {
+                    at: NOW - 20,
+                    fresh: false,
+                });
+                st.restart_request_answered = st.restart_requested;
+                "Restarted"
+            }
+        };
+        fleet_api::condition::set_condition(
+            &mut st.conditions,
+            condition,
+            ConditionStatus::True,
+            "",
+            "",
+            1,
+            LONG_AGO,
+        );
+    })
+}
+
+fn due_at_rest(obj: &Object, now: u64) -> bool {
+    fleet_controllers::task::due_at_rest(obj, now)
+}
+
+#[test]
+fn a_concluded_agent_started_again_is_watched_until_it_reports_or_asks() {
+    for how in ["resume", "revive", "restart"] {
+        for harness in ["claude-code", "codex"] {
+            for read in [Some(State::Started), None] {
+                let mut obj = just_started_again(how);
+                obj.spec["harness"] = json!(harness);
+                let starting = || Observations {
+                    signals: signals(read),
+                    workspace_trust: Some(Observation::unknown("nothing on the screen yet")),
+                    ..pause_obs(not_asked(), Observation::Known(false))
+                };
+                let (_, st) = run(&obj, starting());
+                let obj = with_status(&obj, &st);
+                assert!(asks_to_trust(&obj), "{how} {harness} {read:?}");
+                assert!(due_at_rest(&obj, NOW + 1_000));
+
+                let (_, st) = run_at(&obj, starting(), NOW + 1_000);
+                let obj = with_status(&obj, &st);
+                assert!(asks_to_trust(&obj), "an unknown answer is none");
+                let (_, silent) = run_at(&obj, starting(), NOW + 61_000);
+                assert!(
+                    !due_at_rest(&with_status(&obj, &silent), NOW + 61_000),
+                    "{how} {harness}: an agent that never reports is left at rest"
+                );
+
+                let asking = Observations {
+                    signals: signals(read),
+                    ..asks_for_trust()
+                };
+                let (plan, st) = run_at(&obj, asking, NOW + 2_000);
+                assert!(plan.effects.is_empty(), "{plan:#?}");
+                assert_eq!(cond(&st, "NeedsAttention").reason, "WorkspaceUntrusted");
+                assert!(due_at_rest(&with_status(&obj, &st), NOW + 120_000));
+            }
+        }
+    }
+}
+
+#[test]
+fn a_concluded_agent_that_reports_after_its_start_is_left_at_rest() {
+    for how in ["resume", "restart"] {
+        let obj = just_started_again(how);
+        let reports = Observations {
+            signals: signals(Some(State::Idle)),
+            ..pause_obs(idle(), Observation::Known(false))
+        };
+        let (_, st) = run(&obj, reports);
+        let obj = with_status(&obj, &st);
+        assert!(probes(&obj).is_empty(), "{how}: {st:#?}");
+        assert!(!due_at_rest(&obj, NOW));
+    }
+}
+
 #[test]
 fn no_message_is_held_once_a_concluded_task_has_none_to_deliver() {
     let (_, held) = run(
