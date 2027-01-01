@@ -143,9 +143,10 @@ pub trait Runtime {
         session: &SessionRef,
         text: &str,
         intent_key: &str,
-        inbox: &[String],
+        inbox: Option<&[String]>,
+        dialogs: Option<crate::screen::DialogLook<'_>>,
     ) -> Observation<EffectOutcome> {
-        let _ = inbox;
+        let _ = (inbox, dialogs);
         self.brief(session, text, intent_key)
     }
     fn brief_delivered(&self, session: &SessionRef, intent_key: &str) -> Observation<bool>;

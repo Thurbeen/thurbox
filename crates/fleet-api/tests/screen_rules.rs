@@ -15,6 +15,7 @@ const FIXTURES: &[(&str, &str, &str)] = fixtures![
     "claude" / "idle-after-turn",
     "claude" / "working",
     "claude" / "permission",
+    "claude" / "login",
     "claude" / "trust",
     "claude" / "trust-folder",
     "claude" / "trust-folder-under-trusted-parent",
@@ -70,6 +71,37 @@ fn each_captured_screen_shows_its_state_through_its_rule() {
         }
     }
     assert!(failed.is_empty(), "{failed:#?}");
+}
+
+#[test]
+fn a_dialog_is_seen_on_each_captured_dialog_and_on_no_other_screen() {
+    for (harness, name, text) in FIXTURES {
+        let f: Fixture = toml::from_str(text).expect("fixture");
+        let screen = Screen {
+            text: f.text,
+            title: f.title,
+        };
+        let rules = profile(harness).screen_rules().expect("rules");
+        assert_eq!(
+            rules.shows_a_dialog(&screen),
+            f.state == ScreenState::Blocked,
+            "{harness}/{name}"
+        );
+    }
+}
+
+#[test]
+fn an_answer_that_quotes_a_dialog_above_the_composer_is_not_a_dialog() {
+    let rules = profile("claude").screen_rules().expect("rules");
+    let quoted = Screen {
+        text: "The test prints:\nDo you want to proceed?\nEsc to cancel\n\n────────\n❯ \n────────\n  auto mode on".into(),
+        title: String::new(),
+    };
+    assert_eq!(
+        rules.evaluate(&quoted).map(|s| s.state),
+        Some(ScreenState::Blocked)
+    );
+    assert!(!rules.shows_a_dialog(&quoted));
 }
 
 #[test]

@@ -26,6 +26,8 @@ pub struct TaskInput<'a> {
 pub const MAX_ATTEMPTS: u32 = 3;
 
 pub const RETRY_DELAY_MS: Millis = 30_000;
+const DIALOG_OPEN: &str = "DialogOpen";
+const DIALOG_WAIT_MS: Millis = 5_000;
 const LOGIN_CHECK_WAIT_MS: Millis = 1_000;
 const HARNESS_WAIT_MS: Millis = 1_000;
 
@@ -68,6 +70,7 @@ pub mod conditions {
     pub const RESTARTED: &str = "Restarted";
     pub const WORKSPACE_READY: &str = "WorkspaceReady";
     pub const LOGIN_HELD: &str = "LoginHeld";
+    pub const MESSAGE_HELD: &str = "MessageHeld";
 }
 use conditions::*;
 
@@ -949,6 +952,13 @@ impl Pass<'_, '_> {
                 self.needs_attention(BRIEF_UNDELIVERED, why);
                 return;
             }
+            Some(Observation::Known(EffectOutcome::Held { why })) => {
+                self.cond(BRIEFED, ConditionStatus::False, DIALOG_OPEN, why);
+                self.st.brief_sends = self.st.brief_sends.saturating_sub(1);
+                self.st.delivery_attempts.remove(&key);
+                self.look_again_after_the_dialog(&key);
+                return;
+            }
             Some(Observation::Known(EffectOutcome::Failed { why })) => {
                 self.cond(BRIEFED, ConditionStatus::False, "BriefRefused", why);
                 if self.st.brief_sends < MAX_ATTEMPTS && self.st.not_before.is_none() {
@@ -1085,6 +1095,8 @@ impl Pass<'_, '_> {
             }
             None => return,
         }
+        let after_dialog =
+            condition(&self.st.conditions, BRIEFED).is_some_and(|c| c.reason == DIALOG_OPEN);
         self.settle_attention(BRIEF_HELD);
         self.st.brief_sends += 1;
         self.st.brief_probe_failures = 0;
@@ -1100,6 +1112,8 @@ impl Pass<'_, '_> {
             Action::Brief {
                 session,
                 text,
+                harness: self.spec.harness.clone(),
+                after_dialog,
                 inbox: None,
             },
         );
@@ -1274,6 +1288,7 @@ impl Pass<'_, '_> {
             return;
         }
         let Some(entry) = next_entry(&self.st).cloned() else {
+            self.release_message_hold();
             return;
         };
         if self.login_held() {
@@ -1343,8 +1358,38 @@ impl Pass<'_, '_> {
         }
     }
 
+    fn release_message_hold(&mut self) {
+        if condition(&self.st.conditions, MESSAGE_HELD)
+            .is_some_and(|c| c.status != ConditionStatus::False)
+        {
+            self.cond(MESSAGE_HELD, ConditionStatus::False, "NothingHeld", "");
+        }
+    }
+
+    fn unspend_a_send(&mut self, key: &str) {
+        if let Some(attempt) = self.st.delivery_attempts.get_mut(key) {
+            attempt.sends = attempt.sends.saturating_sub(1);
+            if attempt.sends == 0 {
+                self.st.delivery_attempts.remove(key);
+            }
+        }
+    }
+
+    fn look_again_after_the_dialog(&mut self, key: &str) {
+        self.st.receipts.remove(key);
+        self.st.intents.remove(key);
+        self.st.prompts.remove(key);
+        self.st.loose_prompts.remove(key);
+        self.wait_for(self.now(), DIALOG_WAIT_MS);
+    }
+
     fn keyed_send(&mut self, session: SessionRef, key: &str, text: String, what: &str) -> Sent {
-        match self.st.receipts.get(key).map(|r| r.outcome.clone()) {
+        let receipt = self.st.receipts.get(key).map(|r| r.outcome.clone());
+        if matches!(&receipt, Some(Observation::Known(o)) if !matches!(o, EffectOutcome::Held { .. }))
+        {
+            self.release_message_hold();
+        }
+        match receipt {
             Some(Observation::Known(EffectOutcome::Delivered { via, may_hold, .. })) => {
                 return match self.proof(key) {
                     Proof::NotNeeded | Proof::Proven => Sent::Delivered {
@@ -1379,6 +1424,17 @@ impl Pass<'_, '_> {
                     ),
                 );
                 return Sent::GivenUp;
+            }
+            Some(Observation::Known(EffectOutcome::Held { why })) => {
+                self.cond(
+                    MESSAGE_HELD,
+                    ConditionStatus::True,
+                    DIALOG_OPEN,
+                    format!("{what}: {why}"),
+                );
+                self.unspend_a_send(key);
+                self.look_again_after_the_dialog(key);
+                return Sent::Pending;
             }
             Some(Observation::Known(EffectOutcome::Failed { .. })) => {
                 let attempt = self
@@ -1489,6 +1545,7 @@ impl Pass<'_, '_> {
     }
 
     fn give_up_unconfirmed(&mut self, key: &str, what: &str, why: &str) -> Sent {
+        self.release_message_hold();
         self.st
             .delivery_attempts
             .entry(key.to_string())
@@ -1557,11 +1614,15 @@ impl Pass<'_, '_> {
             }
             _ => None,
         };
+        let after_dialog = condition(&self.st.conditions, MESSAGE_HELD)
+            .is_some_and(|c| c.status == ConditionStatus::True);
         self.intend(
             key.to_string(),
             Action::Brief {
                 session,
                 text,
+                harness: self.spec.harness.clone(),
+                after_dialog,
                 inbox,
             },
         );
@@ -1575,6 +1636,7 @@ impl Pass<'_, '_> {
         delivered_via: Option<String>,
         may_hold: bool,
     ) {
+        self.release_message_hold();
         let key = entry.key.clone();
         self.st.delivery_attempts.remove(&key);
         self.st.intents.remove(&key);

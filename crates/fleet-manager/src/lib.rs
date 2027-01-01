@@ -2390,13 +2390,21 @@ impl Manager<'_> {
             Action::Brief {
                 session,
                 text,
-                inbox: None,
-            } => self.runtime.brief(session, text, &effect.key),
-            Action::Brief {
+                harness,
+                after_dialog,
+                inbox,
+            } => self.runtime.deliver(
                 session,
                 text,
-                inbox: Some(argv),
-            } => self.runtime.deliver(session, text, &effect.key, argv),
+                &effect.key,
+                inbox.as_deref(),
+                fleet_api::harness::profile(harness)
+                    .screen_rules()
+                    .map(|rules| fleet_api::screen::DialogLook {
+                        rules,
+                        seen_open: *after_dialog,
+                    }),
+            ),
             Action::Submit { session, text } => self.runtime.submit(session, text),
             Action::Release { session } => self.runtime.release(session),
             Action::Revive {

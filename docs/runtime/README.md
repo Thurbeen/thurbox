@@ -215,7 +215,8 @@ What Fleet's `exec` kind does with the answers:
   `capture` text and title with the harness's screen rules
   ([screen rules](../fleet/controllers/task.md#screen-rules)), at most one
   capture per session every 2 s. A screen state is for a view: readiness,
-  rest and delivery still wait for the hooks;
+  rest and delivery still wait for the hooks. One look at the screen comes
+  before each typed text: while the agent shows a dialog, Fleet types nothing;
 - an `exited` process is lost, since a `stop` leaves `none`: revive is `start`
   with the profile's resume argv on the conversation the hooks reported. Fleet
   first marks the restart in the signal file, so readiness and trust wait for
@@ -649,8 +650,9 @@ terminal is a full runtime:
 - state reaches Fleet through `FLEET_SIGNAL_FILE`, not through the screen;
 - the optional verbs add features and nothing more: without `input`,
   `fleet send` waits for the next start; without `capture`, no screen
-  checks; without `attach`, no live view, and thurbox shows the Task without
-  a terminal; without `pause`, an idle session keeps running.
+  checks, so a text is typed also while the agent shows a dialog; without
+  `attach`, no live view, and thurbox shows the Task without a terminal;
+  without `pause`, an idle session keeps running.
 
 The default install configures `runtime-mux` and nothing else. With no
 multiplexer on the machine, Fleet does not fall back to another runtime: the

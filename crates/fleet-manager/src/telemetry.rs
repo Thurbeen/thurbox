@@ -362,6 +362,7 @@ fn effect_outcome(outcome: &Observation<EffectOutcome>) -> &'static str {
             | EffectOutcome::Reacted { already: true } => "already",
             EffectOutcome::Delivered { .. } => "delivered",
             EffectOutcome::Queued { .. } => "queued",
+            EffectOutcome::Held { .. } => "held",
             EffectOutcome::Released => "released",
             EffectOutcome::Revived => "revived",
             EffectOutcome::Paused => "paused",

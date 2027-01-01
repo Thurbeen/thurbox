@@ -55,6 +55,9 @@ pub enum Action {
     Brief {
         session: SessionRef,
         text: String,
+        harness: String,
+        #[serde(default)]
+        after_dialog: bool,
         inbox: Option<Vec<String>>,
     },
     Submit {
@@ -249,6 +252,9 @@ pub enum EffectOutcome {
         may_hold: bool,
     },
     Queued {
+        why: String,
+    },
+    Held {
         why: String,
     },
     Released,

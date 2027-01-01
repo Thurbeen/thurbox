@@ -482,7 +482,7 @@ Guarantees, each with its test:
 
 Conditions: `HostReachable`, `WorkspaceReady`, `Spawned`,
 `WorkspaceTrusted`, `Briefed`, `Stalled`, `WorkerGone`, `SessionLost`,
-`Paused`, `Concluded`, `Released`, `NeedsAttention`.
+`Paused`, `MessageHeld`, `Concluded`, `Released`, `NeedsAttention`.
 
 ## Following declared changes
 
@@ -1415,7 +1415,13 @@ These rules hold for every harness:
   that passes its own `projects` override therefore loses it to Fleet's, or
   replaces Fleet's. The `[projects]` table in Codex's `config.toml` merges
   with the override, so keep other trusted roots there.
-- Fleet never sends a key to a dialog. Claude Code's only documented trust
+- Fleet sends no key to a dialog that its rules know. Before it types a brief
+  or a message, the `exec` runtime looks at the screen. When a `blocked` rule
+  of the harness matches and no `idle` rule does, it types nothing and answers
+  `Held`. The entry stays in `status.inbox`, no send is spent, and Fleet looks
+  again after 5 s. A dialog that no rule knows is not seen. A screen that
+  cannot be read holds the text only when the last look saw a dialog.
+- Claude Code's only documented trust
   interface persists in `~/.claude.json` on the host:
   `projects["<path>"].hasTrustDialogAccepted`. `<path>` is the root of the
   repository's main checkout, also for a worktree, or the folder itself
@@ -1455,8 +1461,9 @@ rule, pure:
   `exec` adapter answers one capture per session for 2 s.
 - A capture that fails keeps a screen state. An unreadable signal file, as
   on another host, keeps the state unless a screen rule matches.
-- A screen state is for a view only. Readiness, rest, a pause and the proof
-  of a delivery read the hooks alone.
+- A screen state is for a view, and for one look before Fleet types a text
+  ([a dialog holds it](#workspace-trust)). Readiness, rest, a pause and the
+  proof of a delivery read the hooks alone.
 
 ## Signal contract
 

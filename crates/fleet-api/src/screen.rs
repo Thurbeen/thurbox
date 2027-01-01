@@ -162,6 +162,12 @@ pub struct Seen {
     pub rule: String,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct DialogLook<'a> {
+    pub rules: &'a Rules,
+    pub seen_open: bool,
+}
+
 impl Rules {
     pub fn parse(name: &str, text: &str) -> Result<Rules, String> {
         let parsed: RulesText = toml::from_str(text).map_err(|e| e.to_string())?;
@@ -194,6 +200,15 @@ impl Rules {
             name: name.to_string(),
             rules,
         })
+    }
+
+    pub fn shows_a_dialog(&self, screen: &Screen) -> bool {
+        let shows = |state| {
+            self.rules
+                .iter()
+                .any(|r| r.state == state && r.matcher.matches(&r.region.read(screen)))
+        };
+        shows(ScreenState::Blocked) && !shows(ScreenState::Idle)
     }
 
     pub fn evaluate(&self, screen: &Screen) -> Option<Seen> {
