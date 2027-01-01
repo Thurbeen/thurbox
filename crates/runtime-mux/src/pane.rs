@@ -289,6 +289,7 @@ const SNAPSHOT_RETRY_MS: u64 = 2_000;
 struct Residency {
     dormant: AtomicBool,
     requested_at: AtomicU64,
+    painted_size: AtomicU32,
     changes: AtomicU64,
     landed: (Mutex<()>, std::sync::Condvar),
     scrollback: usize,
@@ -465,6 +466,9 @@ impl WiredPane {
         self.wanted.store(pack_size(rows, cols), Ordering::Relaxed);
         backend.resize(&self.backend_id, rows, cols)?;
         if self.size.is_none() {
+            self.residency
+                .painted_size
+                .store(pack_size(rows, cols), Ordering::Release);
             if let Ok(mut parser) = self.parser.lock() {
                 if self.residency.is_resident() {
                     parser
@@ -1066,6 +1070,12 @@ impl Session {
                     signals,
                 );
                 rebuilt.process(&seed);
+                let painted = residency.painted_size.load(Ordering::Acquire);
+                if let Some((rows, cols)) = unpack_size(painted) {
+                    rebuilt
+                        .screen_mut()
+                        .set_size(rows.try_into().unwrap(), cols.try_into().unwrap());
+                }
                 *parser = rebuilt;
                 residency.dormant.store(false, Ordering::Release);
                 residency.changes.fetch_add(1, Ordering::AcqRel);

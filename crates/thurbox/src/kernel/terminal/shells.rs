@@ -376,6 +376,98 @@ mod tests {
         assert!(text.contains("kept-text"), "the screen: {text:?}");
     }
 
+    type Chunks = std::sync::mpsc::Sender<crate::backend::PaneChunk>;
+
+    fn shell_waiting_for_its_first_snapshot(
+        backend: &Arc<dyn crate::backend::SessionBackend>,
+        size: Option<crate::backend::PaneSize>,
+    ) -> (crate::backend::pane::ShellPane, Chunks) {
+        let (chunks, output) = std::sync::mpsc::channel();
+        let adopted = crate::backend::AdoptedSession {
+            output: Box::new(output.into_iter()),
+            input: Box::new(std::io::sink()),
+            seed_len: 0,
+            size,
+        };
+        let shell = crate::backend::Session::shell_over(adopted, backend, "t#shell", 40, 120, 100);
+        (shell, chunks)
+    }
+
+    fn land_snapshot(
+        shell: &crate::backend::pane::ShellPane,
+        chunks: &Chunks,
+        lines: impl Fn(u16) -> String,
+        cursor_row: u16,
+    ) {
+        let snapshot = crate::backend::contract::PaneSnapshot {
+            cols: 120,
+            rows: 40,
+            cursor: (0, cursor_row),
+            normal: (0..40).map(lines).collect(),
+            alternate: None,
+        };
+        chunks
+            .send(crate::backend::PaneChunk::Snapshot(Box::new(snapshot)))
+            .unwrap();
+        assert!(shell.wait_resident(std::time::Duration::from_secs(5)));
+    }
+
+    fn grid(shell: &crate::backend::pane::ShellPane) -> (u16, u16) {
+        let (rows, cols) = shell.parser.lock().unwrap().screen().size();
+        (rows.get(), cols.get())
+    }
+
+    fn painted_rows(
+        shell: &crate::backend::pane::ShellPane,
+        rows: u16,
+        cols: u16,
+        scroll: usize,
+    ) -> Vec<String> {
+        let mut parser = shell.parser.lock().unwrap();
+        parser.screen_mut().set_scrollback(scroll);
+        let screen = parser.screen();
+        let area = ratatui::layout::Rect::new(0, 0, cols, rows);
+        let top = super::super::paint::grid_top(screen, area);
+        (top..top + rows)
+            .map(|row| screen.contents_between(row, 0, row, cols))
+            .collect()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_shell_resized_before_its_first_snapshot_keeps_its_first_line_in_view() {
+        let (_, backend) = terminals_with_probe();
+        let (shell, chunks) = shell_waiting_for_its_first_snapshot(&backend, None);
+        shell.resize(backend.as_ref(), 35, 88).unwrap();
+        let prompt = |row| if row == 0 { "prompt" } else { "" }.to_string();
+        land_snapshot(&shell, &chunks, prompt, 0);
+        assert_eq!(painted_rows(&shell, 35, 88, 0)[0], "prompt");
+        assert_eq!(grid(&shell), (35, 88));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_full_screen_resized_before_its_first_snapshot_scrolls_its_first_lines_back() {
+        let (_, backend) = terminals_with_probe();
+        let (shell, chunks) = shell_waiting_for_its_first_snapshot(&backend, None);
+        shell.resize(backend.as_ref(), 35, 88).unwrap();
+        land_snapshot(&shell, &chunks, |row| format!("line {row}"), 39);
+        assert_eq!(grid(&shell), (35, 88));
+        let numbered = |rows: std::ops::Range<u16>| -> Vec<String> {
+            rows.map(|row| format!("line {row}")).collect()
+        };
+        assert_eq!(painted_rows(&shell, 35, 88, 0), numbered(5..40));
+        assert_eq!(painted_rows(&shell, 35, 88, 5), numbered(0..35));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_shell_told_its_size_by_the_stream_keeps_the_size_of_its_snapshot() {
+        let (_, backend) = terminals_with_probe();
+        let told = Some(crate::backend::PaneSize::default());
+        let (shell, chunks) = shell_waiting_for_its_first_snapshot(&backend, told);
+        shell.resize(backend.as_ref(), 35, 88).unwrap();
+        land_snapshot(&shell, &chunks, |row| format!("line {row}"), 39);
+        assert_eq!(grid(&shell), (40, 120));
+    }
+
     #[test]
     fn a_failed_open_is_reported() {
         let (mut terminals, _) = terminals_with_probe();
