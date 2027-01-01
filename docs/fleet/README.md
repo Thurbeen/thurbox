@@ -68,6 +68,29 @@ Fleet is declarative, like Kubernetes:
 `local`, the default runtime's `local` place. `fleet runtime places` lists
 the places of every configured runtime.
 
+## What an agent can reach
+
+An agent is a program of your user, on the place its Task runs on. It has
+the permissions of your user:
+
+- It can read and change your files, use your logins, such as `gh` and `ssh`,
+  and use the network. The permission mode and the sandbox of the agent's own
+  CLI are the only limits. Fleet changes neither.
+- Every variable of the environment that the tmux server started with reaches
+  every session on this machine
+  ([a session's environment](configuration.md#a-sessions-environment)).
+  A token in `~/.config/environment.d/` is in every agent.
+- It can run `fleet`, so it can write to another Task and change a resource. A
+  [TaskConfig](resources/task-config.md) or an
+  [EnvProvider](resources/env-provider.md) that it changes applies to the
+  Tasks that resolve their launch later. `fleet get` shows what one holds now.
+- A rule that tells a Task from a person reads `FLEET_TASK`. It is a
+  convention, not a permission.
+
+A workspace is a repository's content at the ref you name. What a repository
+can run is in
+[what runs from a repository](resources/workspace.md#what-runs-from-a-repository).
+
 ## Resource kinds
 
 Each kind has one row here and one page. `fleet version` lists the kinds

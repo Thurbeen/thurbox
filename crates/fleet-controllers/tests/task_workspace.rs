@@ -70,6 +70,7 @@ fn ws() -> WorkspaceRef {
         key: "t.u7".into(),
         host: "local".into(),
         dirs: vec!["/w/t.u7/app".into(), "/w/t.u7/docs".into()],
+        changed_settings: Vec::new(),
     }
 }
 
@@ -108,7 +109,10 @@ fn a_url_task_has_its_workspace_made_before_it_spawns() {
         st.intents.contains_key(MATERIALIZE_1),
         "intent before effect"
     );
-    let Action::Materialize { host, key, urls } = &plan.effects[0].action else {
+    let Action::Materialize {
+        host, key, urls, ..
+    } = &plan.effects[0].action
+    else {
         panic!("{:?}", plan.effects[0].action);
     };
     assert_eq!((host.as_str(), key.as_str()), ("local", "t.u7"));
@@ -154,6 +158,7 @@ fn a_lost_answer_is_settled_under_the_same_key_never_by_a_new_attempt() {
                 "git+https://example.test/app.git#main".into(),
                 "git+https://example.test/docs.git".into()
             ],
+            settings: Vec::new(),
         }));
         let (plan, st) = run(
             &obj,
@@ -415,6 +420,7 @@ fn a_task_deleted_mid_workspace_call_releases_the_key_before_letting_go() {
                 key: "t.u7".into(),
                 host: "local".into(),
                 dirs: Vec::new(),
+                changed_settings: Vec::new(),
             }
         }
     );

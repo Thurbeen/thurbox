@@ -46,6 +46,8 @@ pub enum Action {
         host: String,
         key: String,
         urls: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        settings: Vec<String>,
     },
     CleanWorkspace {
         workspace: crate::workspace::WorkspaceRef,
@@ -205,13 +207,17 @@ pub struct SpawnSpec {
 
 impl SpawnSpec {
     pub fn launch_argv(&self) -> Result<Vec<String>, String> {
-        let (extra, root) = match &self.ready {
-            Some(r) => (r.extra_dirs().to_vec(), r.dir()),
-            None => (Vec::new(), None),
+        let (extra, root, changed_settings) = match &self.ready {
+            Some(r) => (
+                r.extra_dirs().to_vec(),
+                r.dir(),
+                r.changed_settings.as_slice(),
+            ),
+            None => (Vec::new(), None, [].as_slice()),
         };
         let mut argv = crate::harness::find(&self.harness)
             .ok_or_else(|| crate::harness::unknown(&self.harness))?
-            .launch(&extra, root)?;
+            .launch(&extra, root, changed_settings)?;
         argv.extend(self.telemetry_args.iter().cloned());
         Ok(argv)
     }
@@ -340,6 +346,7 @@ pub enum Probe {
         host: String,
         key: String,
         urls: Vec<String>,
+        settings: Vec<String>,
     },
     BriefDelivered {
         session: SessionRef,

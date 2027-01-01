@@ -147,6 +147,7 @@ concludes nothing.
 | Spawned | Known Delivered receipt, and the agent's prompt hook reported the brief (or its harness has none); or, with the answer lost, the hook reported it, or for a harness with no prompt hook the journal proves it | Briefed | Record the brief key and the generation of the brief intent; a recovered delivery becomes a receipt. |
 | Spawned | The brief was sent, or may have been, and the agent's prompt hook has not reported it, or its report cannot be read | Spawned | Set `Briefed=Unknown/AwaitingPrompt`. Never send it again; read the hook's report on the next pass. When the agent stays idle, plan `Submit` and then raise `NeedsAttention/BriefNotTaken`: see [a brief the agent did not take](#a-brief-the-agent-did-not-take). |
 | Spawned | Workspace trust Known untrusted | Spawned | Set `WorkspaceTrusted=False` with the gap as reason, raise `NeedsAttention/WorkspaceUntrusted`, wait, then probe again. Do not send. |
+| Spawned, interactive | Workspace trust Known untrusted | Spawned | Set the same condition and raise the same attention. Deliver nothing; set `MessageHeld=True/DialogOpen` while an inbox entry waits. Probe again on the next pass, without a wait. A Trusted answer, or a screen that shows the agent at work or idle, clears the attention, and the entry is delivered. |
 | Spawned | Workspace trust Unknown | Spawned | Set `WorkspaceTrusted=Unknown/TrustUnknown`. After one minute of Unknown, add to the message that the harness has made no hook report yet, that the Task's terminal shows its screen and that `fleet doctor` checks its integration, and raise `NeedsAttention/BriefHeld` with that message. Do not send. Probe again on the next pass, without a wait. |
 | Spawned | Workspace trust unanswered | Spawned | Do not send. Change nothing. |
 | Spawned | No brief intent yet, or delivery proven absent; workspace trusted; fresh readiness true; fewer than 3 sends spent | Spawned | Set `WorkspaceTrusted=True/Trusted` and clear its attention. Persist brief intent and plan Brief, with the brief and every amendment so far as one message, for the current generation. A later pass consumes its receipt. |
@@ -330,7 +331,8 @@ TrustUnmapped clears when a later spawn does not answer TrustUnmapped. A success
 delivery recovery clears attention whose reason is BriefUnconfirmed. A
 delivery clears attention whose reason is DeliveryUnconfirmed while no
 entry is marked failed. An inbox drained back within its bound clears InboxFull.
-A Trusted answer clears WorkspaceUntrusted.
+A Trusted answer clears WorkspaceUntrusted. In an interactive Task, a screen
+that shows the agent at work or idle clears it too.
 A sent brief clears BriefHeld.
 BriefUndelivered stays until a person acts on the Task.
 ReviveFailed and CannotResume clear when the session is seen not lost.
@@ -816,8 +818,8 @@ A profile is data: one TOML document per harness. Fleet ships these:
 | Harness | Launch argv | Resume argv | Trust |
 | --- | --- | --- | --- |
 | `claude-code`, `claude` | `claude --settings <hooks>` and `--add-dir` per extra directory | the launch argv, then `--resume <conversation>` | its dialog is read from the screen and never answered |
-| `codex` | `codex -c notify=… -c check_for_update_on_startup=false -c projects=<root>` and `--add-dir` per extra directory | `codex resume <conversation>` and the launch arguments | the `projects=` launch override, for this session only |
-| `pi` | `pi -e <Fleet's extension> --approve` | the launch argv, then `--session <conversation>` | `--approve`, for this run only |
+| `codex` | `codex -c notify=… -c check_for_update_on_startup=false -c projects=<root>` and `--add-dir` per extra directory | `codex resume <conversation>` and the launch arguments | the `projects=` launch override, for this session only; none when the branch changed `.codex`, and Codex asks |
+| `pi` | `pi -e <Fleet's extension> --approve` | the launch argv, then `--session <conversation>` | `--approve`, for this run only; `--no-approve` when the branch changed `.pi` |
 | `opencode` | `opencode --standalone`, and `OPENCODE_CONFIG_CONTENT` naming Fleet's plugin | the launch argv, then `--session <conversation>` | none Fleet knows |
 | `kilo` | `kilo`, with `KILO_CONFIG_CONTENT` and `KILO_TUI_CONFIG` naming Fleet's plugins, and `KILO_NO_DAEMON=1` | the launch argv, then `--session <conversation>` | none Fleet knows |
 | `omp` | `omp -e <Fleet's extension>` and `--add-dir` per extra directory, with `OMP_SKIP_SETUP=1` | the launch argv, then `--resume <conversation>` | none Fleet knows |
@@ -834,7 +836,7 @@ second one would drop Fleet's hooks or the other's.
 Codex has no start hook: its `notify` runs only once a turn ends. Before
 that report, the `exec` kind reads its screen: the empty composer under its
 welcome screen, with Codex in the foreground, is ready and trusted (its
-launch override trusts the workspace).
+composer shows only in a workspace that Codex trusts).
 
 pi, opencode, kilo, omp, qwen and Copilot take their hooks as a file, not an argument. Fleet
 ships each file and writes it under its data dir, in `harness-assets/`, at
@@ -970,6 +972,8 @@ args = ["{program}", "--resume", "{conversation}", "{launch_args}"]
 [trust]
 mode = "unknown"               # launch-override | dialog | unknown
 args = []                      # launch-override only; {root} is replaced
+settings = []                  # the agent's settings folders in a repository
+changed_args = []              # in place of args when the branch changed them
 
 [payload]                      # read by `fleet signal`
 prompt = ["prompt", "input-messages"]
@@ -1207,7 +1211,7 @@ skips a Concluded Task whose inbox is empty, unless one of these holds:
 | Task state | Probes |
 | --- | --- |
 | Pending, `dispatch: false` | None. |
-| Pending, `dispatch: true` | `Host { host }`; `FindWorkspace { host, key, urls }`, the `workspace` call again, while one has no Known receipt. |
+| Pending, `dispatch: true` | `Host { host }`; `FindWorkspace { host, key, urls, settings }`, the `workspace` call again, while one has no Known receipt. |
 | Spawning | `Find { host, key }`. |
 | Spawned | `Find`; `Lost`, `WorkspaceTrust` and `Ready` for the recorded session; `BriefDelivered` when a brief intent exists without a known receipt, else the inbox probes below. |
 | Briefed, no worker result for `status.brief.generation` | `Find`; `Lost`; `Paused`; the delivery probes below; `Activity` when the session may be paused. |
@@ -1377,8 +1381,8 @@ contract](../contracts.md#workspace-contract), which states the rules).
 
 | Method | Input | Answer |
 | --- | --- | --- |
-| `workspace` | Host, workspace key and the Task's URLs | `Materialized { workspace, adopted }`, `Unsupported { url }`, or Failed/Unknown. |
-| `find_workspace` | Host, workspace key and the Task's URLs | The same call again, which is idempotent: the whole workspace, `Known(None)` when the runtime made none, or Unknown. |
+| `workspace` | Host, workspace key, the Task's URLs and the harness's settings folders | `Materialized { workspace, adopted }`, `Unsupported { url }`, or Failed/Unknown. |
+| `find_workspace` | Host, workspace key, the Task's URLs and the harness's settings folders | The same call again, which is idempotent: the whole workspace, `Known(None)` when the runtime made none, or Unknown. |
 | `release_workspace` | `WorkspaceRef` | `Deleted`, also for a workspace already gone, or Failed/Unknown. |
 
 The controller asks `FindWorkspace` only while a `workspace` call has no

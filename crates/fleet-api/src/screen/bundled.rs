@@ -54,6 +54,14 @@ region = "osc_title"
 contains = ["Action Required"]
 
 [[rule]]
+id = "trust"
+state = "blocked"
+priority = 900
+region = "whole"
+contains = ["Trust this folder?", "Trust and continue"]
+not = { contains = ["? for shortcuts"] }
+
+[[rule]]
 id = "spinner"
 state = "working"
 priority = 500

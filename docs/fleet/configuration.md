@@ -20,10 +20,12 @@ visible in Task status: inspect `fleet status task NAME --json` before you
 retry.
 
 Fleet starts the `codex` harness with a launch override that trusts its
-workspace. Claude Code can show its trust dialog in a new workspace. Fleet
-never answers that dialog. The Task raises `NeedsAttention/WorkspaceUntrusted`:
-open the Task's terminal, for example in thurbox, and answer the dialog once.
-The brief follows. See [workspace trust](contracts.md#workspace-trust).
+workspace, unless the branch changed the repository's `.codex` settings; then
+Codex shows its own trust dialog once. Claude Code can show its trust dialog
+in a new workspace. Fleet never answers such a dialog. The Task raises
+`NeedsAttention/WorkspaceUntrusted`: open the Task's terminal, for example in
+thurbox, and answer the dialog once. The brief, or a message that waits,
+follows. See [workspace trust](contracts.md#workspace-trust).
 
 ### Running `fleet up`
 
@@ -825,9 +827,10 @@ login shell. To give a Task a variable that your shell files set, such as
 an API key, use an [EnvProvider](resources/env-provider.md), or a file in
 `~/.config/environment.d/` before the unit starts.
 
-Every variable of the manager reaches every session, `XDG_DATA_HOME`
-included. To keep a second Fleet's `runtime-mux` data apart, such as for a
-test, set `RUNTIME_MUX_DATA_DIR` on that manager instead
+Every variable of the manager that starts the tmux server reaches every
+session, `XDG_DATA_HOME` included. To keep a second Fleet's `runtime-mux`
+data apart, such as for a test, set `RUNTIME_MUX_DATA_DIR` on that manager
+instead
 ([runtime-mux's workspaces](../runtime/README.md#runtime-muxs-workspaces)).
 That Fleet also needs its own tmux socket: `RUNTIME_MUX_SOCKET`, or its
 own `TMUX_TMPDIR`.

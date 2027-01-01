@@ -288,7 +288,9 @@ Guarantees, each with its test:
   readiness wait (`Briefed=Unknown/ReadyUnknown`) does the same after one
   minute. The next brief sent clears the attention.
   A held brief spends no send, and no inbox entry goes out before the
-  brief.
+  brief. A Task without a brief raises the same attention for a known gap, and
+  an inbox entry waits with `MessageHeld=True/DialogOpen` until the agent
+  trusts its workspace.
 - **Retries.** Spawns and brief sends are tried at most `MAX_ATTEMPTS` (3)
   times before `Stalled` and `NeedsAttention`. Failed attempts wait
   `RETRY_DELAY_MS` (30 seconds), persisted as `status.notBefore` across manager
@@ -1337,8 +1339,10 @@ non-empty list whose workspace is not made fails.
 
 An agent harness can refuse to load a folder's project settings until a
 person trusts the folder. This document calls that gate workspace trust.
-Workspace trust is not a permission policy. It approves no command, edit or
-tool, and Fleet changes no permission mode or sandbox to obtain it.
+Fleet approves no command, edit or tool, and changes no permission mode or
+sandbox to obtain it. The project settings that a trusted folder loads can do
+both: they can name programs that the agent starts, and a Codex project can
+set its approval policy and sandbox.
 
 The trust root is the directory the agent keys the session's trust on:
 
@@ -1353,16 +1357,61 @@ harness its trust at spawn:
 
 | Harness | At spawn |
 | --- | --- |
-| `codex` | The launch argv adds `-c projects={"<root>"={trust_level="trusted"}}`. This override trusts the root for this session only. |
+| `codex` | The launch argv adds `-c projects={"<root>"={trust_level="trusted"}}`. This override trusts the root for this session only. When the branch changed `.codex`, it adds nothing, and Codex asks. |
 | `claude`, `claude-code` | Nothing. Claude Code has no per-session trust interface. |
-| `pi` | The launch argv adds `--approve`. pi trusts the project's own resources for this run only. |
+| `pi` | The launch argv adds `--approve`. pi trusts the project's own resources for this run only. When the branch changed `.pi`, it adds `--no-approve`: pi starts without the project's resources, says so in one line, and asks nothing. |
 | any other | Nothing. |
+
+A branch changed an agent's settings when the files that git tracks in the
+profile's settings folder (`[trust] settings`) differ from those of the main
+branch. Fleet compares them once, right after the runtime made the workspace,
+only for a harness that has such a folder. It records the changed folders in
+`status.workspace.changedSettings`:
+
+- The main branch is the one that `origin/HEAD` names, else `main` or
+  `master`, as `origin` has it. For a `git+file` URL, the local branch of
+  that name counts too. When `origin` has none of them, Fleet also compares
+  with the commit of the main checkout.
+- The files are unchanged when they equal those of the main branch, or those
+  of the commit where the branch left it. A branch that is behind the main
+  branch therefore changed nothing. A shallow checkout can lack that commit:
+  there, a branch that is behind newer settings of the main branch counts as
+  changed.
+- The case of the folder's name does not matter. A symbolic link counts
+  with the files that it leads to in the repository. One that leads to the top
+  of the repository counts with every file. Fleet follows a link whose path
+  holds no other link. A link whose path leaves the repository or enters a
+  submodule counts by its own text only.
+- Fleet compares only a `git+` workspace, on a runtime with the `exec` verb.
+  A `file://` folder and a runtime without that verb get the trust in the
+  first line of the table.
+- A git command that fails counts as changed, and so does one that times out
+  twice. After two `callTimeoutMs`, Fleet stops and counts the folders that it
+  did not compare as changed. A place that does not answer is Unknown, and
+  the next pass tries again.
+
+Codex asks a person once and saves the answer, so a resume or a restart asks
+nothing. What the answer covers depends on the URL:
+
+- For a `git+https` or `git+ssh` URL, it covers that worktree only. The next
+  Task with changed settings asks again.
+- For a `git+file` URL, it covers the main checkout and every worktree of it.
+  Codex then loads the settings of each later branch of that checkout and does
+  not ask. The same is true when the person trusted that checkout before.
+
+Two limits:
+
+- Fleet compares the settings folder only, not other files that the settings
+  name.
+- For pi, that folder is `.pi`. `--approve` also loads the skills in a
+  project's `.agents/skills`, which Fleet does not compare.
 
 The exec runtime answers `workspace_trust` from the agent's signals and
 screen, in this order:
 
-1. An agent that reported a state other than its start is `Trusted`. Hooks
-   run only in a trusted workspace.
+1. An agent that reported a state other than its start is `Trusted`. An agent
+   with a trust dialog runs its hooks only after the answer. omp has no such
+   dialog: it loads the extensions of a project and does not ask.
 2. Signals that cannot be read are Unknown.
 3. Before the first report, the runtime reads the screen through `capture`.
    A Codex, Kimi Code, Copilot or Claude Code trust dialog is `Untrusted`
@@ -1408,8 +1457,8 @@ shipped runtime answers it.
 These rules hold for every harness:
 
 - The spawn intent records the harness and workspace. The trust that a spawn
-  adds follows from them alone, so a respawn under the same intent adds the
-  same trust.
+  adds follows from them alone, `changedSettings` included, so a respawn
+  under the same intent adds the same trust.
 - Codex's override lives in the session's own arguments. The resume argv
   keeps it. Fleet writes no Codex configuration file.
 - Codex keeps only the last `-c projects=` on its command line. A wrapper
@@ -1501,12 +1550,15 @@ and resume.
 A Workspace is the set of files one Session works in (`fleet_api::workspace`).
 A Task owns at most one. TaskController records it in `status.workspace`
 as `WorkspaceRef`: Fleet's `key`, the `host` whose runtime made it, and the
-`dirs` the runtime answered, one per URL in the Task's order. The workspace
+`dirs` the runtime answered, one per URL in the Task's order, and
+`changedSettings` ([workspace trust](#workspace-trust)). The workspace
 key is the session key.
 
 The runtime port carries the workspace calls:
-`workspace(host, key, urls)`, `find_workspace(host, key, urls)` and
-`release_workspace(workspace)`, each answering Known or Unknown. The exec
+`workspace(host, key, urls, settings)`,
+`find_workspace(host, key, urls, settings)` and
+`release_workspace(workspace)`, each answering Known or Unknown. `settings`
+lists the harness's settings folders to compare with the main branch. The exec
 runtime maps them onto the protocol (docs/runtime/README.md, "Workspaces"):
 
 - **Schemes first.** Before any call, Fleet reads the runtime's manifest.

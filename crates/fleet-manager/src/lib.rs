@@ -2350,8 +2350,13 @@ impl Manager<'_> {
                 note("paused", o.why());
                 obs.paused = Some(o);
             }
-            Probe::FindWorkspace { host, key: k, urls } => {
-                let o = rt.find_workspace(host, k, urls);
+            Probe::FindWorkspace {
+                host,
+                key: k,
+                urls,
+                settings,
+            } => {
+                let o = rt.find_workspace(host, k, urls, settings);
                 note(&format!("findWorkspace on {host}"), o.why());
                 obs.workspace = Some(o);
             }
@@ -2384,7 +2389,12 @@ impl Manager<'_> {
 
     fn perform(&self, effect: &Effect) -> Observation<EffectOutcome> {
         match &effect.action {
-            Action::Materialize { host, key, urls } => self.runtime.workspace(host, key, urls),
+            Action::Materialize {
+                host,
+                key,
+                urls,
+                settings,
+            } => self.runtime.workspace(host, key, urls, settings),
             Action::CleanWorkspace { workspace } => self.runtime.release_workspace(workspace),
             Action::Spawn(spec) => self.runtime.spawn(spec),
             Action::Brief {

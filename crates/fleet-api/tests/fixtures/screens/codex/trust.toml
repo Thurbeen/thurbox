@@ -1,0 +1,16 @@
+# The trust dialog as the codex stand-in of fleet-cli's e2e_runtime_exec.rs draws it.
+state = "blocked"
+rule = "codex/trust"
+title = "codex"
+text = '''
+
+  Folder access
+  ~/t1
+
+  Trust this folder? Codex can read files here.
+
+› 1. Trust and continue
+  2. Quit
+
+  enter continue · esc quit
+'''

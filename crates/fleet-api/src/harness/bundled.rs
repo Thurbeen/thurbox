@@ -64,6 +64,7 @@ args = ["{program}", "resume", "{conversation}", "{launch_args}"]
 [trust]
 mode = "launch-override"
 args = ["-c", 'projects={"{root}"={trust_level="trusted"}}']
+settings = [".codex"]
 
 [payload]
 prompt = ["input-messages"]
@@ -104,6 +105,8 @@ args = ["{program}", "{launch_args}", "--session", "{conversation}"]
 [trust]
 mode = "launch-override"
 args = ["--approve"]
+settings = [".pi"]
+changed_args = ["--no-approve"]
 
 [payload]
 prompt = ["prompt"]

@@ -152,6 +152,7 @@ impl TaskController {
             host: spec.host.clone(),
             key: session_key(input.task),
             urls: spec.workspace.urls().to_vec(),
+            settings: fleet_api::harness::profile(&spec.harness).settings_folders(),
         });
         if input.task.is_deleting() {
             let mut probes = vec![find];
@@ -898,7 +899,11 @@ impl Pass<'_, '_> {
             if self.restart_step(&session) || self.pause_state(&session) {
                 return;
             }
-            self.deliver(session.clone());
+            if self.asks_for_trust() {
+                self.hold_message_until_trusted();
+            } else {
+                self.deliver(session.clone());
+            }
             return self.pause_step(session);
         }
         self.brief_step(session.clone());
@@ -1120,28 +1125,82 @@ impl Pass<'_, '_> {
         self.record_prompt_boundary(&key);
     }
 
+    fn asks_for_trust(&mut self) -> bool {
+        match self.input.observations.workspace_trust.clone() {
+            Some(Observation::Known(WorkspaceTrust::Trusted { how })) => {
+                self.found_trusted(how);
+                false
+            }
+            Some(Observation::Known(WorkspaceTrust::Untrusted { gap, why })) => {
+                self.found_untrusted(gap, why);
+                true
+            }
+            Some(Observation::Unknown { .. }) | None => {
+                if self.screen_shows_no_dialog() {
+                    self.settle_attention(WORKSPACE_UNTRUSTED);
+                }
+                false
+            }
+        }
+    }
+
+    fn screen_shows_no_dialog(&self) -> bool {
+        use fleet_api::screen::ScreenState;
+        let Some(Observation::Known(Some(screen))) = &self.input.observations.screen else {
+            return false;
+        };
+        fleet_api::harness::profile(&self.spec.harness)
+            .screen_rules()
+            .and_then(|rules| rules.evaluate(screen))
+            .is_some_and(|seen| matches!(seen.state, ScreenState::Working | ScreenState::Idle))
+    }
+
+    fn hold_message_until_trusted(&mut self) {
+        let Some(entry) = next_entry(&self.st) else {
+            return;
+        };
+        let why = format!(
+            "inbox entry {} from {}: the agent asks whether to trust its workspace",
+            entry.key, entry.from
+        );
+        self.cond(MESSAGE_HELD, ConditionStatus::True, DIALOG_OPEN, why);
+    }
+
+    fn found_trusted(&mut self, how: String) {
+        self.cond(WORKSPACE_TRUSTED, ConditionStatus::True, "Trusted", how);
+        self.settle_attention(WORKSPACE_UNTRUSTED);
+    }
+
+    fn found_untrusted(&mut self, gap: TrustGap, why: String) {
+        let then = if self.spec.is_interactive() {
+            ""
+        } else {
+            "; the brief follows"
+        };
+        let why = match gap {
+            TrustGap::Unsupported => format!(
+                "{why}: open the terminal of Task {}, for example in thurbox, and answer it once{then}",
+                self.input.task.metadata.name
+            ),
+            TrustGap::Mismatch => why,
+        };
+        self.cond(
+            WORKSPACE_TRUSTED,
+            ConditionStatus::False,
+            gap.reason(),
+            why.clone(),
+        );
+        self.needs_attention(WORKSPACE_UNTRUSTED, why);
+    }
+
     fn workspace_trusted(&mut self) -> bool {
         match self.input.observations.workspace_trust.clone() {
             Some(Observation::Known(WorkspaceTrust::Trusted { how })) => {
-                self.cond(WORKSPACE_TRUSTED, ConditionStatus::True, "Trusted", how);
-                self.settle_attention(WORKSPACE_UNTRUSTED);
+                self.found_trusted(how);
                 true
             }
             Some(Observation::Known(WorkspaceTrust::Untrusted { gap, why })) => {
-                let why = match gap {
-                    TrustGap::Unsupported => format!(
-                        "{why}: open the terminal of Task {}, for example in thurbox, and answer it once; the brief follows",
-                        self.input.task.metadata.name
-                    ),
-                    TrustGap::Mismatch => why,
-                };
-                self.cond(
-                    WORKSPACE_TRUSTED,
-                    ConditionStatus::False,
-                    gap.reason(),
-                    why.clone(),
-                );
-                self.needs_attention(WORKSPACE_UNTRUSTED, why);
+                self.found_untrusted(gap, why);
                 self.wait_from(self.now());
                 false
             }
@@ -2619,6 +2678,7 @@ impl Pass<'_, '_> {
             host: self.spec.host.clone(),
             key: session_key(self.input.task),
             urls: self.spec.workspace.urls().to_vec(),
+            settings: fleet_api::harness::profile(&self.spec.harness).settings_folders(),
         };
         self.intend(key, action);
         false
@@ -2794,6 +2854,7 @@ impl Pass<'_, '_> {
             key: session_key(self.input.task),
             host: self.spec.host.clone(),
             dirs: Vec::new(),
+            changed_settings: Vec::new(),
         }))
     }
 

@@ -32,6 +32,7 @@ pub const REQUIRED_VERBS: &[&str] = &["manifest", "start", "inspect", "stop"];
 
 const ANSWER_CAP: usize = 4 * 1024 * 1024;
 
+const COMPARE_CALLS: u32 = 2;
 const MAX_CALLS_PER_OPERATION: u32 = 6;
 
 pub const SCREEN_REUSE: Duration = Duration::from_secs(2);
@@ -575,6 +576,27 @@ impl ExecRuntime {
         )
     }
 
+    fn changed_settings(
+        &self,
+        host: &str,
+        url: &str,
+        root: &str,
+        settings: &[String],
+        until: Instant,
+    ) -> Observation<Vec<String>> {
+        let git = |args: &[&str]| {
+            let mut argv = vec!["git", "-C", root, "-c", "core.fsmonitor=false"];
+            argv.extend(args);
+            self.exec_on(host, &argv)
+        };
+        let worktree = crate::branch_settings::Worktree {
+            source: crate::branch_settings::Source::of(url),
+            git: &git,
+            out_of_time: &|| Instant::now() >= until,
+        };
+        crate::branch_settings::changed(settings, &worktree)
+    }
+
     fn start(&self, spec: &SpawnSpec, argv: &[String]) -> Observation<Started> {
         let rt = match self.program(&spec.host) {
             Ok(rt) => rt,
@@ -943,7 +965,7 @@ impl Runtime for ExecRuntime {
             .values()
             .map(|rt| {
                 (fleet_exec::worst_case(rt.call_timeout) * MAX_CALLS_PER_OPERATION).max(
-                    fleet_exec::worst_case(rt.call_timeout)
+                    fleet_exec::worst_case(rt.call_timeout) * (COMPARE_CALLS + 2)
                         + fleet_exec::worst_case(rt.workspace_timeout),
                 )
             })
@@ -1033,7 +1055,13 @@ impl Runtime for ExecRuntime {
         )
     }
 
-    fn workspace(&self, host: &str, key: &str, urls: &[String]) -> Observation<EffectOutcome> {
+    fn workspace(
+        &self,
+        host: &str,
+        key: &str,
+        urls: &[String],
+        settings: &[String],
+    ) -> Observation<EffectOutcome> {
         let rt = match self.program(host) {
             Ok(rt) => rt,
             Err(why) => return Observation::unknown(why),
@@ -1043,19 +1071,36 @@ impl Runtime for ExecRuntime {
                 return Observation::Known(EffectOutcome::Unsupported { url: url.clone() });
             }
             let request = json!({ "key": rt.key(key), "urls": urls });
-            rt.send::<WorkspaceAnswer>("workspace", request)
-                .map(|answer| match answer {
-                    WorkspaceAnswer::Made { dirs, adopted } => EffectOutcome::Materialized {
-                        workspace: Box::new(WorkspaceRef {
-                            key: key.to_string(),
-                            host: host.to_string(),
-                            dirs,
-                        }),
-                        adopted,
-                    },
-                    WorkspaceAnswer::Unsupported { url } => EffectOutcome::Unsupported { url },
-                    WorkspaceAnswer::Failed { why } => EffectOutcome::Failed { why },
-                })
+            let can_run = manifest.verbs.iter().any(|v| v == "exec");
+            bind(
+                rt.send::<WorkspaceAnswer>("workspace", request),
+                |answer| match answer {
+                    WorkspaceAnswer::Made { dirs, adopted } => {
+                        let changed_settings = match (urls.first(), dirs.first()) {
+                            (Some(url), Some(dir)) if url.starts_with("git+") && can_run => {
+                                let until = Instant::now() + rt.call_timeout * COMPARE_CALLS;
+                                self.changed_settings(host, url, dir, settings, until)
+                            }
+                            _ => Observation::Known(Vec::new()),
+                        };
+                        changed_settings.map(|changed_settings| EffectOutcome::Materialized {
+                            workspace: Box::new(WorkspaceRef {
+                                key: key.to_string(),
+                                host: host.to_string(),
+                                dirs,
+                                changed_settings,
+                            }),
+                            adopted,
+                        })
+                    }
+                    WorkspaceAnswer::Unsupported { url } => {
+                        Observation::Known(EffectOutcome::Unsupported { url })
+                    }
+                    WorkspaceAnswer::Failed { why } => {
+                        Observation::Known(EffectOutcome::Failed { why })
+                    }
+                },
+            )
         })
     }
 
@@ -1139,7 +1184,7 @@ impl Runtime for ExecRuntime {
             }
             Observation::Known(FirstScreen::CodexComposer) => {
                 Observation::Known(WorkspaceTrust::Trusted {
-                    how: "Codex runs with its launch override trusting the workspace".into(),
+                    how: "Codex shows its composer only in a workspace it trusts".into(),
                 })
             }
             Observation::Known(FirstScreen::KimiComposer) => {
@@ -2072,6 +2117,23 @@ mod tests {
         .expect("script");
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("chmod");
         ExecProgram::new("test", script.to_string_lossy())
+    }
+
+    #[test]
+    fn the_operation_bound_covers_a_workspace_and_the_comparison_of_its_settings() {
+        let mut rt = ExecProgram::new("mux", "runtime-mux");
+        rt.call_timeout = Duration::from_secs(10);
+        rt.workspace_timeout = Duration::from_secs(600);
+        let runtime = ExecRuntime::new(BTreeMap::from([("local".to_string(), rt)]));
+        let workspace = fleet_exec::worst_case(Duration::from_secs(600));
+        let compare = Duration::from_secs(10) * COMPARE_CALLS;
+        let first_and_last_call = fleet_exec::worst_case(Duration::from_secs(10)) * 2;
+        assert!(
+            u128::from(runtime.operation_bound())
+                >= (workspace + compare + first_and_last_call).as_millis(),
+            "{} ms",
+            runtime.operation_bound()
+        );
     }
 
     #[test]

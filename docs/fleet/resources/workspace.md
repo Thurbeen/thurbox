@@ -106,6 +106,27 @@ checked out somewhere else gets `<branch>-2`, `<branch>-3` and so on. The
 runtime's manifest lists the schemes it handles. A Task with any other URL
 waits with `WorkspaceUnsupported`.
 
+### What runs from a repository
+
+Some files of a repository run on your machine as your user:
+
+- A `[[workspace.setup]]` or `[[workspace.teardown]]` step runs in the
+  worktree. A script it names by a relative path, or the install scripts that
+  `npm ci` runs, come from the ref that the Task names. Give the absolute path
+  of your own copy of a script to run that instead.
+- A git filter that your git configuration names by a relative path also runs
+  the file of that ref.
+- An agent loads its project settings, hooks and extensions as its own CLI
+  does. The [trust at launch](../contracts.md#workspace-trust) is per harness:
+  - Codex trusts the workspace of the Task, the default branch of the
+    repository included, unless the branch changed `.codex`. Then it asks.
+  - pi loads the project's resources, unless the branch changed `.pi`. It
+    does not ask.
+  - Claude Code asks once, and keeps the answer for the main checkout. The
+    answer also counts for each later worktree of that checkout, whatever
+    its ref.
+  - omp loads the project's extensions and does not ask.
+
 ## Status
 
 TaskController is the only writer of `status.workspace`.
@@ -115,6 +136,7 @@ TaskController is the only writer of `status.workspace`.
 | `key` | The workspace key, the same as the session key. |
 | `host` | The place whose runtime made it. |
 | `dirs` | One directory per URL, in the Task's order. The session starts in the first. |
+| `changedSettings` | The agent settings folders, such as `.codex`, that the first directory's branch changed from the main branch. Absent when it changed none. See [workspace trust](../contracts.md#workspace-trust). |
 
 The field is absent for an empty list, until the runtime made the
 workspace, and after the clean.

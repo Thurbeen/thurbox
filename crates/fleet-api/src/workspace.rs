@@ -6,6 +6,8 @@ pub struct WorkspaceRef {
     pub key: String,
     pub host: String,
     pub dirs: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changed_settings: Vec<String>,
 }
 
 impl WorkspaceRef {
