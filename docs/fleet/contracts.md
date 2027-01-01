@@ -1263,8 +1263,8 @@ answers keep the last state. Nothing decides on the state; a view reads it.
 
 `fleet_api::runtime::Runtime`: `host`, `create_dir`, `remove_dir`,
 `prepare_execution`, `env_source`, `spawn`, `find`, `ready`, `workspace_trust`,
-`brief`, `brief_delivered`, `at_rest`, `release`, `lost`, `revive`,
-`paused`, `pause`, `resume` and `run`, each answering Known or Unknown, and
+`brief`, `submit`, `deliver`, `brief_delivered`, `at_rest`, `release`, `lost`,
+`revive`, `paused`, `pause`, `resume`, `restart` and `run`, each answering Known or Unknown, and
 `screen`, which returns a session's `capture` text and
 title. A runtime reports no activity: the agent's hooks do, and below them
 Fleet's screen rules read the screen `screen` returns
@@ -1289,7 +1289,9 @@ outlast it.
   `<keyPrefix>.<uid>`, so a restart keeps it. `ready`, `workspace_trust` and
   a running agent's `at_rest` read the agent's signals; `lost` is an
   `exited` process. `release` is `stop` with `release: true`. `brief` is
-  `input` of the text, and only the agent's prompt hook proves it.
+  `input` of the text, and only the agent's prompt hook proves it. `submit`
+  reads the screen with `capture`, and sends an `input` that presses only Enter
+  when the composer holds the brief.
   `deliver` runs the harness profile's `[inbox]` argv through `exec` and
   falls back to `input` when it exits non-zero or cannot start.
   `pause` is the [`pause` verb](../runtime/README.md#pause), and `paused` is
