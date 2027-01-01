@@ -147,7 +147,7 @@ concludes nothing.
 | Spawned | Known Delivered receipt, and the agent's prompt hook reported the brief (or its harness has none); or, with the answer lost, the hook reported it, or for a harness with no prompt hook the journal proves it | Briefed | Record the brief key and the generation of the brief intent; a recovered delivery becomes a receipt. |
 | Spawned | The brief was sent, or may have been, and the agent's prompt hook has not reported it, or its report cannot be read | Spawned | Set `Briefed=Unknown/AwaitingPrompt`. Never send it again; read the hook's report on the next pass. When the agent stays idle, plan `Submit` and then raise `NeedsAttention/BriefNotTaken`: see [a brief the agent did not take](#a-brief-the-agent-did-not-take). |
 | Spawned | Workspace trust Known untrusted | Spawned | Set `WorkspaceTrusted=False` with the gap as reason, raise `NeedsAttention/WorkspaceUntrusted`, wait, then probe again. Do not send. |
-| Spawned, interactive | Workspace trust Known untrusted | Spawned | Set the same condition and raise the same attention. Deliver nothing; set `MessageHeld=True/DialogOpen` while an inbox entry waits. Probe again on the next pass, without a wait. A Trusted answer, or a screen that shows the agent at work or idle, clears the attention, and the entry is delivered. |
+| Spawned and interactive, Spawned with the brief sent, Briefed or Concluded | Workspace trust Known untrusted | unchanged | Set the same condition and raise the same attention. Deliver nothing; set `MessageHeld=True/DialogOpen` while an inbox entry or a catch-up note waits. Probe again on the next pass, without a wait. A Trusted answer, or a screen that shows the agent at work or idle, clears the attention, and the entry is delivered. In Briefed and Concluded, Fleet asks for trust only until the hooks of an agent with full [authority](#harness-profiles) report, or while `WorkspaceTrusted` is False. At rest, a Concluded Task is not asked. |
 | Spawned | Workspace trust Unknown | Spawned | Set `WorkspaceTrusted=Unknown/TrustUnknown`. After one minute of Unknown, add to the message that the harness has made no hook report yet, that the Task's terminal shows its screen and that `fleet doctor` checks its integration, and raise `NeedsAttention/BriefHeld` with that message. Do not send. Probe again on the next pass, without a wait. |
 | Spawned | Workspace trust unanswered | Spawned | Do not send. Change nothing. |
 | Spawned | No brief intent yet, or delivery proven absent; workspace trusted; fresh readiness true; fewer than 3 sends spent | Spawned | Set `WorkspaceTrusted=True/Trusted` and clear its attention. Persist brief intent and plan Brief, with the brief and every amendment so far as one message, for the current generation. A later pass consumes its receipt. |
@@ -331,8 +331,13 @@ TrustUnmapped clears when a later spawn does not answer TrustUnmapped. A success
 delivery recovery clears attention whose reason is BriefUnconfirmed. A
 delivery clears attention whose reason is DeliveryUnconfirmed while no
 entry is marked failed. An inbox drained back within its bound clears InboxFull.
-A Trusted answer clears WorkspaceUntrusted. In an interactive Task, a screen
-that shows the agent at work or idle clears it too.
+A Trusted answer clears WorkspaceUntrusted. After the brief was sent, and in
+an interactive Task, a screen that shows the agent at work or idle clears it
+too, and sets `WorkspaceTrusted=Unknown/TrustUnknown` until the agent reports.
+A session seen paused, lost or gone does the same: nothing asks there now.
+WorkspaceUntrusted takes the place of an attention for an entry given up on.
+When it clears and such an entry is still in the inbox, Fleet raises
+DeliveryFailed, DeliveryUnconfirmed or DeliveryQueued for it again.
 A sent brief clears BriefHeld.
 BriefUndelivered stays until a person acts on the Task.
 ReviveFailed and CannotResume clear when the session is seen not lost.
@@ -1205,6 +1210,7 @@ skips a Concluded Task whose inbox is empty, unless one of these holds:
 - Its session recheck is due: `status.sessionCheckedAt` is absent or 5
   minutes old.
 - Its session may be paused, or a pause or resume waits for its outcome.
+- `WorkspaceTrusted` is False: its agent asks whether to trust the workspace.
 
 #### Requested probes
 
@@ -1214,10 +1220,10 @@ skips a Concluded Task whose inbox is empty, unless one of these holds:
 | Pending, `dispatch: true` | `Host { host }`; `FindWorkspace { host, key, urls, settings }`, the `workspace` call again, while one has no Known receipt. |
 | Spawning | `Find { host, key }`. |
 | Spawned | `Find`; `Lost`, `WorkspaceTrust` and `Ready` for the recorded session; `BriefDelivered` when a brief intent exists without a known receipt, else the inbox probes below. |
-| Briefed, no worker result for `status.brief.generation` | `Find`; `Lost`; `Paused`; the delivery probes below; `Activity` when the session may be paused. |
-| Concluded, an inbox entry to deliver | `Find`; `Lost`; `Paused`; the delivery probes below. |
+| Briefed, no worker result for `status.brief.generation` | `Find`; `Lost`; `Paused`; `WorkspaceTrust` while the trust is unsettled; the delivery probes below; `Activity` when the session may be paused. |
+| Concluded, an inbox entry to deliver | `Find`; `Lost`; `Paused`; `WorkspaceTrust` while the trust is unsettled; the delivery probes below. |
 | Concluded, session recheck due | `Find`. |
-| Concluded, session may be paused or a pause or resume in flight | `Find` when the recheck is due; `Lost`; `Paused`; `Activity` when the session may be paused. |
+| Concluded, `WorkspaceTrusted` False, session may be paused, or a pause or resume in flight | `Find` when the recheck is due; `Lost`; `Paused`; `WorkspaceTrust` while the trust is unsettled; `Activity` when the session may be paused. |
 | Concluded otherwise, or Stalled | None. |
 | Deleting, regardless of phase | `Find`; `AtRest` when a session is recorded. |
 
@@ -1227,7 +1233,9 @@ sent without a known receipt. The delivery probes are the same probes for
 the catch-up note while one is owed, and the inbox probes otherwise. A
 session may be paused when the conditions in
 [pausing an idle session](#pausing-an-idle-session) hold,
-apart from its activity.
+apart from its activity. The trust is unsettled while `WorkspaceTrusted` is
+False, and until the hooks of a harness with `authority = "full"` report.
+For any other harness it is always unsettled.
 
 `Observations` holds `host`, `find`, `ready`, `workspace_trust`,
 `brief_delivered`, `at_rest`, `lost`, `paused`, `activity`, `signals` and

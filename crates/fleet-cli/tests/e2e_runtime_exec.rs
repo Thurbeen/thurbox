@@ -2908,6 +2908,119 @@ fn a_claude_that_asks_to_trust_an_added_folder_is_never_typed_into_and_raises_at
     );
 }
 
+const CLAUDE_THAT_ASKS_WHEN_RESUMED: &str = r#"#!/bin/sh
+case "$*" in
+  *--resume*)
+    printf '\033[H\033[J'
+    cat "$PWD/screen"
+    printf '\033[%s;2H' "$(grep -n '❯' "$PWD/screen" | tail -n 1 | cut -d: -f1)"
+    ( while ! [ -e "$PWD/answered" ]; do sleep 0.1; done; printf '\033[H\033[J────\n❯ \n'; fleet signal idle ) & ;;
+  *) fleet signal idle ;;
+esac
+while IFS= read -r line; do
+  line=$(printf '%s' "$line" | tr -d '\033' | sed 's/\[20[01]~//g')
+  printf '%s\n' "$line" >> "$PWD/typed.log"
+  fleet signal prompt "{\"session_id\":\"conv-1\",\"prompt\":\"$line\"}"
+  fleet signal idle
+done
+"#;
+
+fn a_message_resumes_a_claude_that_shows(
+    name: &str,
+    screen: &str,
+    rule: &str,
+    while_it_asks: impl Fn(&Env),
+) {
+    let (Some(program), Some(_)) = (runtime_mux(), tmux()) else {
+        return;
+    };
+    let sockets = Sockets::new(name);
+    let (env, _, work) = paused_on_mux(
+        &format!("runtime-mux-{name}"),
+        &program,
+        &sockets,
+        CLAUDE_THAT_ASKS_WHEN_RESUMED,
+    );
+    let fixture: toml::Table = toml::from_str(screen).expect("captured screen");
+    let shown = fixture["text"].as_str().unwrap().trim_end();
+    fs::write(work.join("screen"), shown).expect("screen");
+
+    env.fleet(&["send", "t1", "are you there?"]).ok();
+    reconcile_until(&env, "the resumed agent shows its question", |env| {
+        env.get("t1")["status"]["activity"]["rule"] == rule
+    });
+    env.reconcile().ok();
+    while_it_asks(&env);
+    let typed = || fs::read_to_string(work.join("typed.log")).unwrap_or_default();
+    assert_eq!(typed(), "Do the work for t1.\n", "Fleet never answers it");
+
+    fs::write(work.join("answered"), "").expect("the person answers");
+    reconcile_until(&env, "the message delivered", |env| {
+        env.get("t1")["status"]["deliveries"]["receipts"]
+            .as_array()
+            .is_some_and(|r| !r.is_empty())
+    });
+    assert_eq!(typed(), "Do the work for t1.\nare you there?\n");
+    let status = env.get("t1")["status"].clone();
+    support::assert_condition(&status, "WorkspaceTrusted", "True", "Trusted");
+    assert!(
+        status["conditions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(
+                |c| !["NeedsAttention", "MessageHeld"].contains(&c["type"].as_str().unwrap())
+                    || c["status"] == "False"
+            ),
+        "{status:#}"
+    );
+}
+
+#[test]
+fn a_briefed_claude_that_asks_for_trust_when_resumed_raises_attention_until_the_answer() {
+    a_message_resumes_a_claude_that_shows(
+        "claude-resumed-asks",
+        include_str!("../../fleet-api/tests/fixtures/screens/claude/trust-repository.toml"),
+        "claude/trust",
+        |env| {
+            let status = || env.get("t1")["status"].clone();
+            let asks = status();
+            assert_eq!(asks["phase"], "Briefed", "{asks:#}");
+            support::assert_condition(&asks, "NeedsAttention", "True", "WorkspaceUntrusted");
+            support::assert_condition(&asks, "WorkspaceTrusted", "False", "Unsupported");
+            support::assert_condition(&asks, "MessageHeld", "True", "DialogOpen");
+            let message = support::condition(&asks, "NeedsAttention")["message"].to_string();
+            assert!(
+                message.contains("asks whether to trust")
+                    && message.contains("open the terminal of Task t1")
+                    && !message.contains("the brief follows"),
+                "{message}"
+            );
+            for _ in 0..3 {
+                env.reconcile().ok();
+            }
+            assert_eq!(status()["conditions"], asks["conditions"], "raised once");
+        },
+    );
+}
+
+#[test]
+fn a_briefed_claude_that_asks_for_a_permission_when_resumed_raises_no_trust_attention() {
+    a_message_resumes_a_claude_that_shows(
+        "claude-resumed-permission",
+        include_str!("../../fleet-api/tests/fixtures/screens/claude/permission.toml"),
+        "claude/permission",
+        |env| {
+            for _ in 0..3 {
+                env.reconcile().ok();
+            }
+            let status = env.get("t1")["status"].clone();
+            support::assert_condition(&status, "WorkspaceTrusted", "True", "Trusted");
+            assert_ne!(attention(env), "WorkspaceUntrusted", "{status:#}");
+        },
+    );
+}
+
 const SILENT_CLAUDE: &str = r#"#!/bin/sh
 rule=$(printf '\342\224\200%.0s' $(seq 1 80))
 printf ' Claude Code v2.1.322\n\n'

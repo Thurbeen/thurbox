@@ -22,10 +22,11 @@ retry.
 Fleet starts the `codex` harness with a launch override that trusts its
 workspace, unless the branch changed the repository's `.codex` settings; then
 Codex shows its own trust dialog once. Claude Code can show its trust dialog
-in a new workspace. Fleet never answers such a dialog. The Task raises
-`NeedsAttention/WorkspaceUntrusted`: open the Task's terminal, for example in
-thurbox, and answer the dialog once. The brief, or a message that waits,
-follows. See [workspace trust](contracts.md#workspace-trust).
+in a new workspace. An agent can also ask when Fleet resumes it. Fleet never
+answers such a dialog. The Task raises `NeedsAttention/WorkspaceUntrusted`:
+open the Task's terminal, for example in thurbox, and answer the dialog once.
+The brief, or a message that waits, follows. See
+[workspace trust](contracts.md#workspace-trust).
 
 ### Running `fleet up`
 

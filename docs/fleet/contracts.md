@@ -288,9 +288,10 @@ Guarantees, each with its test:
   readiness wait (`Briefed=Unknown/ReadyUnknown`) does the same after one
   minute. The next brief sent clears the attention.
   A held brief spends no send, and no inbox entry goes out before the
-  brief. A Task without a brief raises the same attention for a known gap, and
-  an inbox entry waits with `MessageHeld=True/DialogOpen` until the agent
-  trusts its workspace.
+  brief. A Task without a brief raises the same attention for a known gap. So
+  does a Task that has its brief, for example when its resumed agent asks
+  again. An inbox entry or a catch-up note then waits with
+  `MessageHeld=True/DialogOpen` until the agent trusts its workspace.
 - **Retries.** Spawns and brief sends are tried at most `MAX_ATTEMPTS` (3)
   times before `Stalled` and `NeedsAttention`. Failed attempts wait
   `RETRY_DELAY_MS` (30 seconds), persisted as `status.notBefore` across manager
@@ -1419,7 +1420,9 @@ screen, in this order:
 3. Before the first report, the runtime reads the screen through `capture`.
    A Codex, Kimi Code, Copilot or Claude Code trust dialog is `Untrusted`
    with the gap `Unsupported`. Its message asks a person to open the Task's
-   terminal, for example in thurbox, and to answer the dialog once.
+   terminal, for example in thurbox, and to answer the dialog once. The words
+   of a Codex or Kimi Code dialog above the agent's empty composer are a
+   quotation in a transcript, and not a dialog.
 4. Codex's empty composer with a footer that holds ` · ` under it, and Codex
    in the foreground, is `Trusted`. The footer is the status line of a live
    session (`<model> · <directory>`), or its key hints when the user turned the

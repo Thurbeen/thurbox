@@ -1035,8 +1035,16 @@ pub fn claude_process(foreground: &str) -> bool {
 // Kimi Code's trust dialog asks in the same words as Codex's.
 pub fn codex_trust_dialog(output: &str) -> bool {
     let lines: Vec<&str> = output.lines().map(str::trim).collect();
+    let is_a_composer = |l: &&str| {
+        l.starts_with("│ >")
+            || l.strip_prefix(['›', '»'])
+                .is_some_and(|typed| typed.trim() == "Ask Codex to do anything")
+    };
     lines.iter().any(|l| l.starts_with("Trust this folder?"))
-        && lines.iter().any(|l| l.contains("Trust and continue"))
+        && lines
+            .iter()
+            .rposition(|l| l.contains("Trust and continue"))
+            .is_some_and(|choice| !lines[choice..].iter().any(is_a_composer))
 }
 
 #[cfg(test)]
@@ -1602,6 +1610,8 @@ mod tests {
         assert!(!kimi_initial_composer("", 0, 5));
         assert!(codex_trust_dialog(KIMI_TRUST));
         assert!(!codex_trust_dialog(KIMI_READY));
+        assert!(!codex_trust_dialog(&format!("{KIMI_TRUST}{KIMI_READY}")));
+        assert!(codex_trust_dialog(&format!("{KIMI_READY}{KIMI_TRUST}")));
         assert!(kimi_process("kimi-code"));
         assert!(kimi_process("/usr/bin/kimi"));
         assert!(!kimi_process("codex"));

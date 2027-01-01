@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use fleet_api::harness::{claude_trust_dialog, profile};
+use fleet_api::harness::{claude_trust_dialog, codex_trust_dialog, profile};
 use fleet_api::screen::{Screen, ScreenState, bundled};
 use serde::Deserialize;
 
@@ -161,6 +161,32 @@ fn claude_asks_for_trust_on_each_captured_trust_dialog_and_on_no_other_screen() 
         };
         let rules = profile("claude").screen_rules().expect("rules");
         assert_eq!(rules.evaluate(&screen), None, "{other}");
+    }
+}
+
+#[test]
+fn codex_asks_for_trust_on_its_dialog_and_not_where_a_resumed_transcript_quotes_it() {
+    let shown = |name: &str| {
+        let (_, _, text) = FIXTURES
+            .iter()
+            .find(|(h, n, _)| *h == "codex" && *n == name)
+            .expect("fixture");
+        toml::from_str::<Fixture>(text).expect("fixture").text
+    };
+    let dialog = shown("trust");
+    for (_, name, text) in FIXTURES.iter().filter(|(h, ..)| *h == "codex") {
+        let f: Fixture = toml::from_str(text).expect("fixture");
+        assert_eq!(
+            codex_trust_dialog(&f.text),
+            f.rule == "codex/trust",
+            "{name}"
+        );
+        if f.rule == "codex/composer" || f.rule == "codex/spinner" {
+            let resumed = format!("{dialog}{}", f.text);
+            assert!(!codex_trust_dialog(&resumed), "quoted above {name}");
+            let started = format!("{}{dialog}", f.text);
+            assert!(codex_trust_dialog(&started), "asked below {name}");
+        }
     }
 }
 
