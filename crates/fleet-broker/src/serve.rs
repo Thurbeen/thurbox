@@ -250,8 +250,8 @@ impl Broker {
             typed(grant::KIND, &object.spec).map_err(|e| refuse(e.to_string()))?;
         let status = grant::status_of(&object).map_err(|e| refuse(e.to_string()))?;
         let task = self.store.get(task::KIND, &spec.task.name);
-        grant::allows(&spec, &status, caller, &task, self.clock.now()).map_err(&refuse)?;
-        let service = self.services.find(&spec.service).map_err(&refuse)?.clone();
+        grant::allows(&spec, &status, caller, &task, self.clock.now()).map_err(refuse)?;
+        let service = self.services.find(&spec.service).map_err(refuse)?.clone();
         let wanted = self.wanted(name, &spec).map_err(refuse)?;
         Ok(Allowed {
             service,
