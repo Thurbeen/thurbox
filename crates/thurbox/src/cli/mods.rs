@@ -638,8 +638,7 @@ fn layout_fix(host: &crate::kernel::host::LuaHost, slot: &str) -> String {
     }
 }
 
-fn placement_hint(dir: &Path, file: &str) -> Option<String> {
-    let host = host_at(dir);
+fn placement_hint(host: &crate::kernel::host::LuaHost, file: &str) -> Option<String> {
     let index = host.mods.iter().position(|loaded| loaded.path == file)?;
     let loaded = &host.mods[index];
     if loaded.floats || loaded.decorates.is_some() {
@@ -651,7 +650,7 @@ fn placement_hint(dir: &Path, file: &str) -> Option<String> {
     if unplaced.contains(&loaded.slot) {
         return Some(format!(
             "nothing places slot {slot:?} yet — {}",
-            layout_fix(&host, &loaded.slot),
+            layout_fix(host, &loaded.slot),
             slot = loaded.slot
         ));
     }
@@ -726,9 +725,10 @@ fn install(src: &str, as_file: Option<&str>, pin: Option<&str>) -> Result<Comman
     let report = crate::kernel::packages::install(&dir, src, as_file, pin)?;
 
     let panes = delivered_panes(&dir, &report.file);
+    let host = host_at(&dir);
     let per_pane: Vec<Option<String>> = panes
         .iter()
-        .map(|pane| placement_hint(&dir, pane))
+        .map(|pane| placement_hint(&host, pane))
         .collect();
     let hint = per_pane.first().cloned().flatten();
     let hints: Vec<String> = per_pane.into_iter().flatten().collect();
@@ -746,7 +746,7 @@ fn install(src: &str, as_file: Option<&str>, pin: Option<&str>) -> Result<Comman
             panes[1..].join(", ")
         ));
     }
-    let capabilities = PaneCapabilities::of(&host_at(&dir), &panes);
+    let capabilities = PaneCapabilities::of(&host, &panes);
     for line in capabilities.lines() {
         human.push_str(&format!("\n  {line}"));
     }

@@ -25,6 +25,18 @@ pub struct Updates {
 
 impl Updates {
     pub fn start(features: &FeatureFlags, fleets: Vec<crate::fleet_link::FleetLink>) -> Self {
+        Self::start_with(features, fleets, crate::update::self_update::perform_update)
+    }
+
+    fn start_with(
+        features: &FeatureFlags,
+        fleets: Vec<crate::fleet_link::FleetLink>,
+        install: impl FnOnce(
+                crate::update::self_update::UpdateRequest,
+            ) -> Result<crate::update::self_update::UpdateOutcome, String>
+            + Send
+            + 'static,
+    ) -> Self {
         let mut updates = Self::default();
         if !features.version_check && !features.auto_update {
             return updates;
@@ -55,9 +67,7 @@ impl Updates {
         if features.auto_update {
             let tx = updates.sender();
             std::thread::spawn(move || {
-                match crate::update::self_update::perform_update(
-                    crate::update::self_update::UpdateRequest::AtStartup,
-                ) {
+                match install(crate::update::self_update::UpdateRequest::AtStartup) {
                     Ok(crate::update::self_update::UpdateOutcome::Updated {
                         to,
                         next_major,
@@ -142,7 +152,7 @@ mod tests {
                     continue;
                 }
                 let body = std::fs::read_to_string(&path).expect("read");
-                if body.contains("perform_update(") {
+                if body.contains("perform_update") {
                     offenders.push(rel);
                 }
             }
@@ -152,19 +162,6 @@ mod tests {
             offenders.is_empty(),
             "these install releases besides kernel::updates, which races it: {offenders:?}"
         );
-    }
-
-    #[test]
-    fn a_startup_asks_only_for_a_release_that_has_waited() {
-        let (code, _) = include_str!("updates.rs")
-            .split_once("#[cfg(test)]")
-            .expect("the tests follow the code");
-        let requests: Vec<&str> = code
-            .split("UpdateRequest::")
-            .skip(1)
-            .filter_map(|rest| rest.split(|c: char| !c.is_alphanumeric()).next())
-            .collect();
-        assert_eq!(requests, ["AtStartup"]);
     }
 
     use super::*;
@@ -184,6 +181,19 @@ mod tests {
         assert!(
             updates.channel.is_none(),
             "no worker may be started when neither switch is on"
+        );
+    }
+
+    #[test]
+    fn a_startup_asks_only_for_a_release_that_has_waited() {
+        let (asked, requests) = channel();
+        Updates::start_with(&features(false, true), Vec::new(), move |request| {
+            asked.send(request).expect("the test waits");
+            Err("installs nothing in a test".into())
+        });
+        assert_eq!(
+            requests.iter().collect::<Vec<_>>(),
+            [crate::update::self_update::UpdateRequest::AtStartup]
         );
     }
 
