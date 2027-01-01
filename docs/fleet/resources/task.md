@@ -491,6 +491,7 @@ fleet result design-305 --generation 1 --outcome shipped \
   --output prUrl='"https://example.test/pr/1"'
 fleet delete task design-305         # release the session, archive the Task, then remove
 fleet delete task design-305 --now   # the same, but end a busy session at once
+fleet delete task design-305 --if-unchanged 1042  # only while its resourceVersion is still 1042
 fleet archive list                   # the deleted Tasks Fleet kept
 fleet archive get design-305         # one of them, with its own Board events, as JSON
 fleet reconcile                      # run the controller under the lease

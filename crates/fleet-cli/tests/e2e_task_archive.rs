@@ -44,6 +44,70 @@ fn delete_and_release(env: &Env) {
 }
 
 #[test]
+fn a_delete_if_unchanged_keeps_a_task_that_got_a_message_since_it_was_read() {
+    let env = session_env("delete-if-unchanged");
+    let version = |env: &Env| env.get("t1")["metadata"]["resourceVersion"].to_string();
+    let seen = version(&env);
+    env.fleet(&["send", "t1", "One more thing."]).ok();
+
+    env.fleet(&["delete", "task", "t1", "--if-unchanged", &seen])
+        .code(5)
+        .stderr_has("Task/t1")
+        .stderr_has("read the resource again and decide whether the command still applies");
+    assert!(env.get("t1")["metadata"]["deletionTimestamp"].is_null());
+    env.reconcile().ok();
+    let session = env.host().session(&env.session_key("t1")).unwrap();
+    let texts = session.expect("a session").texts;
+    assert_eq!(texts.last().expect("a message"), "One more thing.");
+
+    env.fleet(&["delete", "task", "t1", "--if-unchanged", &version(&env)])
+        .ok()
+        .stdout_has("marked for deletion");
+    env.fleet(&["send", "t1", "Too late."])
+        .code(1)
+        .stderr_has("being deleted");
+}
+
+#[test]
+fn a_delete_if_unchanged_keeps_a_board_that_got_an_event_and_a_task_made_again() {
+    let env = session_env("delete-if-unchanged-others");
+    let board = json!({"apiVersion": "fleet/v1alpha1", "kind": "Board",
+        "metadata": {"name": "ci"}, "spec": {}});
+    env.apply(board).ok();
+    let read = env.fleet(&["get", "board", "ci"]).ok().json();
+    let seen = read["metadata"]["resourceVersion"].to_string();
+    env.fleet(&[
+        "event", "publish", "--board", "ci", "--type", "a", "--data", "{}",
+    ])
+    .ok();
+    env.fleet(&["delete", "board", "ci", "--if-unchanged", &seen])
+        .code(5);
+    let read = env.fleet(&["get", "board", "ci"]).ok().json();
+    let seen = read["metadata"]["resourceVersion"].to_string();
+    env.fleet(&["delete", "board", "ci", "--if-unchanged", &seen])
+        .ok();
+    env.fleet(&["get", "board", "ci"]).code(3);
+
+    let seen = env.get("t1")["metadata"]["resourceVersion"].to_string();
+    delete_and_release(&env);
+    env.apply(support::task("t1", true)).ok();
+    env.fleet(&["delete", "task", "t1", "--if-unchanged", &seen])
+        .code(5);
+    assert!(env.get("t1")["metadata"]["deletionTimestamp"].is_null());
+}
+
+#[test]
+fn a_delete_if_unchanged_does_not_go_with_now() {
+    let env = session_env("delete-if-unchanged-now");
+    env.fleet(&["delete", "--help"])
+        .ok()
+        .stdout_has("--if-unchanged <RESOURCE_VERSION>");
+    env.fleet(&["delete", "task", "t1", "--now", "--if-unchanged", "1"])
+        .code(2);
+    assert!(env.get("t1")["metadata"]["deletionTimestamp"].is_null());
+}
+
+#[test]
 fn a_deleted_task_is_archived_with_its_own_events_and_read_back() {
     let env = session_env("archive-delete");
     let uid = env.get("t1")["metadata"]["uid"].clone();

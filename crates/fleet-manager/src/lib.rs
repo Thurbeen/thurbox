@@ -48,9 +48,9 @@ pub use grant_verbs::{AccessRequest, allow_grant, ask_grant, end_grant, refuse_g
 pub use verbs::{
     AmendRequest, Amended, ApplyOutcome, DeclareOutcome, Declared, Message, Received, Refusal,
     Resolution, ResultOutcome, Sent, amend, apply, apply_change_request, apply_conversation, beat,
-    conversation_name, declare, declare_change_request, delete, delete_task_now, derived_name,
-    ensure_listeners, fetch_file, keep_alive, label, list_events, pause, publish_event, receive,
-    record_result, refuse_new_secrets, resolve_inbox, restart, send, wake,
+    conversation_name, declare, declare_change_request, delete, delete_task_now, delete_unchanged,
+    derived_name, ensure_listeners, fetch_file, keep_alive, label, list_events, pause,
+    publish_event, receive, record_result, refuse_new_secrets, resolve_inbox, restart, send, wake,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
