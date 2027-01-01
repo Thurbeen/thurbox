@@ -2407,6 +2407,104 @@ fn a_release_that_is_tried_again_keeps_the_staged_work_once() {
 }
 
 #[test]
+fn a_release_keeps_the_commits_that_a_stopped_rebase_has_not_replayed() {
+    let mut lost = Vec::new();
+    for backend in ["--merge", "--apply"] {
+        let s = Sandbox::new();
+        let (tree, source) = worktree_of_a_bare(&s, "k.a1");
+        git(&tree, &["checkout", "-q", "--detach"]);
+        fs::write(tree.join("README"), "detached").expect("README");
+        git(&tree, &["commit", "-q", "-a", "-m", "first"]);
+        let last = commit(&tree, "second");
+        git(&tree, &["checkout", "-q", "k.a1"]);
+        fs::write(tree.join("README"), "mine").expect("README");
+        git(&tree, &["commit", "-q", "-a", "-m", "mine"]);
+        git(&tree, &["checkout", "-q", "--detach", &last]);
+        assert!(!try_git(&tree, &["rebase", backend, "k.a1"]), "{backend}");
+
+        release(&s.cfg, "k.a1").expect("release");
+
+        if !reaches(&source, "refs/fleet/preserved/k.a1/app", &last) {
+            lost.push(backend);
+        }
+    }
+    assert_eq!(lost, Vec::<&str>::new());
+}
+
+fn commits_that_no_branch_names(tree: &Path) -> (String, String) {
+    git(tree, &["checkout", "-q", "--detach"]);
+    fs::write(tree.join("README"), "detached").expect("README");
+    git(tree, &["commit", "-q", "-a", "-m", "first"]);
+    let first = git(tree, &["rev-parse", "HEAD"]);
+    let last = commit(tree, "second");
+    git(tree, &["checkout", "-q", "k.a1"]);
+    fs::write(tree.join("README"), "mine").expect("README");
+    git(tree, &["commit", "-q", "-a", "-m", "mine"]);
+    (first, last)
+}
+
+#[test]
+fn a_release_keeps_the_commits_that_a_stopped_command_works_on() {
+    let mut lost = Vec::new();
+    for stop in ["merge", "cherry-pick", "cherry-pick of several", "revert"] {
+        let s = Sandbox::new();
+        let (tree, source) = worktree_of_a_bare(&s, "k.a1");
+        let (first, last) = commits_that_no_branch_names(&tree);
+        let (args, wanted) = match stop {
+            "merge" => (vec!["merge", last.as_str()], &last),
+            "cherry-pick" => (vec!["cherry-pick", first.as_str()], &first),
+            "revert" => (vec!["revert", "--no-edit", first.as_str()], &first),
+            _ => (vec!["cherry-pick", first.as_str(), last.as_str()], &last),
+        };
+        assert!(!try_git(&tree, &args), "{stop}");
+
+        release(&s.cfg, "k.a1").expect("release");
+
+        if !reaches(&source, "refs/fleet/preserved/k.a1/app", wanted) {
+            lost.push(stop);
+        }
+    }
+    assert_eq!(lost, Vec::<&str>::new());
+}
+
+#[test]
+fn a_release_keeps_the_commits_that_a_bisect_started_from() {
+    let s = Sandbox::new();
+    let (tree, source) = worktree_of_a_bare(&s, "k.a1");
+    let (first, last) = commits_that_no_branch_names(&tree);
+    git(&tree, &["checkout", "-q", "--detach", &last]);
+    let third = commit(&tree, "third");
+    git(&tree, &["bisect", "start", &last, "origin/main"]);
+    assert_eq!(git(&tree, &["rev-parse", "HEAD"]), first);
+
+    release(&s.cfg, "k.a1").expect("release");
+
+    assert!(reaches(&source, "refs/fleet/preserved/k.a1/app", &third));
+}
+
+#[test]
+fn a_release_keeps_the_commits_that_the_refs_of_one_worktree_name() {
+    for name in [
+        "refs/worktree/mine",
+        "refs/rewritten/side",
+        "refs/bisect/bad",
+    ] {
+        let s = Sandbox::new();
+        let (tree, source) = worktree_of_a_bare(&s, "k.a1");
+        let (first, last) = commits_that_no_branch_names(&tree);
+        git(&tree, &["update-ref", name, &last]);
+        git(&tree, &["update-ref", "refs/worktree/earlier", &first]);
+
+        release(&s.cfg, "k.a1").expect("release");
+
+        let kept = "refs/fleet/preserved/k.a1/app";
+        assert!(reaches(&source, kept, &last), "{name}");
+        let parents = git(&source, &["log", "-1", "--format=%P", kept]);
+        assert!(!parents.contains(&first), "{name}");
+    }
+}
+
+#[test]
 fn a_folder_whose_git_file_names_nothing_is_kept_as_files() {
     let s = Sandbox::new();
     let (tree, source) = worktree_of_a_bare(&s, "k.a1");

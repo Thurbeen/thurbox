@@ -864,6 +864,11 @@ are. Its layout:
     holds;
   - the changes that a stopped `rebase --autostash` or `merge --autostash`
     put away;
+  - the commits that a stopped command works on: those a rebase has not
+    replayed yet, and the ones a merge, a cherry-pick or a revert names, also
+    the later ones of several;
+  - the commit that a bisect started from, and the commits that the refs of
+    one worktree name (`refs/bisect`, `refs/rewritten` and `refs/worktree`);
   - the files, branches, tags and stashes of a repository inside the worktree,
     such as a submodule, also one that left the worktree, or a new repository,
     and of any other git worktree below
@@ -885,8 +890,11 @@ are. Its layout:
     `.git`.
 - Not kept: what git ignores, a separate clone in an ignored directory
   included; commits that only the reflog names, such as those a rebase
-  replaced; in a sparse checkout, an edit of a file marked `skip-worktree`;
-  the large files that
+  replaced, and those that only `ORIG_HEAD` names; the patches that a stopped
+  `git am` has not applied yet; a commit that a person wrote into the list of
+  a stopped rebase, when nothing else names it; the lists, messages and
+  answers of a stopped command; in a sparse checkout, an edit of a file marked
+  `skip-worktree` that `git status` does not show; the large files that
   Git LFS stores in a nested clone, of which the pointers are kept; a worktree
   whose folder was deleted before the release, except its branches; what is
   behind a link that leads out of the key's directory, which stays where it

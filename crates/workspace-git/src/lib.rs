@@ -1087,7 +1087,7 @@ fn named_dir(repository: &Path, name: &str) -> Result<PathBuf, String> {
 }
 
 fn unkept_commits(tree: &Path, stays: bool) -> Result<Vec<String>, String> {
-    let mut tips = put_away_changes(tree)?;
+    let mut tips = commits_of_stopped_commands(tree)?;
     if stays {
         if git(tree, &["symbolic-ref", "-q", "HEAD"], &[]).is_err() {
             tips.extend(verify(tree, "HEAD"));
@@ -1129,16 +1129,39 @@ fn unkept_commits(tree: &Path, stays: bool) -> Result<Vec<String>, String> {
     Ok(unkept)
 }
 
-fn put_away_changes(tree: &Path) -> Result<Vec<String>, String> {
+fn commits_of_stopped_commands(tree: &Path) -> Result<Vec<String>, String> {
+    let git_dir = git_dir(tree)?;
     let mut commits = Vec::new();
+    for name in ["MERGE_AUTOSTASH", "CHERRY_PICK_HEAD", "REVERT_HEAD"] {
+        commits.extend(verify(tree, name));
+    }
     for name in [
         "rebase-merge/autostash",
+        "rebase-merge/orig-head",
         "rebase-apply/autostash",
-        "MERGE_AUTOSTASH",
+        "rebase-apply/orig-head",
+        "BISECT_START",
+        "MERGE_HEAD",
     ] {
-        let file = tree.join(git(tree, &["rev-parse", "--git-path", name], &[])?);
-        let commit = fs::read_to_string(file).unwrap_or(name.to_string());
-        commits.extend(verify(tree, commit.trim()));
+        let named = fs::read_to_string(git_dir.join(name)).unwrap_or_default();
+        commits.extend(named.lines().filter_map(|commit| verify(tree, commit)));
+    }
+    let own_refs = [
+        "for-each-ref",
+        "--format=%(refname)",
+        "refs/bisect",
+        "refs/rewritten",
+        "refs/worktree",
+    ];
+    let own_refs = git(tree, &own_refs, &[])?;
+    let mut others: Vec<String> = own_refs.lines().filter_map(|r| verify(tree, r)).collect();
+    let to_pick = fs::read_to_string(git_dir.join("sequencer/todo")).unwrap_or_default();
+    let to_pick = to_pick.lines().filter(|line| !line.starts_with('#'));
+    others.extend(to_pick.filter_map(|line| line.split(' ').nth(1).map(String::from)));
+    if !others.is_empty() {
+        let mut latest = vec!["merge-base", "--independent"];
+        latest.extend(others.iter().map(String::as_str));
+        commits.extend(git(tree, &latest, &[])?.lines().map(String::from));
     }
     Ok(commits)
 }
