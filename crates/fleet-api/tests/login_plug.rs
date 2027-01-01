@@ -114,7 +114,10 @@ fn the_last_report_says_whether_the_login_stopped_the_agent() {
 
 #[test]
 fn the_claude_profile_maps_stop_failure_by_error_type() {
-    let argv = Profiles::bundled().get("claude").launch(&[], None).unwrap();
+    let argv = Profiles::bundled()
+        .get("claude")
+        .launch(&[], None, &[])
+        .unwrap();
     let settings: serde_json::Value = serde_json::from_str(&argv[2]).unwrap();
     let failure = &settings["hooks"]["StopFailure"];
     assert_eq!(

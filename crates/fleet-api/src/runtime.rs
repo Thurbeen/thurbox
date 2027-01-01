@@ -93,7 +93,13 @@ pub trait Runtime {
     fn host(&self, host: &str) -> Observation<bool>;
     fn create_dir(&self, host: &str, dir: &str) -> Observation<Result<bool, String>>;
     fn remove_dir(&self, host: &str, dir: &str) -> Observation<Result<(), String>>;
-    fn workspace(&self, _host: &str, _key: &str, urls: &[String]) -> Observation<EffectOutcome> {
+    fn workspace(
+        &self,
+        _host: &str,
+        _key: &str,
+        urls: &[String],
+        _settings: &[String],
+    ) -> Observation<EffectOutcome> {
         Observation::Known(match urls.first() {
             Some(url) => EffectOutcome::Unsupported { url: url.clone() },
             None => EffectOutcome::Failed {
@@ -106,11 +112,13 @@ pub trait Runtime {
         host: &str,
         key: &str,
         urls: &[String],
+        settings: &[String],
     ) -> Observation<Option<crate::workspace::WorkspaceRef>> {
-        self.workspace(host, key, urls).map(|made| match made {
-            EffectOutcome::Materialized { workspace, .. } => Some(*workspace),
-            _ => None,
-        })
+        self.workspace(host, key, urls, settings)
+            .map(|made| match made {
+                EffectOutcome::Materialized { workspace, .. } => Some(*workspace),
+                _ => None,
+            })
     }
     fn release_workspace(
         &self,

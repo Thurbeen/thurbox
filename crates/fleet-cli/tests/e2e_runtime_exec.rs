@@ -2349,7 +2349,9 @@ case "$*" in
   *)
     printf '\033[H\033[J\n  Folder access\n  ~/t1\n\n  Trust this folder? Codex can read files here.\n\n'
     printf '\342\200\272 1. Trust and continue\n  2. Quit\n\n  enter continue \302\267 esc quit'
-    printf '\033[3A\r\033[1C' ;;
+    printf '\033[3A\r\033[1C'
+    ( until [ -e "$PWD/trusted" ]; do sleep 0.1; done
+      composer "~/t1" "  gpt-6-astra default · ~/t1" 2 ) & ;;
 esac
 while IFS= read -r line; do
   line=$(printf '%s' "$line" | tr -d '\033' | sed 's/\[20[01]~//g')
@@ -2357,6 +2359,328 @@ while IFS= read -r line; do
   fleet signal idle "{\"type\":\"agent-turn-complete\",\"thread-id\":\"t9\",\"input-messages\":[\"$line\"]}"
 done
 "#;
+
+const AGENT_THAT_WAITS: &str = r#"#!/bin/sh
+{ printf '%s\n' "$@"; echo --; } >> "$PWD/argv.log"
+while IFS= read -r line; do :; done
+"#;
+
+fn interactive_task(name: &str) -> Value {
+    let mut task = support::task(name, true);
+    task["spec"]["brief"] = json!("");
+    task["spec"]["outputs"] = json!({});
+    task
+}
+
+struct SettingsRepo<'a> {
+    env: &'a Env,
+    src: PathBuf,
+}
+
+impl SettingsRepo<'_> {
+    fn settings(&self, text: &str) {
+        for folder in [".codex", ".pi", "shared"] {
+            fs::create_dir_all(self.src.join(folder)).expect("settings folder");
+        }
+        fs::write(self.src.join(".codex/config.toml"), text).expect("codex settings");
+        fs::write(self.src.join(".pi/settings.json"), text).expect("pi settings");
+        self.commit();
+    }
+
+    fn write(&self, file: &str, text: &str) {
+        fs::write(self.src.join(file), text).expect("file");
+        self.commit();
+    }
+
+    fn commit(&self) {
+        git(&self.src, &["add", "-A"]);
+        git(&self.src, &["commit", "-q", "-m", "change"]);
+    }
+
+    fn launched(&self, launches: &[(&str, &str)]) -> Vec<String> {
+        let name = |n: usize| format!("t{}", n + 1);
+        let tasks = launches.iter().enumerate().map(|(n, (harness, branch))| {
+            let mut task = interactive_task(&name(n));
+            task["spec"]["harness"] = json!(harness);
+            task["spec"]["env"] = json!({"CODEX_MANAGED_BY_NPM": "1"});
+            task["spec"]["workspace"] =
+                json!([format!("git+file://{}?branch={branch}", self.src.display())]);
+            task
+        });
+        self.env.apply(json!(tasks.collect::<Vec<_>>())).ok();
+        let started = |n: usize| starts(&workspace_dir(self.env, &name(n))).pop();
+        reconcile_until(self.env, "started", |_| {
+            (0..launches.len()).all(|n| started(n).is_some())
+        });
+        (0..launches.len())
+            .map(|n| started(n).unwrap().join(" "))
+            .collect()
+    }
+}
+
+fn workspace_dir(env: &Env, task: &str) -> PathBuf {
+    let dir = env.get(task)["status"]["workspace"]["dirs"][0].clone();
+    PathBuf::from(dir.as_str().unwrap_or_default())
+}
+
+fn with_settings_branches(name: &str, check: impl Fn(&SettingsRepo)) {
+    let (Some(program), Some(_)) = (runtime_mux(), tmux()) else {
+        return;
+    };
+    let sockets = Sockets::new(name);
+    let mut env = mux_env(&format!("runtime-mux-{name}"), &program, &sockets);
+    env.set_var("RUNTIME_MUX_CONFIG", &mux_config(&env).to_string_lossy());
+    stand_in(&mut env, "codex", "codex", AGENT_THAT_WAITS);
+    fs::copy(env.root.join("codex.sh"), env.root.join("pi.sh")).expect("pi body");
+    fs::write(
+        env.root.join("bin/pi"),
+        fs::read_to_string(env.root.join("bin/codex"))
+            .expect("launcher")
+            .replace("codex.sh", "pi.sh"),
+    )
+    .expect("pi launcher");
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(env.root.join("bin/pi"), fs::Permissions::from_mode(0o755)).expect("chmod");
+    let src = env.root.join("src");
+    fs::create_dir_all(&src).expect("source");
+    git(&src, &["init", "-q", "-b", "main"]);
+    let repo = SettingsRepo { env: &env, src };
+    repo.write("README", "first");
+    git(&repo.src, &["branch", "no-settings"]);
+    repo.settings("model = 'a'");
+    git(&repo.src, &["branch", "behind-main"]);
+    git(&repo.src, &["checkout", "-q", "-b", "changes"]);
+    repo.settings("model = 'changed'");
+    git(&repo.src, &["checkout", "-q", "main"]);
+    git(&repo.src, &["checkout", "-q", "-b", "other-case"]);
+    fs::create_dir_all(repo.src.join(".CODEX")).expect("folder");
+    repo.write(".CODEX/config.toml", "model = 'changed'");
+    git(&repo.src, &["checkout", "-q", "main"]);
+    repo.settings("model = 'b'");
+    git(&repo.src, &["checkout", "-q", "-b", "ordinary"]);
+    repo.write("README", "second");
+    git(&repo.src, &["checkout", "-q", "main"]);
+    git(&repo.src, &["branch", "changes-for-pi", "changes"]);
+
+    check(&repo);
+}
+
+#[test]
+fn an_agent_is_told_to_trust_a_worktree_whose_branch_changed_none_of_its_settings() {
+    with_settings_branches("settings-same", |repo| {
+        let branches = ["no-settings", "behind-main", "ordinary", "brand-new"];
+        let mut launches = branches.map(|branch| ("codex", branch)).to_vec();
+        launches.push(("pi", "for-pi"));
+        let argv = repo.launched(&launches);
+
+        for (branch, argv) in branches.iter().zip(&argv) {
+            assert!(argv.contains("trust_level"), "{branch}: {argv}");
+        }
+        assert!(argv[4].ends_with("--approve"), "{}", argv[4]);
+    });
+}
+
+#[test]
+fn an_agent_is_not_told_to_trust_a_worktree_whose_branch_changed_its_settings() {
+    with_settings_branches("settings-changed", |repo| {
+        let argv = repo.launched(&[
+            ("codex", "changes"),
+            ("codex", "other-case"),
+            ("pi", "changes-for-pi"),
+        ]);
+
+        assert!(!argv[0].contains("trust_level"), "{}", argv[0]);
+        assert!(!argv[1].contains("trust_level"), "{}", argv[1]);
+        assert!(argv[2].ends_with("--no-approve"), "{}", argv[2]);
+    });
+}
+
+#[test]
+fn an_agents_settings_that_link_elsewhere_count_with_what_they_link_to() {
+    let (Some(program), Some(_)) = (runtime_mux(), tmux()) else {
+        return;
+    };
+    let sockets = Sockets::new("settings-link");
+    let mut env = mux_env("runtime-mux-settings-link", &program, &sockets);
+    env.set_var("RUNTIME_MUX_CONFIG", &mux_config(&env).to_string_lossy());
+    stand_in(&mut env, "codex", "codex", AGENT_THAT_WAITS);
+    let src = env.root.join("src");
+    fs::create_dir_all(src.join("shared")).expect("source");
+    git(&src, &["init", "-q", "-b", "main"]);
+    fs::create_dir_all(src.join("deeper")).expect("source");
+    std::os::unix::fs::symlink("shared", src.join(".codex")).expect("link");
+    std::os::unix::fs::symlink("../deeper", src.join("shared/more")).expect("link");
+    let repo = SettingsRepo { env: &env, src };
+    repo.write("shared/config.toml", "model = 'a'");
+    git(&repo.src, &["checkout", "-q", "-b", "changes"]);
+    repo.write("shared/config.toml", "model = 'changed'");
+    git(&repo.src, &["checkout", "-q", "main"]);
+    git(&repo.src, &["checkout", "-q", "-b", "changes-deeper"]);
+    repo.write("deeper/config.toml", "model = 'changed'");
+    git(&repo.src, &["checkout", "-q", "main"]);
+
+    let argv = repo.launched(&[
+        ("codex", "brand-new"),
+        ("codex", "changes"),
+        ("codex", "changes-deeper"),
+    ]);
+
+    assert!(argv[0].contains("trust_level"), "{}", argv[0]);
+    assert!(!argv[1].contains("trust_level"), "{}", argv[1]);
+    assert!(!argv[2].contains("trust_level"), "{}", argv[2]);
+}
+
+#[test]
+fn settings_that_link_to_the_top_of_the_repository_count_with_every_file() {
+    let (Some(program), Some(_)) = (runtime_mux(), tmux()) else {
+        return;
+    };
+    let sockets = Sockets::new("settings-top");
+    let mut env = mux_env("runtime-mux-settings-top", &program, &sockets);
+    env.set_var("RUNTIME_MUX_CONFIG", &mux_config(&env).to_string_lossy());
+    stand_in(&mut env, "codex", "codex", AGENT_THAT_WAITS);
+    let src = env.root.join("src");
+    fs::create_dir_all(&src).expect("source");
+    git(&src, &["init", "-q", "-b", "main"]);
+    std::os::unix::fs::symlink(".", src.join(".codex")).expect("link");
+    let repo = SettingsRepo { env: &env, src };
+    repo.write("config.toml", "model = 'a'");
+    git(&repo.src, &["checkout", "-q", "-b", "changes"]);
+    repo.write("config.toml", "model = 'changed'");
+    git(&repo.src, &["checkout", "-q", "main"]);
+
+    let argv = repo.launched(&[("codex", "brand-new"), ("codex", "changes")]);
+
+    assert!(argv[0].contains("trust_level"), "{}", argv[0]);
+    assert!(!argv[1].contains("trust_level"), "{}", argv[1]);
+}
+
+#[test]
+fn a_new_branch_of_a_checkout_with_no_remote_brings_the_settings_of_that_checkout() {
+    let (Some(program), Some(_)) = (runtime_mux(), tmux()) else {
+        return;
+    };
+    let sockets = Sockets::new("settings-local");
+    let mut env = mux_env("runtime-mux-settings-local", &program, &sockets);
+    env.set_var("RUNTIME_MUX_CONFIG", &mux_config(&env).to_string_lossy());
+    stand_in(&mut env, "codex", "codex", AGENT_THAT_WAITS);
+    let src = env.root.join("src");
+    fs::create_dir_all(&src).expect("source");
+    git(&src, &["init", "-q", "-b", "main"]);
+    let repo = SettingsRepo { env: &env, src };
+    repo.write("README", "first");
+    git(&repo.src, &["checkout", "-q", "-b", "develop"]);
+    repo.settings("model = 'a'");
+
+    let argv = repo.launched(&[("codex", "brand-new")]);
+
+    assert!(argv[0].contains("trust_level"), "{}", argv[0]);
+}
+
+#[test]
+fn a_task_records_which_settings_its_branch_changed_from_the_main_branch_of_origin() {
+    with_settings_branches("settings-origin", |repo| {
+        let clone = repo.env.root.join("clone");
+        git(&repo.src, &["clone", "-q", ".", clone.to_str().unwrap()]);
+        git(&clone, &["branch", "-q", "changes", "origin/changes"]);
+        repo.settings("model = 'newest'");
+        git(&clone, &["fetch", "-q", "origin"]);
+        git(&clone, &["branch", "-q", "from-origin", "origin/main"]);
+        let clone = SettingsRepo {
+            env: repo.env,
+            src: clone,
+        };
+
+        let argv = clone.launched(&[("codex", "changes"), ("codex", "from-origin")]);
+
+        assert!(!argv[0].contains("trust_level"), "{}", argv[0]);
+        assert!(argv[1].contains("trust_level"), "{}", argv[1]);
+        let changed =
+            |task: &str| repo.env.get(task)["status"]["workspace"]["changedSettings"].clone();
+        assert_eq!(changed("t1"), json!([".codex"]));
+        assert_eq!(changed("t2"), Value::Null);
+    });
+}
+
+#[test]
+fn a_bare_repository_is_compared_with_its_own_main_branch() {
+    with_settings_branches("settings-bare", |repo| {
+        let bare = repo.env.root.join("bare.git");
+        git(
+            &repo.src,
+            &["clone", "-q", "--bare", ".", bare.to_str().unwrap()],
+        );
+        let bare = SettingsRepo {
+            env: repo.env,
+            src: bare,
+        };
+
+        let argv = bare.launched(&[("codex", "changes"), ("codex", "ordinary")]);
+
+        assert!(!argv[0].contains("trust_level"), "{}", argv[0]);
+        assert!(argv[1].contains("trust_level"), "{}", argv[1]);
+    });
+}
+
+#[test]
+fn a_restarted_agent_keeps_the_arguments_that_its_changed_settings_gave_it() {
+    with_settings_branches("settings-restart", |repo| {
+        let first = repo.launched(&[("codex", "changes")]);
+        let work = workspace_dir(repo.env, "t1");
+
+        repo.env.fleet(&["restart", "t1"]).ok();
+        reconcile_until(repo.env, "started again", |_| starts(&work).len() == 2);
+
+        let again = starts(&work).pop().unwrap().join(" ");
+        assert!(!again.contains("trust_level"), "{again}");
+        assert_eq!(again, first[0]);
+    });
+}
+
+#[test]
+fn a_message_to_an_interactive_codex_that_asks_for_trust_arrives_after_the_answer() {
+    with_settings_branches("settings-message", |repo| {
+        let env = repo.env;
+        fs::write(env.root.join("codex.sh"), logged_in(CODEX)).expect("harness");
+        repo.launched(&[("codex", "changes")]);
+        let work = workspace_dir(env, "t1");
+        fs::write(work.join("started"), "").expect("started");
+        let status = || env.get("t1")["status"].clone();
+        let reason = |type_: &str| {
+            status()["conditions"]
+                .as_array()
+                .and_then(|cs| {
+                    cs.iter()
+                        .find(|c| c["type"] == type_ && c["status"] == "True")
+                })
+                .map(|c| c["reason"].clone())
+        };
+        reconcile_until(env, "the trust dialog raises attention", |_| {
+            reason("NeedsAttention") == Some(json!("WorkspaceUntrusted"))
+        });
+        reconcile_until(env, "the dialog's rule gives the state", |_| {
+            status()["activity"]["rule"] == "codex/trust"
+        });
+
+        env.fleet(&["send", "t1", "are you there?"]).ok();
+        for _ in 0..3 {
+            env.reconcile().ok();
+        }
+        assert!(!work.join("typed.log").exists(), "nothing is typed");
+        assert_eq!(reason("MessageHeld"), Some(json!("DialogOpen")));
+
+        fs::write(work.join("trusted"), "").expect("the person answers");
+        reconcile_until(env, "the message delivered", |_| {
+            status()["deliveries"]["receipts"]
+                .as_array()
+                .is_some_and(|r| !r.is_empty())
+        });
+        let typed = fs::read_to_string(work.join("typed.log")).unwrap_or_default();
+        assert_eq!(typed, "are you there?\n");
+        assert_eq!(reason("MessageHeld"), None);
+        assert_eq!(reason("NeedsAttention"), None);
+    });
+}
 
 const CODEX_WITHOUT_TRUST: &str = r#"name = "codex-asks"
 program = "codex"

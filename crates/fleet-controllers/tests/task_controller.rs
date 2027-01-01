@@ -1740,6 +1740,119 @@ fn a_brief_held_for_trust_holds_the_inbox_with_it() {
     }
 }
 
+#[test]
+fn an_interactive_agent_that_asks_for_trust_raises_attention_and_holds_the_inbox() {
+    const KEY: &str = "task/t/u7/send/1";
+    let untrusted = || {
+        Some(Observation::Known(WorkspaceTrust::Untrusted {
+            gap: TrustGap::Unsupported,
+            why: "trust it once".into(),
+        }))
+    };
+    let obs = |trust| Observations {
+        ready: Some(Observation::Known(true)),
+        workspace_trust: trust,
+        ..pause_obs(working(), Observation::Known(false))
+    };
+
+    let (plan, st) = run(&interactive(|_| {}), obs(untrusted()));
+    assert!(plan.effects.is_empty());
+    assert_eq!(cond(&st, "WorkspaceTrusted").reason, "Unsupported");
+    let asks = cond(&st, "NeedsAttention");
+    assert_eq!(asks.reason, "WorkspaceUntrusted");
+    assert!(
+        asks.message.contains("terminal of Task t") && !asks.message.contains("brief"),
+        "{asks:?}"
+    );
+    assert!(st.conditions.iter().all(|c| c.type_ != "MessageHeld"));
+    assert_eq!(st.not_before, None, "asked again on the next pass");
+
+    let waiting = interactive(|st| st.inbox = vec![entry(KEY)]);
+    let (plan, st) = run(&waiting, obs(untrusted()));
+    assert!(plan.effects.is_empty(), "nothing is typed into the dialog");
+    assert_eq!(cond(&st, "MessageHeld").status, ConditionStatus::True);
+    assert_eq!(cond(&st, "MessageHeld").reason, "DialogOpen");
+    assert!(st.delivery_attempts.is_empty() && st.inbox.len() == 1);
+
+    let answered = with_status(&waiting, &st);
+    let (plan, st) = run(&answered, obs(trusted()));
+    assert_eq!(plan.effects.len(), 1, "{plan:#?}");
+    assert_eq!(plan.effects[0].key, KEY);
+    assert!(after_dialog(&plan));
+    assert_eq!(cond(&st, "NeedsAttention").status, ConditionStatus::False);
+    assert_eq!(cond(&st, "WorkspaceTrusted").status, ConditionStatus::True);
+}
+
+#[test]
+fn an_interactive_agent_that_asks_for_trust_is_still_paused_on_request() {
+    let obj = interactive(|st| st.pause_requested_at = Some(NOW - 5));
+    let (plan, _) = run(
+        &obj,
+        Observations {
+            workspace_trust: Some(Observation::Known(WorkspaceTrust::Untrusted {
+                gap: TrustGap::Unsupported,
+                why: "trust it once".into(),
+            })),
+            ..pause_obs(working(), Observation::Known(false))
+        },
+    );
+    assert_eq!(plan.effects.len(), 1, "{plan:#?}");
+    assert_eq!(plan.effects[0].action, Action::Pause { session: session() });
+}
+
+#[test]
+fn a_screen_without_a_dialog_ends_the_attention_for_trust() {
+    let mut asks = interactive(|_| {});
+    asks.spec["harness"] = json!("codex");
+    let (_, st) = run(
+        &asks,
+        Observations {
+            workspace_trust: Some(Observation::Known(WorkspaceTrust::Untrusted {
+                gap: TrustGap::Unsupported,
+                why: "trust it once".into(),
+            })),
+            ..pause_obs(working(), Observation::Known(false))
+        },
+    );
+    assert_eq!(cond(&st, "NeedsAttention").reason, "WorkspaceUntrusted");
+    let asked = with_status(&asks, &st);
+    let after = |text: &str| {
+        let (_, st) = run(
+            &asked,
+            Observations {
+                ready: Some(Observation::unknown("no report yet")),
+                workspace_trust: Some(Observation::unknown("no report yet")),
+                screen: Some(Observation::Known(Some(fleet_api::screen::Screen {
+                    text: text.into(),
+                    title: "codex".into(),
+                }))),
+                ..pause_obs(working(), Observation::Known(false))
+            },
+        );
+        cond(&st, "NeedsAttention").status
+    };
+    assert_eq!(
+        after("› Ask Codex to do anything\n  ? for shortcuts"),
+        ConditionStatus::False
+    );
+    assert_eq!(after("loading"), ConditionStatus::True);
+}
+
+#[test]
+fn an_interactive_agent_whose_trust_is_unknown_still_gets_its_messages() {
+    let obj = interactive(|st| st.inbox = vec![entry("task/t/u7/send/1")]);
+    let (plan, st) = run(
+        &obj,
+        Observations {
+            ready: Some(Observation::Known(true)),
+            workspace_trust: Some(Observation::unknown("unreadable")),
+            ..pause_obs(working(), Observation::Known(false))
+        },
+    );
+    assert_eq!(plan.effects.len(), 1, "{plan:#?}");
+    assert!(st.conditions.iter().all(|c| c.type_ != "NeedsAttention"));
+}
+
 fn lost_obs(lost: bool) -> Observations {
     Observations {
         find: live(),

@@ -67,6 +67,10 @@ pub struct TrustSpec {
     pub mode: Trust,
     #[serde(default)]
     pub args: Vec<String>,
+    #[serde(default)]
+    pub settings: Vec<String>,
+    #[serde(default)]
+    pub changed_args: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -401,6 +405,11 @@ pub fn parse(text: &str) -> Result<Profile, String> {
     if p.trust.mode == Trust::LaunchOverride && p.trust.args.is_empty() {
         return Err("trust mode launch-override needs trust.args".into());
     }
+    if let Some(bad) = p.trust.settings.iter().find(|s| !is_folder_name(s)) {
+        return Err(format!(
+            "trust.settings {bad:?}: name one folder at the root of the workspace"
+        ));
+    }
     if let Some(name) = &p.screen.rules
         && crate::screen::rules(name).is_none()
     {
@@ -603,6 +612,10 @@ impl Profile {
         self.trust.mode
     }
 
+    pub fn settings_folders(&self) -> Vec<String> {
+        self.trust.settings.clone()
+    }
+
     pub fn screen_rules(&self) -> Option<&'static crate::screen::Rules> {
         crate::screen::rules(self.screen.rules.as_deref().unwrap_or(&self.name))
     }
@@ -611,29 +624,39 @@ impl Profile {
         self.launch.args.clone()
     }
 
-    pub fn trust_args(&self, root: &str) -> Result<Vec<String>, String> {
+    pub fn trust_args(
+        &self,
+        root: &str,
+        changed_settings: &[String],
+    ) -> Result<Vec<String>, String> {
         if self.trust.mode != Trust::LaunchOverride {
             return Ok(Vec::new());
         }
         let escaped = escape_root(root)
             .ok_or_else(|| format!("cannot name {root:?} in a {} trust override", self.name))?;
-        Ok(self
+        let asks = self
             .trust
-            .args
+            .settings
             .iter()
-            .map(|a| a.replace("{root}", &escaped))
-            .collect())
+            .any(|settings| changed_settings.contains(settings));
+        let args = if asks {
+            &self.trust.changed_args
+        } else {
+            &self.trust.args
+        };
+        Ok(args.iter().map(|a| a.replace("{root}", &escaped)).collect())
     }
 
     pub fn launch(
         &self,
         extra_dirs: &[String],
         trust_root: Option<&str>,
+        changed_settings: &[String],
     ) -> Result<Vec<String>, String> {
         let mut argv = vec![self.program.clone()];
         argv.extend(self.hook_args());
         if let Some(root) = trust_root {
-            argv.extend(self.trust_args(root)?);
+            argv.extend(self.trust_args(root, changed_settings)?);
         }
         if let Some(flag) = &self.launch.add_dir {
             for d in extra_dirs {
@@ -739,6 +762,10 @@ fn percent_encode(value: &str) -> String {
         .collect()
 }
 
+fn is_folder_name(name: &str) -> bool {
+    !matches!(name, "" | "." | "..") && !name.contains(['/', '\\', ':']) && !name.contains('\0')
+}
+
 fn escape_root(root: &str) -> Option<String> {
     if root.chars().any(char::is_control) {
         return None;
@@ -747,7 +774,7 @@ fn escape_root(root: &str) -> Option<String> {
 }
 
 pub fn codex_override(root: &str) -> Result<String, String> {
-    let args = Profiles::bundled().get("codex").trust_args(root)?;
+    let args = Profiles::bundled().get("codex").trust_args(root, &[])?;
     Ok(args.last().cloned().unwrap_or_default())
 }
 
@@ -1212,7 +1239,7 @@ mod tests {
     #[test]
     fn each_profile_launches_with_its_hooks_trust_and_directories() {
         let claude = profile("claude-code")
-            .launch(&["/w/docs".into()], Some("/w/app"))
+            .launch(&["/w/docs".into()], Some("/w/app"), &[])
             .unwrap();
         assert_eq!(claude[0], "claude");
         assert_eq!(claude[1], "--settings");
@@ -1242,7 +1269,7 @@ mod tests {
         let resumed = profile("claude").resume(&claude, Some("c1"));
         assert_eq!(resumed.iter().filter(|a| *a == "--settings").count(), 1);
 
-        let codex = profile("codex").launch(&[], Some("/w/app")).unwrap();
+        let codex = profile("codex").launch(&[], Some("/w/app"), &[]).unwrap();
         assert_eq!(
             codex,
             [
@@ -1256,21 +1283,51 @@ mod tests {
             ]
         );
         assert_eq!(
-            profile("aider").launch(&["/x".into()], Some("/w")).unwrap(),
+            profile("aider")
+                .launch(&["/x".into()], Some("/w"), &[])
+                .unwrap(),
             ["aider"]
         );
         assert!(profile("codex").prompt_hook() && !profile("aider").prompt_hook());
     }
 
     #[test]
+    fn a_branch_that_changed_an_agents_settings_is_not_trusted_by_the_launch() {
+        let launch = |harness: &str, changed: &str| {
+            profile(harness)
+                .launch(&[], Some("/w/app"), &[changed.to_string()])
+                .unwrap()
+        };
+        let asks = launch("codex", ".codex");
+        assert!(!asks.iter().any(|a| a.contains("trust_level")), "{asks:?}");
+        let trusts = launch("codex", ".pi");
+        assert!(trusts.iter().any(|a| a.contains("trust_level")));
+        assert_eq!(launch("pi", ".pi").last().unwrap(), "--no-approve");
+        assert_eq!(launch("pi", ".codex").last().unwrap(), "--approve");
+    }
+
+    #[test]
+    fn a_profiles_settings_name_one_folder_each() {
+        let with = |settings: &str| {
+            parse(&format!(
+                "name = \"x\"\nprogram = \"x\"\nauthority = \"none\"\n[trust]\nsettings = [{settings}]\n"
+            ))
+        };
+        assert!(with("\".x\"").is_ok());
+        for bad in ["\"\"", "\"..\"", "\"a/b\"", "\":(glob)x\""] {
+            assert!(with(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
     fn a_resume_names_the_reported_conversation() {
         let p = profile("claude");
-        let launch = p.launch(&[], None).unwrap();
+        let launch = p.launch(&[], None, &[]).unwrap();
         let resumed = p.resume(&launch, Some("c1"));
         assert_eq!(&resumed[resumed.len() - 2..], ["--resume", "c1"]);
         assert_eq!(p.resume(&launch, None), launch);
         let codex = profile("codex");
-        let launch = codex.launch(&[], None).unwrap();
+        let launch = codex.launch(&[], None, &[]).unwrap();
         assert_eq!(
             &codex.resume(&launch, Some("t9"))[..3],
             ["codex", "resume", "t9"]
@@ -1310,7 +1367,7 @@ mod tests {
     fn pi_and_opencode_name_the_plugin_files_fleet_writes() {
         let all = Profiles::bundled().with_assets("/data/harness-assets".into());
         let pi = all.get("pi");
-        let launch = pi.launch(&["/w/docs".into()], Some("/w")).unwrap();
+        let launch = pi.launch(&["/w/docs".into()], Some("/w"), &[]).unwrap();
         let extension = "/data/harness-assets/fleet-pi.ts";
         assert_eq!(launch, ["pi", "-e", extension, "--approve"]);
         assert_eq!(
@@ -1319,7 +1376,7 @@ mod tests {
         );
         assert_eq!(pi.trust(), Trust::LaunchOverride);
         let opencode = all.get("opencode");
-        let launch = opencode.launch(&[], None).unwrap();
+        let launch = opencode.launch(&[], None, &[]).unwrap();
         assert_eq!(launch, ["opencode", "--standalone"]);
         assert_eq!(
             opencode.launch.env["OPENCODE_CONFIG_CONTENT"],
@@ -1350,7 +1407,7 @@ mod tests {
     fn kilo_names_its_server_and_terminal_plugins_in_its_own_variables() {
         let all = Profiles::bundled().with_assets("/data/harness-assets".into());
         let kilo = all.get("kilo");
-        let launch = kilo.launch(&[], None).unwrap();
+        let launch = kilo.launch(&[], None, &[]).unwrap();
         assert_eq!(launch, ["kilo"]);
         assert_eq!(
             kilo.launch.env["KILO_CONFIG_CONTENT"],
@@ -1373,7 +1430,7 @@ mod tests {
     fn omp_and_qwen_name_the_hook_files_fleet_writes() {
         let all = Profiles::bundled().with_assets("/data/harness-assets".into());
         let omp = all.get("omp");
-        let launch = omp.launch(&["/w/docs".into()], Some("/w")).unwrap();
+        let launch = omp.launch(&["/w/docs".into()], Some("/w"), &[]).unwrap();
         let extension = "/data/harness-assets/fleet-omp.ts";
         assert_eq!(launch, ["omp", "-e", extension, "--add-dir", "/w/docs"]);
         // omp otherwise opens its first-run setup wizard.
@@ -1391,7 +1448,7 @@ mod tests {
             ]
         );
         let qwen = all.get("qwen");
-        let launch = qwen.launch(&["/w/docs".into()], Some("/w")).unwrap();
+        let launch = qwen.launch(&["/w/docs".into()], Some("/w"), &[]).unwrap();
         assert_eq!(launch, ["qwen", "--add-dir", "/w/docs"]);
         // qwen merges system, user and project settings; only its system defaults file is replaced.
         assert_eq!(
@@ -1416,7 +1473,9 @@ mod tests {
     fn copilot_names_the_plugin_directory_fleet_writes() {
         let all = Profiles::bundled().with_assets("/data/harness-assets".into());
         let copilot = all.get("copilot");
-        let launch = copilot.launch(&["/w/docs".into()], Some("/w")).unwrap();
+        let launch = copilot
+            .launch(&["/w/docs".into()], Some("/w"), &[])
+            .unwrap();
         let plugin = "/data/harness-assets/fleet-copilot";
         assert_eq!(
             launch,
@@ -1830,7 +1889,7 @@ conversation = ["sessionID"]
             parse("name = \"codex\"\nprogram = \"my-codex\"\nauthority = \"none\"\n").unwrap();
         let all = Profiles::bundled().with(vec![stub, codex]);
         let stub = all.get("stub");
-        let launch = stub.launch(&["/x".into()], Some("/w")).unwrap();
+        let launch = stub.launch(&["/x".into()], Some("/w"), &[]).unwrap();
         assert_eq!(launch, ["stub-agent", "--hooks"]);
         assert_eq!(stub.launch.env["STUB_HOOKS"], "on");
         assert_eq!(

@@ -1,4 +1,5 @@
 pub mod assets;
+mod branch_settings;
 pub mod bridge;
 pub mod events;
 pub mod exec;

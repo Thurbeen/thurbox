@@ -29,6 +29,7 @@ const FIXTURES: &[(&str, &str, &str)] = fixtures![
     "codex" / "working",
     "codex" / "working-streaming",
     "codex" / "approval",
+    "codex" / "trust",
     "copilot" / "idle",
     "copilot" / "idle-after-deny",
     "copilot" / "working",
@@ -100,6 +101,20 @@ fn an_answer_that_quotes_a_dialog_above_the_composer_is_not_a_dialog() {
     assert_eq!(
         rules.evaluate(&quoted).map(|s| s.state),
         Some(ScreenState::Blocked)
+    );
+    assert!(!rules.shows_a_dialog(&quoted));
+}
+
+#[test]
+fn a_codex_answer_that_quotes_its_trust_dialog_is_not_a_dialog() {
+    let rules = profile("codex").screen_rules().expect("rules");
+    let quoted = Screen {
+        text: "• Codex asks:\n  Trust this folder?\n  1. Trust and continue\n\n› Ask Codex to do anything\n\n  gpt-6-astra default · ~/t1\n  ? for shortcuts".into(),
+        title: "codex".into(),
+    };
+    assert_eq!(
+        rules.evaluate(&quoted).map(|s| s.state),
+        Some(ScreenState::Idle)
     );
     assert!(!rules.shows_a_dialog(&quoted));
 }

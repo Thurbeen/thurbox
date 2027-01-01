@@ -368,7 +368,9 @@ covers every worktree of the repository. Fleet never answers that dialog:
 the Task's `WorkspaceTrusted` condition says that the session waits. Open the
 session in thurbox to answer
 ([workspace trust](fleet/contracts.md#workspace-trust)). Codex and pi get a
-launch flag that trusts the workspace.
+launch flag that trusts the workspace, unless the branch changed the settings
+that the repository has for them. Then Codex asks once, and pi starts without
+those settings.
 
 Kimi Code and GitHub Copilot CLI ask their own folder trust in the same
 way. Answer the dialog in the session, and the brief follows. A setting that

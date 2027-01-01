@@ -386,7 +386,13 @@ impl Runtime for FakeRuntime {
         })
     }
 
-    fn workspace(&self, host: &str, key: &str, urls: &[String]) -> Observation<EffectOutcome> {
+    fn workspace(
+        &self,
+        host: &str,
+        key: &str,
+        urls: &[String],
+        _settings: &[String],
+    ) -> Observation<EffectOutcome> {
         let (host, key, urls) = (host.to_string(), key.to_string(), urls.to_vec());
         let root = self.host.dir.join("workspaces").join(&key);
         let dirs: Vec<String> = urls
@@ -410,6 +416,7 @@ impl Runtime for FakeRuntime {
                 key: key.clone(),
                 host: host.clone(),
                 dirs: dirs.clone(),
+                changed_settings: Vec::new(),
             };
             s.log.push(format!("materialize {host} {key}"));
             s.workspaces.insert(
@@ -432,6 +439,7 @@ impl Runtime for FakeRuntime {
         host: &str,
         key: &str,
         _urls: &[String],
+        _settings: &[String],
     ) -> Observation<Option<WorkspaceRef>> {
         self.probe("findWorkspace", |s| {
             match s.hosts.get(host).map(String::as_str) {
