@@ -679,7 +679,7 @@ impl ExecRuntime {
             dialogs.and_then(
                 |look| match self.capture(session).map(Captured::into_screen) {
                     Observation::Known(Some(screen)) if look.rules.shows_a_dialog(&screen) => {
-                        Some("the agent shows a dialog".to_string())
+                        Some("the agent showed a dialog when Fleet last looked".to_string())
                     }
                     Observation::Unknown { why } if look.seen_open => Some(format!(
                         "the agent showed a dialog, and its screen cannot be read: {why}"

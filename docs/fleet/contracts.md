@@ -438,7 +438,8 @@ Guarantees, each with its test:
 - **Inbox.** `fleet send TASK TEXT` appends `{key, from, text, queuedAt}` to
   `status.inbox` as `cli/<user>`, or as `task/<name>` inside a Task, under
   `task/<name>/<uid>/send/<n>`, `n` the resourceVersion appended against. A
-  message from `task/<name>` is delivered under the line `From Task <name>:`,
+  message from `task/<name>` is delivered under the line
+  `From Task <name> (its agent, or a person working in its session):`,
   unless it is an agent command. The oldest entry not given up on is
   delivered as the brief is: to a session observed ready on that pass, under
   its key as the runtime intent key, one entry per pass, at most three

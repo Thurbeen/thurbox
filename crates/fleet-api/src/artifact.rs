@@ -155,12 +155,15 @@ pub fn check_declaration(
     }
 }
 
+pub(crate) fn is_plain_id_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')
+}
+
 fn check_artifact(declared: &[Value], item: &Value) -> Result<(), String> {
     let Some(id) = declared_id(item) else {
         return Err("an Artifact needs a string `id`".into());
     };
-    let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-');
-    if !id.chars().all(plain) {
+    if !id.chars().all(is_plain_id_char) {
         return Err(format!(
             "Artifact {id:?}: an id holds only letters, digits, '.', '_' and '-'"
         ));

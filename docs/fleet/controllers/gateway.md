@@ -359,7 +359,9 @@ A Task can carry parent labels that name another Task. Its Questions,
 Comments, Drafts, Artifacts and result then go to the parent's inbox, not to
 a thread. Its declared changes do not go to the parent's inbox. The parent
 reads them in the child's `status.declared`. The parent answers with
-`fleet send CHILD --answers ID TEXT`.
+`fleet send CHILD --answers ID TEXT`. The relay prints this command when the
+id holds only letters, digits, `.`, `_` and `-`, and does not start with `-`.
+Else it says to read the id with `fleet get task CHILD`.
 Only the parent speaks in the thread. When the parent is gone, the child
 acts as an untied Task.
 

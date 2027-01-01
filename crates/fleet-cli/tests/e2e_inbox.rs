@@ -116,11 +116,15 @@ fn a_message_from_a_task_names_that_task_and_one_from_a_person_arrives_as_writte
         full_status(&env)["inbox"][0]["text"],
         "Take the second option."
     );
-    delivered("From Task lead:\nTake the second option.");
+    delivered(
+        "From Task lead (its agent, or a person working in its session):\nTake the second option.",
+    );
     from_task(&env, "lead", &["send", "t1", "/compact keep the plan"]);
     delivered("/compact keep the plan");
     from_task(&env, "lead", &["send", "t1", "/tmp/plan.md is ready"]);
-    delivered("From Task lead:\n/tmp/plan.md is ready");
+    delivered(
+        "From Task lead (its agent, or a person working in its session):\n/tmp/plan.md is ready",
+    );
     assert_eq!(texts(&env).len(), after_brief + 4);
 }
 

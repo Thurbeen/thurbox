@@ -93,7 +93,10 @@ pub struct Deliveries {
 impl InboxEntry {
     pub fn message(&self, may_be_command: bool) -> String {
         match self.from.strip_prefix(TASK_SOURCE_PREFIX) {
-            Some(task) if !may_be_command => format!("From Task {task}:\n{}", self.text),
+            Some(task) if !may_be_command => format!(
+                "From Task {task} (its agent, or a person working in its session):\n{}",
+                self.text
+            ),
             _ => self.text.clone(),
         }
     }

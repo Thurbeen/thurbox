@@ -1022,11 +1022,32 @@ fn a_question_whose_id_cannot_be_shown_is_relayed_without_a_command_for_another_
         plain.contains("Answer it with: fleet send c --answers gate-1 TEXT\n"),
         "{plain:?}"
     );
-    assert!(!hidden.contains("--answers gate-1"), "{hidden:?}");
+    assert!(!hidden.contains("--answers"), "{hidden:?}");
     assert!(
         hidden.contains("Read its id with: fleet get task c\n> Delete it?\n"),
         "{hidden:?}"
     );
+}
+
+#[test]
+fn only_a_plain_question_id_goes_into_an_answer_command() {
+    for id in ["gate-1 approved", "q1; echo", "$(id)", "--allow", "q'1"] {
+        let st = TaskStatus {
+            declared: vec![json!({"kind": "Question", "id": id, "text": "Go on?"})],
+            ..TaskStatus::default()
+        };
+        let (plan, _) = run(&parent(None), with_children(vec![child("c", "k1", 12, st)]));
+        let text = &plan.appends[0].text;
+        assert!(
+            text.contains(&format!("asked a Question ({id}).")),
+            "{text:?}"
+        );
+        assert!(!text.contains("--answers"), "{text:?}");
+        assert!(
+            text.contains("Read its id with: fleet get task c\n"),
+            "{text:?}"
+        );
+    }
 }
 
 #[test]
