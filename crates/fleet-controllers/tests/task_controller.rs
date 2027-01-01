@@ -3064,6 +3064,23 @@ fn a_restart_request_restarts_a_working_session_on_its_conversation_once() {
 }
 
 #[test]
+fn a_restart_on_a_conversation_that_is_no_id_is_a_fresh_one() {
+    let obj = restart_requested(false, |st| st.conversation = Some("--last".into()));
+    let (plan, st) = run(&obj, pause_obs(working(), Observation::Known(false)));
+    assert!(
+        matches!(
+            &plan.effects[0].action,
+            Action::Restart {
+                conversation: None,
+                ..
+            }
+        ),
+        "{plan:#?}"
+    );
+    assert!(st.restart_request_answered.unwrap().fresh);
+}
+
+#[test]
 fn a_restart_waits_for_no_idle_time_and_no_inbox() {
     let obj = pausable(&["task/t/u7/send/1"], |st| {
         st.restart_requested = Some(fleet_api::task::RestartRequest {

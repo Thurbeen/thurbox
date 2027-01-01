@@ -466,3 +466,37 @@ fn a_manager_no_service_runs_is_restarted_by_hand() {
         "{report:#}"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn a_token_file_that_every_account_can_read_warns_and_a_closed_one_does_not() {
+    use std::os::unix::fs::PermissionsExt;
+    let env = setup("doctor-token-file");
+    let dir = PathBuf::from(format!("/tmp/fleet-doctor-token-{}", std::process::id()));
+    fs::create_dir_all(&dir).expect("folder");
+    let file = dir.join("discord-curl.conf");
+    fs::write(&file, "header = \"Authorization: Bot made-up\"\n").expect("token file");
+    let mut config = fs::read_to_string(&env.config).expect("config");
+    config.push_str(&format!(
+        "\n[gateway.accounts.chat]\nplatform = \"discord\"\nteam = \"1\"\nbot = \"2\"\n\
+         inbound = \"discord-gateway\"\ncurlConfig = '{}'\n",
+        file.display()
+    ));
+    fs::write(&env.config, config).expect("config");
+    let report = |of_dir, of_file| {
+        for (path, mode) in [(&dir, of_dir), (&file, of_file)] {
+            fs::set_permissions(path, fs::Permissions::from_mode(mode)).expect("chmod");
+        }
+        env.fleet(&["doctor", "--json"]).json()
+    };
+
+    let open = report(0o755, 0o644);
+    let closed = [report(0o755, 0o640), report(0o700, 0o644)];
+    fs::remove_dir_all(&dir).expect("clean up");
+
+    assert_eq!(check(&open, "gateway", "chat")["level"], "warn");
+    for report in closed {
+        let checks = report["checks"].as_array().expect("checks");
+        assert!(checks.iter().all(|c| c["area"] != "gateway"), "{report:#}");
+    }
+}

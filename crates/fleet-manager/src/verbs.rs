@@ -12,6 +12,7 @@ use fleet_api::gateway::{
     AuthorKind, ConversationRef, Envelope, Event, Fetched, Gateway, GatewayConfig, admit,
     earns_refusal, starts_task,
 };
+use fleet_api::grant::TaskRef;
 use fleet_api::inbox::{InboxEntry, Retry, Sender, amend_key, send_key};
 use fleet_api::listener::{self, Beat, Heartbeat, listener_name};
 use fleet_api::meta::API_VERSION;
@@ -20,6 +21,7 @@ use fleet_api::result::{OutputDecl, TaskResult, validate_outputs};
 use fleet_api::secret_text::{SecretText, refuse_new};
 use fleet_api::signal::types_nothing;
 use fleet_api::subscription::Subscription;
+use fleet_api::talk::{PARENT_LABEL, PARENT_UID_LABEL};
 use fleet_api::task::{self, Amendment, Phase, TaskSpec, TaskStatus};
 use fleet_api::validate::typed;
 use fleet_api::{Clock, DeleteOutcome, FieldManager, Object, Observation, Store, StoreError};
@@ -1481,6 +1483,59 @@ fn amend_once(
 pub enum ResultOutcome {
     Recorded,
     Unchanged,
+}
+
+pub fn check_reporter(store: &dyn Store, reporter: &TaskRef, name: &str) -> Result<(), StoreError> {
+    let read = |name: &str| match store.get(task::KIND, name) {
+        Observation::Known(found) => Ok(found),
+        Observation::Unknown { why } => Err(StoreError::Unknown(why)),
+    };
+    let Some(target) = read(name)? else {
+        return Ok(());
+    };
+    let is_reporter = |t: &Object| t.metadata.uid == reporter.uid;
+    if is_reporter(&target) || has_ancestor(&read, &target, &reporter.uid)? {
+        return Ok(());
+    }
+    let related = match read(&reporter.name)? {
+        Some(own) if is_reporter(&own) => has_ancestor(&read, &own, &target.metadata.uid)?,
+        Some(_) => false,
+        None => true,
+    };
+    if related {
+        return Ok(());
+    }
+    Err(StoreError::Forbidden(format!(
+        "{0}: Task/{1} (uid {2}) reports only for itself, its parents and its children; {0} can \
+         report for itself, or a person can do it from a terminal outside a Task",
+        target.key(),
+        reporter.name,
+        reporter.uid
+    )))
+}
+
+fn has_ancestor(
+    read: &dyn Fn(&str) -> Result<Option<Object>, StoreError>,
+    task: &Object,
+    uid: &str,
+) -> Result<bool, StoreError> {
+    let mut seen = BTreeSet::new();
+    let mut labels = task.metadata.labels.clone();
+    while let (Some(parent), Some(parent_uid)) =
+        (labels.get(PARENT_LABEL), labels.get(PARENT_UID_LABEL))
+    {
+        if parent_uid == uid {
+            return Ok(true);
+        }
+        if !seen.insert(parent_uid.clone()) {
+            break;
+        }
+        match read(parent)?.filter(|p| p.metadata.uid == *parent_uid) {
+            Some(found) => labels = found.metadata.labels,
+            None => break,
+        }
+    }
+    Ok(false)
 }
 
 pub fn record_result(

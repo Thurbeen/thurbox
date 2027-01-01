@@ -95,6 +95,7 @@ impl FileStore {
             Err(e) if e.kind() == io::ErrorKind::NotFound => store.init()?,
             Err(e) => return Err(io_failure(&marker, e)),
         }
+        keep_private(root);
         store.clean_temp()?;
         Ok(store)
     }
@@ -306,6 +307,46 @@ impl FileStore {
         read_object(&reader, &object_path_in(root, kind, name), kind, name)
     }
 
+    pub fn unreadable_records(root: &Path) -> io::Result<Vec<UnreadableRecord>> {
+        let mut found = Vec::new();
+        for kind in fs::read_dir(root.join("objects"))? {
+            let kind = kind?;
+            if !kind.file_type()?.is_dir() {
+                continue;
+            }
+            let folder = kind.path();
+            let kind = kind.file_name().to_string_lossy().into_owned();
+            let files: io::Result<Vec<_>> =
+                fs::read_dir(&folder).and_then(|files| files.map(|f| Ok(f?.path())).collect());
+            let files = match files {
+                Ok(files) => files,
+                Err(e) => {
+                    found.push(UnreadableRecord {
+                        key: kind,
+                        path: folder,
+                        why: e.to_string(),
+                        denied: is_denied(&e),
+                    });
+                    continue;
+                }
+            };
+            for path in files {
+                let file = path.file_name().unwrap_or_default().to_string_lossy();
+                let name = file.strip_suffix(".json");
+                if let Some(why) = why_unreadable(root, &kind, name, &path) {
+                    found.push(UnreadableRecord {
+                        key: format!("{kind}/{}", name.unwrap_or(&file)),
+                        denied: fs::File::open(&path).is_err_and(|e| is_denied(&e)),
+                        path,
+                        why,
+                    });
+                }
+            }
+        }
+        found.sort_by(|a, b| a.key.cmp(&b.key));
+        Ok(found)
+    }
+
     pub fn peek_lease(root: &Path) -> Result<Option<LeaseToken>, StoreError> {
         let path = root.join("lease.json");
         match fs::read(&path) {
@@ -367,6 +408,39 @@ impl FileStore {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnreadableRecord {
+    pub key: String,
+    pub path: PathBuf,
+    pub why: String,
+    pub denied: bool,
+}
+
+fn is_denied(e: &io::Error) -> bool {
+    e.kind() == io::ErrorKind::PermissionDenied
+}
+
+fn why_unreadable(root: &Path, kind: &str, name: Option<&str>, path: &Path) -> Option<String> {
+    let Some(name) = name else {
+        return Some("a file that is no record".into());
+    };
+    if kinds::is_served(kind) {
+        return match FileStore::peek_object(root, kind, name) {
+            Observation::Known(_) => None,
+            Observation::Unknown { why } => Some(why),
+        };
+    }
+    match fs::read(path) {
+        Ok(bytes) => match serde_json::from_slice::<Object>(&bytes) {
+            Ok(o) if o.kind == kind && o.metadata.name == name => None,
+            Ok(o) => Some(format!("holds {}", o.key())),
+            Err(e) => Some(e.to_string()),
+        },
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(e) => Some(e.to_string()),
+    }
+}
+
 fn read_object(
     store: &FileStore,
     path: &Path,
@@ -411,8 +485,28 @@ fn encode(obj: &Object) -> Result<Vec<u8>, StoreError> {
     let mut bytes =
         serde_json::to_vec_pretty(obj).map_err(|e| StoreError::Invalid(e.to_string()))?;
     bytes.push(b'\n');
+    check_reads_back::<Object>(&bytes)?;
     Ok(bytes)
 }
+
+fn check_reads_back<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<(), StoreError> {
+    serde_json::from_slice::<T>(bytes)
+        .map(drop)
+        .map_err(|e| StoreError::Invalid(format!("the record could not be read back: {e}")))
+}
+
+#[cfg(unix)]
+fn keep_private(root: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let open_to_others =
+        fs::metadata(root).is_ok_and(|meta| meta.permissions().mode() & 0o077 != 0);
+    if open_to_others {
+        let _ = fs::set_permissions(root, fs::Permissions::from_mode(0o700));
+    }
+}
+
+#[cfg(not(unix))]
+fn keep_private(_root: &Path) {}
 
 fn kind_dir_in(root: &Path, kind: &str) -> PathBuf {
     root.join("objects").join(kind)

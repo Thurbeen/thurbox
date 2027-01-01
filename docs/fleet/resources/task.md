@@ -104,7 +104,7 @@ repositories.
 | `subscriptions` | TaskController | `{notices, cursors}`: the count of notices queued, and per subscription its Board, filter, `boardUid`, cursor (`after`) and the key of its last notice. See [Subscriptions](#subscriptions). |
 | `fleetEvents` | TaskController | `{started, pending, phases, declared, result, skipped, lastSkipped}`: the `fleet.task.*` events on Board `fleet`. `started` is set once the record follows the Task. `pending` holds the phase events not appended yet. `phases` counts the phase changes. `declared` counts the declarations with an event. `result` is the generation of the last result with an event. See [Board](board.md#board-fleet). |
 | `result` | the worker, `fleet result` | The worker's claim: outcome, generation, summary, artifacts, outputs. See [Worker result](#worker-result). |
-| `declared` | the worker, `fleet declare` | Facts the worker declared, each a JSON object with a string `kind`. |
+| `declared` | the worker, `fleet declare` | Facts the worker declared, each a JSON object with a string `kind`, nested at most 64 levels deep. Inside a Task, `fleet result` and `fleet declare` write only for that Task, its ancestors and its descendants by the parent labels. The check compares the `uid`, so a session left over from an earlier Task of the same name is refused. So a parent Task that was deleted and made again does not report for the children of the old one, and they do not report for it. The line of parents ends at a Task that is gone: the Tasks above it and below it do not report for each other. The check does nothing for a session with no `FLEET_TASK_UID`, or whose Task the store does not hold. It prevents mistakes and is not a permission. |
 | `forge` | ForgeController | One entry per declared change, and its conditions. See [Following declared changes](#following-declared-changes). |
 | `gateway` | GatewayController | The tie to a chat thread, the relay cursor and the posts. See [Talking in a conversation](#talking-in-a-conversation). |
 | `inbox` | nobody; typed appends | Messages queued for the session. See [Inbox](#inbox). |
@@ -202,7 +202,7 @@ on the store's clock. A file can stay up to one month past `maxAgeDays`.
 outputs of each amendment at or below that generation. Required outputs must
 be present with their declared JSON types; undeclared outputs and top-level
 null output values are refused.
-Nested object and
+An output nested more than 64 levels deep is refused. Nested object and
 array contents have no additional schema validation.
 
 A result is accepted only after a brief receipt exists and before deletion.
@@ -417,7 +417,7 @@ each into the inbox.
 | Field or verb | Owner | Meaning |
 | --- | --- | --- |
 | `spec.forge` | `apply`; mutable like `dispatch` | Optional overrides of the `[forge]` defaults: `relay.notes`, `relay.checks`, `draft.policy` (a name under `[forge.readyPolicies]`, refused at apply when the config does not define it; `null` disables mark-ready). Field-level: absent fields inherit. |
-| `status.declared` | `worker`, through `fleet declare` | Facts the worker declared, each a JSON object with a required string `kind`. `fleet declare` also checks an `Artifact` and a `Comment` that names a thread, see [Artifacts and threads](../artifact.md), and refuses a known kind written in another case; it validates nothing else. `--change-request URL` writes `{kind: "ChangeRequest", url, name}` and ensures the named ChangeRequest exists; `--json` writes any object. Accepted after the brief has a receipt and before deletion; a repeated URL is a no-op; it concludes nothing. |
+| `status.declared` | `worker`, through `fleet declare` | Facts the worker declared, each a JSON object with a required string `kind`. `fleet declare` also checks an `Artifact` and a `Comment` that names a thread, see [Artifacts and threads](../artifact.md), and refuses a known kind written in another case, and an object nested more than 64 levels deep; it validates nothing else. `--change-request URL` writes `{kind: "ChangeRequest", url, name}` and ensures the named ChangeRequest exists; `--json` writes any object. Accepted after the brief has a receipt and before deletion; a repeated URL is a no-op; it concludes nothing. |
 | `status.forge` | ForgeController | One entry per declared change, keyed by ChangeRequest name: its `uid`, `state`, `cursor`, `gaps`, mark-ready record and `notBefore`; plus this controller's conditions. Absent for a Task that declared nothing. |
 
 The Forge controller appends to `status.inbox` as `forge/<change>`, with

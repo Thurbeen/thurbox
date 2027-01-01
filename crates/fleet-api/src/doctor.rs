@@ -118,6 +118,60 @@ pub fn board(name: &str, found: Result<bool, String>) -> Check {
     }
 }
 
+pub fn unreadable_record(key: &str, path: &str, why: &str, denied: bool) -> Check {
+    let move_out = |before: &str, after: &str| {
+        format!(
+            "if a newer Fleet wrote it, run that version; else stop fleet up, {before}move that \
+             file out of the store and keep it, then start fleet up{after}"
+        )
+    };
+    let is_record = path.ends_with(".json");
+    let hint = match key.split_once('/') {
+        _ if denied => Some(
+            "correct the owner or the mode of that path, or of a folder above it, so that Fleet \
+             can open it"
+                .into(),
+        ),
+        None => None,
+        Some((crate::board::KIND, name)) if is_record => Some(move_out(
+            &format!("copy the folder boards/{name} with its events out of the store, "),
+            "",
+        )),
+        Some((crate::task::KIND, _)) if is_record => Some(move_out(
+            "",
+            "; the Task is then absent, and its session keeps running",
+        )),
+        Some(_) => Some(move_out("", "")),
+    };
+    Check {
+        area: "store",
+        name: key.to_string(),
+        level: Level::Fail,
+        detail: format!("{path} cannot be read: {why}"),
+        hint,
+    }
+}
+
+pub fn records_unknown(why: &str) -> Check {
+    Check {
+        area: "store",
+        name: "records".into(),
+        level: Level::Warn,
+        detail: format!("unknown: {why}"),
+        hint: None,
+    }
+}
+
+pub fn curl_config(account: &str, path: &str) -> Check {
+    Check {
+        area: "gateway",
+        name: account.to_string(),
+        level: Level::Warn,
+        detail: format!("every account on this machine can read {path}, which holds the token"),
+        hint: Some(format!("chmod o-rwx {path}")),
+    }
+}
+
 pub const FREE_SPACE_FLOOR: u64 = 256 * 1024 * 1024;
 
 pub fn free_space(dir: &str, free: Result<u64, String>) -> Check {

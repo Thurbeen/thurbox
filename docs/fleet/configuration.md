@@ -800,8 +800,10 @@ is frozen (it names a TaskConfig or an `env`) keeps the profile's
 
 Runtime-specific fields apply only to that runtime. Keep the store and native
 configuration user-private; they contain literal manifests and private launch
-snapshots. Windows snapshots inherit the store's ACL, while Unix launch
-storage enforces owner-only permissions. See
+snapshots. On Unix, Fleet gives the store's directory mode 0700 each time it
+opens the store, when your user owns that directory. Windows
+snapshots inherit the store's ACL, while Unix launch storage enforces
+owner-only permissions. See
 [privacy and retention](resources/task-config.md#resolution-and-freezing).
 
 ### A session's environment

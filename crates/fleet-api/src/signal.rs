@@ -127,7 +127,7 @@ impl Signal {
             at,
             state,
             prompts,
-            conversation: conversation.filter(|c| !c.is_empty()),
+            conversation: conversation.filter(|c| is_conversation_id(c)),
             seq: None,
             inbox: None,
             login: None,
@@ -202,6 +202,10 @@ fn reorders_text(c: char) -> bool {
     matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
+pub fn is_conversation_id(id: &str) -> bool {
+    !id.trim().is_empty() && !id.starts_with('-') && !id.contains('\0')
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Reported {
     pub state: Option<State>,
@@ -239,8 +243,8 @@ impl Reported {
                 let at = r.prompts.entry(digest).or_default();
                 *at = (*at).max(s.at);
             }
-            if s.conversation.is_some() {
-                r.conversation = s.conversation;
+            if let Some(id) = s.conversation.filter(|id| is_conversation_id(id)) {
+                r.conversation = Some(id);
             }
             if s.state == State::Started || s.inbox.is_some() {
                 r.inbox = s.inbox;
@@ -395,6 +399,18 @@ mod tests {
         assert_eq!(prompt_digest("10%\r20%"), prompt_digest("10%\n20%"));
         assert_eq!(prompt_digest("a\r\nb"), prompt_digest("a\nb"));
         assert_ne!(prompt_digest("a\r\rb"), prompt_digest("a\nb"));
+    }
+
+    #[test]
+    fn a_reported_conversation_that_is_a_flag_leaves_the_last_one() {
+        let line = |id: &str| {
+            format!(
+                "{}\n",
+                json!({"at": 1, "state": "idle", "conversation": id})
+            )
+        };
+        let reported = Reported::fold(&(line("session-1") + &line("--last")));
+        assert_eq!(reported.conversation.as_deref(), Some("session-1"));
     }
 
     #[test]

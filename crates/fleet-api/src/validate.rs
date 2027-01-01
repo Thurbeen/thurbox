@@ -17,6 +17,23 @@ use crate::task::{self, TaskSpec};
 use crate::workflow::{self, WorkflowSpec};
 use std::collections::{BTreeMap, BTreeSet};
 
+pub const MAX_DEPTH: usize = 64;
+
+pub fn check_depth(value: &Value) -> Result<(), String> {
+    fn fits(value: &Value, levels: usize) -> bool {
+        match value {
+            Value::Array(items) => levels > 0 && items.iter().all(|v| fits(v, levels - 1)),
+            Value::Object(map) => levels > 0 && map.values().all(|v| fits(v, levels - 1)),
+            _ => true,
+        }
+    }
+    if fits(value, MAX_DEPTH) {
+        Ok(())
+    } else {
+        Err(format!("nested more than {MAX_DEPTH} levels deep"))
+    }
+}
+
 pub fn validate_name(name: &str) -> Result<(), StoreError> {
     let ok_char = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '.';
     let edge = |c: Option<char>| c.is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit());
@@ -182,7 +199,7 @@ pub fn validate_spec(kind: &str, spec: &Value) -> Result<(), StoreError> {
     validate_amendments(&s)?;
     if s.resume_conversation
         .as_ref()
-        .is_some_and(|id| id.trim().is_empty() || id.starts_with('-') || id.contains('\0'))
+        .is_some_and(|id| !crate::signal::is_conversation_id(id))
     {
         return Err(StoreError::Invalid(
             "invalid spec.resumeConversation: empty, flag-shaped or NUL".into(),
