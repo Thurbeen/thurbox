@@ -851,19 +851,119 @@ are. Its layout:
 - A `file://` URL takes no query and no fragment, and names an existing
   absolute directory. A `%XX` in a path is decoded.
 - A key holds one workspace: the same key with other URLs fails.
-- On release, a dirty worktree is committed, untracked files included,
-  through a temporary index onto `refs/fleet/preserved/<key>/<name>` in its
-  repository; then the worktree goes. The temporary index lives in the key's
+- On release, work that only the worktree holds is committed onto
+  `refs/fleet/preserved/<key>/<name>` in its repository; then the worktree
+  goes. That work is:
+  - the uncommitted files, untracked ones included, through a temporary index;
+  - what is staged: a file that git ignores counts as work once it is staged.
+    The preserved ref holds the files as they are on the disk. When something
+    is staged, one of the ref's parents is a commit whose message ends in
+    `(staged)`. It holds the files as they are staged, also those deleted from
+    the disk, and the other side's version of a file with a conflict;
+  - the commits of a detached `HEAD` that no branch, tag or remote branch
+    holds;
+  - the changes that a stopped `rebase --autostash` or `merge --autostash`
+    put away;
+  - the commits that a stopped command works on: those a rebase has not
+    replayed yet, and the ones a merge, a cherry-pick or a revert names, also
+    the later ones of several;
+  - the commit that a bisect started from, and the commits that the refs of
+    one worktree name (`refs/bisect`, `refs/rewritten` and `refs/worktree`);
+  - the files, branches, tags and stashes of a repository inside the worktree,
+    such as a submodule, also one that left the worktree, or a new repository,
+    and of any other git worktree below
+    the key's directory. Each one inside `<name>` is kept as
+    `refs/fleet/preserved/<key>/<name>+nested/<n>`, and one beside it as
+    `refs/fleet/preserved/<key>/<its name>`. In `<name>`, `_` replaces each
+    character that is not an ASCII letter, a digit, `.`, `-` or `_`. When two
+    folders would get one name, also when only the case differs, the second
+    gets `<name>+2`. The commit's message names its
+    path. A commit that its own remote branches hold is not kept again. A
+    commit that only a tag names is kept when that repository had it checked
+    out or made it there, as its reflogs show; the release tags of a fresh
+    clone are not work. Of a worktree whose repository stays, such as one of
+    another checkout, only the files, the commits of its detached `HEAD` and
+    the put-away changes are kept, because the rest is still there. Of a
+    shallow or partial clone, the files of each branch are kept, and the
+    history is not;
+  - the files and branches of a repository that replaced the worktree's own
+    `.git`.
+- Not kept: what git ignores, a separate clone in an ignored directory
+  included; commits that only the reflog names, such as those a rebase
+  replaced, and those that only `ORIG_HEAD` names; the patches that a stopped
+  `git am` has not applied yet; a commit that a person wrote into the list of
+  a stopped rebase, when nothing else names it; the lists, messages and
+  answers of a stopped command; the notes of a nested repository, and its
+  refs of other kinds than those above; in a sparse checkout, an edit of a file marked
+  `skip-worktree` that `git status` does not show; the large files that
+  Git LFS stores in a nested clone, of which the pointers are kept; a worktree
+  whose folder was deleted before the release, except its branches; what is
+  behind a link that leads out of the key's directory, which stays where it
+  is; and loose files beside the worktrees.
+- When the `.git` file of a worktree is missing, names no git directory or
+  cannot be read, and the repository still knows the worktree, the release
+  first writes the file again. It changes no other worktree of the repository.
+- The release deletes a folder only when git took in all the work above. It
+  moves every other folder in the key's directory to
+  `<root>/.set-aside/<key>/<name>.<unix time>`, whole or what is left of it,
+  and does not wait for a person. When it cannot move the folder, for example
+  one that another user owns, or cannot write in the key's directory, it moves
+  the whole key's directory there. Such a
+  folder is:
+  - a worktree whose repository is gone or no longer knows it;
+  - a worktree or a nested repository that git cannot read, such as a damaged
+    one. The commits of its detached `HEAD`, and those of a damaged submodule,
+    are not kept then;
+  - a folder with a bare repository in its `.git`, or with worktrees beside a
+    bare one, because files beside that repository belong to no branch. Its
+    branches and worktrees are on preserved refs too;
+  - a folder beside the worktrees that is no git repository;
+  - a folder with a file or folder that git or the release cannot read, or
+    that the release cannot remove, such as data a container made. This holds
+    for an ignored one too;
+  - a folder with a nested repository whose folder name is not UTF-8;
+  - a sparse checkout with a new file outside its folders.
+- The preserved ref of a set-aside worktree holds the part that git could
+  read, unless its repository is gone or no longer knows it.
+- To get work back:
+  - Make a workspace from a preserved ref with a
+    `git+file://<repository>#refs/fleet/preserved/<key>/<name>` URL. In the
+    repository, `git switch -c <branch> <ref>` does the same.
+  - `git log --graph <ref>` shows the other branches, tags, stashes and
+    put-away changes that the ref keeps. They are further parents, without
+    their names. The ref of nested work, `<name>+nested/<n>`, reads the same.
+  - Copy the files out of a set-aside folder. The `.git` of a worktree there
+    names nothing, so git commands do not work in it. A clone there is whole.
+- A preserved commit is new, so its retention starts at the release and not at
+  the date of the work. A key released again keeps its earlier preserved
+  commit as a parent of the new one. A release preserves the work also when
+  `.fleet-workspace.json` is missing.
+- The temporary index lives in the key's
   directory, never in a checkout's working tree. A read-only directory in
   the worktree does not stop its removal: once the work is preserved, each
   directory removed gets its owner's write permission, and the removal is
-  tried again. Branches are never deleted on release. The release of a key
-  that holds no workspace succeeds.
+  tried again. Only a repository that cannot store the work makes the release
+  fail, and then nothing is removed. A release that stopped part way runs
+  again from the start. It leaves a preserved ref as it is when the worktree
+  now only lacks files that the ref holds, so `preserve.days` counts from the
+  first try then. After the work is preserved and before the first folder
+  goes, the release writes `releasing` into `.fleet-workspace.json`, without
+  the URLs, so that no program takes what is left for a whole workspace:
+  `inspect` answers `"none"`. A
+  make with that key finishes such a release first, also when a directory of a
+  repository is missing, and then makes the workspace afresh. A release that
+  stops earlier deleted nothing, and the next make adopts the workspace.
+  Branches are
+  never deleted on release. The release of a key that holds no workspace
+  succeeds.
 - On each make it prunes its own retention: preserved refs older than
-  `preserve.days` (default 30), in sources and in checkouts, and a source's
+  `preserve.days` (default 30), in sources and in checkouts, folders set aside
+  for as long, and a source's
   branches not checked out whose head the remote already has. A checkout's
   branches are the user's and are never deleted. A repository another call
-  holds is left for the next make.
+  holds is left for the next make. A set-aside folder that the runtime's user
+  cannot delete, such as data a container made as another user, stays until a
+  person deletes it: no answer names it, and each make tries again.
 - Git never waits for a person: `GIT_TERMINAL_PROMPT=0`, and ssh runs in
   batch mode unless `GIT_SSH_COMMAND` or `GIT_SSH` names another command.
 

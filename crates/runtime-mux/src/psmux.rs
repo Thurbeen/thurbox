@@ -13,7 +13,8 @@ use crate::shell::{
 };
 use crate::tmux_compat::control_mode::{ControlPolicy, Missing, PaneInput, SEND_KEYS_CHUNK_BYTES};
 use crate::tmux_compat::server::{
-    named_version, parse_version, tmux_answered_absent, ConfigOption, Server, TmuxCompatible,
+    named_version, parse_version, tmux_answered_absent, ConfigOption, PasteStep, Server,
+    TmuxCompatible,
 };
 use crate::tmux_compat::transport::TmuxTransport;
 use crate::{HostDef, Multiplexer, Platform};
@@ -178,10 +179,13 @@ impl TmuxCompatible for Psmux {
         Ok(())
     }
 
-    fn paste_args(target: &str, text: &str) -> Vec<Vec<String>> {
+    fn paste_steps(target: &str, text: &str) -> Vec<PasteStep> {
         paste_chunks(text)
             .into_iter()
-            .map(|chunk| send_paste_args(target, chunk))
+            .map(|chunk| PasteStep {
+                argv: send_paste_args(target, chunk),
+                stdin: None,
+            })
             .collect()
     }
 
@@ -1850,7 +1854,8 @@ mod tests {
 
     #[test]
     fn paste_prompt_args_uses_send_paste_for_psmux() {
-        let args = Psmux::paste_args("thurbox:tb-demo", "line one\nline two").concat();
+        let steps = Psmux::paste_steps("thurbox:tb-demo", "line one\nline two");
+        let args: Vec<String> = steps.into_iter().flat_map(|step| step.argv).collect();
         assert_eq!(
             args,
             vec![
@@ -2192,8 +2197,8 @@ mod tests {
             };
             let backend = PsmuxBackend::for_host(&host, &crate::settings::for_tests());
             for text in ["x".repeat(2500), "é".repeat(PASTE_CHUNK_BYTES)] {
-                for paste in Psmux::paste_args("%123", &text) {
-                    let argv: Vec<&str> = paste.iter().map(String::as_str).collect();
+                for step in Psmux::paste_steps("%123", &text) {
+                    let argv: Vec<&str> = step.argv.iter().map(String::as_str).collect();
                     let line = host_line(&backend.mux_command(&argv).expect("fits"));
                     assert_eq!(line.contains("-EncodedCommand"), encoded, "{line}");
                 }

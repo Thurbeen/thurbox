@@ -30,18 +30,23 @@ TaskController records it in `status.workspace`.
 - **When the Task finishes.** A Concluded Task keeps its session and its
   workspace. Nothing is removed.
 - **When you delete the Task.** TaskController releases the session, then
-  cleans the workspace. `workspace-git` commits the changes that exist only
-  in the worktree, untracked files included, to
-  `refs/fleet/preserved/<key>/<name>` in the repository. Then it removes the
-  worktree. The branch stays. A read-only directory in the worktree, such as
-  a build's output, does not stop the removal: `workspace-git` gives its
-  owner write permission and removes it again. A removal can still stop part
-  way, for example on a directory its owner cannot read. git then removes
-  the worktree's git directory anyway, so the `.git` that is left, if any,
-  names nothing. The next attempt removes the rest of the directory. It runs
-  no git there, because the first attempt preserved the work already.
-  A later make prunes preserved refs older than
-  `preserve.days` (30 by default), and the branches of a bare source that
+  cleans the workspace. `workspace-git` commits the work that exists only
+  in the worktree to `refs/fleet/preserved/<key>/<name>` in the repository:
+  uncommitted and untracked files, and commits that no branch names. Work in
+  a repository inside the worktree goes to
+  `refs/fleet/preserved/<key>/<name>+nested/<n>`
+  ([what is kept](../../runtime/README.md#workspace-git-the-shipped-workspace-provider)).
+  Then it removes the worktree. The branch stays. A read-only directory in
+  the worktree, such as a build's output, does not stop the removal:
+  `workspace-git` gives its owner write permission and removes it again.
+- **When not all of a folder can be kept or removed.** `workspace-git` moves
+  the folder to `<root>/.set-aside/<key>/`, where it stays for
+  `preserve.days`. Two examples are a worktree whose repository is gone, and
+  a worktree with a directory that its owner cannot read. Copy the files out
+  of that folder to get them back. Data that another user owns, such as files
+  a container made, stays there until a person deletes it.
+- **Retention.** A later make prunes preserved refs and set-aside folders
+  older than `preserve.days` (30 by default), and the branches of a bare source that
   the remote already has. It never deletes a branch of your checkout.
 - **Multi-repo.** Yes: give several URLs. Each one becomes a directory under
   the same key.
@@ -156,6 +161,15 @@ fleet delete ─▶ Release (stop) ─▶ CleanWorkspace (stop with release) ─
 - `CleanWorkspace` is the runtime's `stop` with `release`. A clean is safe
   to repeat: it runs again after each wait, and three failures raise
   `NeedsAttention/CleanFailed`.
+- `workspace-git` starts none of a branch's git hooks. When the checkout's
+  `core.hooksPath` is relative to the repository, its git commands run the
+  hooks of the main checkout, if the checkout tracks that folder, and none if
+  it does not. Hooks in `.git/hooks` or at an absolute path run as usual. It
+  also never starts the repository's `core.fsmonitor`.
+- That covers the git commands of `workspace-git` only. A git command in the
+  worktree, by a person or an agent, runs the hooks that git finds there.
+  A clean or smudge filter with a relative path runs the worktree's own file.
+- An error names a repository's address without the password in it.
 - A runtime never removes a `file://` directory, and never deletes a
   branch on release.
 

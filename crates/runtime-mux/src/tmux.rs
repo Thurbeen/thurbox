@@ -306,22 +306,17 @@ mod tests {
     }
 
     #[test]
-    fn a_paste_goes_into_a_buffer_and_reaches_the_pane_in_one_write() {
-        let argvs = Tmux::paste_args("thurbox:tb-demo", "a\n\nb");
-        assert_eq!(argvs.len(), 2, "{argvs:?}");
-        let buffer = buffer_of(&argvs[0]).to_string();
+    fn a_paste_is_loaded_from_standard_input_and_reaches_the_pane_in_one_write() {
+        let text = format!("a\n\nb;{}é;", "x".repeat(2000));
+        let steps = Tmux::paste_steps("thurbox:tb-demo", &text);
+        let buffer = buffer_of(&steps[0].argv).to_string();
+        assert_eq!(steps[0].argv, ["load-buffer", "-b", &buffer, "-"]);
         assert_eq!(
-            argvs[0],
-            [
-                "set-buffer",
-                "-b",
-                &buffer,
-                "--",
-                "\x1b[200~a\n\nb\x1b[201~"
-            ]
+            steps[0].stdin.as_deref(),
+            Some(format!("\x1b[200~{text}\x1b[201~").as_str())
         );
         assert_eq!(
-            argvs[1],
+            steps[1].argv,
             [
                 "paste-buffer",
                 "-d",
@@ -333,50 +328,12 @@ mod tests {
                 "thurbox:tb-demo"
             ]
         );
+        assert_eq!(steps.len(), 2);
         assert_ne!(
             buffer,
-            buffer_of(&Tmux::paste_args("%3", "a")[0]),
+            buffer_of(&Tmux::paste_steps("%3", "a")[0].argv),
             "each paste has a buffer of its own"
         );
-    }
-
-    #[test]
-    fn a_long_paste_is_set_in_pieces_and_pasted_once() {
-        let text = "x".repeat(2000);
-        let argvs = Tmux::paste_args("%3", &text);
-        let (paste, sets) = argvs.split_last().expect("commands");
-        assert!(sets.len() > 1, "{}", sets.len());
-        assert_eq!(paste[0], "paste-buffer");
-        let buffer = buffer_of(paste);
-        let mut set = String::new();
-        for (i, argv) in sets.iter().enumerate() {
-            assert_eq!(argv[0], "set-buffer");
-            assert_eq!(argv.contains(&"-a".to_string()), i > 0, "{argv:?}");
-            assert_eq!(buffer_of(argv), buffer);
-            assert!(!argv.contains(&"-t".to_string()), "{argv:?}");
-            set.push_str(argv.last().expect("the piece"));
-        }
-        assert_eq!(set, format!("\x1b[200~{text}\x1b[201~"));
-    }
-
-    #[test]
-    fn no_piece_of_a_paste_ends_in_a_semicolon() {
-        for text in [
-            format!("{};b", "a".repeat(505)),
-            format!("{}{}b", "a".repeat(500), ";".repeat(20)),
-            ";".repeat(1500),
-            format!("{}é;;é", "a".repeat(504)),
-        ] {
-            let argvs = Tmux::paste_args("%3", &text);
-            let (_, sets) = argvs.split_last().expect("commands");
-            let pieces: Vec<&String> = sets.iter().map(|a| a.last().expect("piece")).collect();
-            assert!(
-                pieces.iter().all(|p| !p.ends_with(';') && !p.is_empty()),
-                "{pieces:?}"
-            );
-            let joined: String = pieces.iter().map(|p| p.as_str()).collect();
-            assert_eq!(joined, format!("\x1b[200~{text}\x1b[201~"));
-        }
     }
 
     #[test]

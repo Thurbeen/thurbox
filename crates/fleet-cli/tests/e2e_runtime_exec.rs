@@ -3388,17 +3388,54 @@ impl Drop for Chmod {
     }
 }
 
-fn a_release_finishes_a_half_removed_worktree(name: &str, git_file_spared: bool) {
+fn released_at_the_first_attempt(env: &Env) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let found = env.fleet(&["get", "task", "t1"]);
+        if found.code != Some(0) {
+            return;
+        }
+        let status = found.json()["status"].clone();
+        for attempts in ["releaseAttempts", "cleanAttempts"] {
+            assert!(status[attempts].as_u64() <= Some(1), "{status:#}");
+        }
+        assert!(Instant::now() < deadline, "{status:#}");
+        std::thread::sleep(Duration::from_millis(300));
+        env.reconcile();
+    }
+}
+
+fn the_folder_set_aside_of(worktree: &Path) -> PathBuf {
+    let key_dir = worktree.parent().expect("the key's directory");
+    assert!(!key_dir.exists(), "the key's directory goes");
+    let root = key_dir.parent().expect("the root");
+    let kept = root.join(".set-aside").join(key_dir.file_name().unwrap());
+    let folders: Vec<PathBuf> = fs::read_dir(&kept)
+        .expect("a set-aside folder")
+        .map(|entry| entry.expect("entry").path())
+        .collect();
+    assert_eq!(folders.len(), 1, "{folders:?}");
+    folders[0].clone()
+}
+
+fn knows_only_its_own_checkout(repository: &Path) {
+    let listed = git(repository, &["worktree", "list", "--porcelain"]);
+    let worktrees = listed.lines().filter(|l| l.starts_with("worktree "));
+    assert_eq!(worktrees.count(), 1, "{listed}");
+}
+
+#[test]
+fn a_release_sets_a_worktree_with_an_unreadable_folder_aside_and_keeps_the_work() {
     let (Some(program), Some(_)) = (runtime_mux(), tmux()) else {
         return;
     };
     if uid() == "0" {
-        eprintln!("skipping: root removes a read-only directory's files");
+        eprintln!("skipping: root reads an unreadable folder");
         return;
     }
-    let sockets = Sockets::new(name);
+    let sockets = Sockets::new("unreadable-folder");
     let (env, src) =
-        git_url_task_on_runtime_mux(&format!("runtime-mux-{name}"), &program, &sockets, CLAUDE);
+        git_url_task_on_runtime_mux("runtime-mux-unreadable-folder", &program, &sockets, CLAUDE);
     reconcile_until(&env, "briefed in its worktree", |env| {
         env.get("t1")["status"]["phase"] == "Briefed"
     });
@@ -3408,54 +3445,30 @@ fn a_release_finishes_a_half_removed_worktree(name: &str, git_file_spared: bool)
             .expect("a workspace")
             .to_string(),
     );
-    let git_file = dir.join(".git");
-    let gitfile = fs::read_to_string(&git_file).expect("a linked worktree's gitfile");
-    let gitdir = PathBuf::from(gitfile.trim_end().strip_prefix("gitdir: ").expect("gitdir"));
     fs::write(dir.join("notes.txt"), "kept\n").expect("work");
     let build = dir.join("target").join("debug");
     fs::create_dir_all(&build).expect("build output");
     fs::write(build.join("thurbox"), "binary").expect("build output");
-    let unreadable = Chmod::hold(&build, 0o000, 0o755);
+    let _readable_again = Chmod::hold(&build, 0o000, 0o755);
 
     env.fleet(&["delete", "task", "t1"]).ok();
-    reconcile_until(&env, "the first release fails part way", |env| {
-        env.get("t1")["status"]["releaseAttempts"].as_u64() > Some(0)
-    });
-    assert!(!gitdir.exists(), "git removes the git directory anyway");
-    if git_file_spared {
-        fs::write(&git_file, &gitfile).expect("the gitfile the order spared");
-    } else if git_file.exists() {
-        fs::remove_file(&git_file).expect("the gitfile the order removed");
-    }
-    drop(unreadable);
+    released_at_the_first_attempt(&env);
 
-    let deadline = Instant::now() + Duration::from_secs(60);
-    while env.fleet(&["get", "task", "t1"]).code == Some(0) {
-        assert!(Instant::now() < deadline, "{:#}", env.get("t1")["status"]);
-        std::thread::sleep(Duration::from_millis(300));
-        env.reconcile();
-    }
-    assert!(!dir.exists(), "the release removed what was left");
     let refs = preserved_refs(&src);
     assert_eq!(refs.len(), 1, "one preserved ref: {refs:?}");
     assert_eq!(
         git(&src, &["show", &format!("{}:notes.txt", refs[0])]),
         "kept\n"
     );
+    let build = the_folder_set_aside_of(&dir).join("target/debug");
+    let _readable_to_remove_it = Chmod::hold(&build, 0o755, 0o755);
+    let output = fs::read_to_string(build.join("thurbox")).expect("the unread file");
+    assert_eq!(output, "binary");
+    knows_only_its_own_checkout(&src);
 }
 
 #[test]
-fn a_release_finishes_a_worktree_an_earlier_attempt_removed_the_gitfile_of() {
-    a_release_finishes_a_half_removed_worktree("half-removed", false);
-}
-
-#[test]
-fn a_release_finishes_a_worktree_an_earlier_attempt_left_a_dangling_gitfile_in() {
-    a_release_finishes_a_half_removed_worktree("dangling-gitfile", true);
-}
-
-#[test]
-fn a_release_keeps_a_worktree_whose_gitfile_it_cannot_read() {
+fn a_release_keeps_the_work_of_a_worktree_whose_gitfile_it_cannot_read() {
     let (Some(program), Some(_)) = (runtime_mux(), tmux()) else {
         return;
     };
@@ -3476,33 +3489,22 @@ fn a_release_keeps_a_worktree_whose_gitfile_it_cannot_read() {
             .to_string(),
     );
     fs::write(dir.join("notes.txt"), "kept\n").expect("work");
-    let git_file = dir.join(".git");
-    let readable_again = Chmod::hold(&git_file, 0o000, 0o644);
+    let _readable_again = Chmod::hold(&dir.join(".git"), 0o000, 0o644);
 
     env.fleet(&["delete", "task", "t1"]).ok();
-    reconcile_until(&env, "a release attempt answered", |env| {
-        env.fleet(&["get", "task", "t1"]).code != Some(0)
-            || env.get("t1")["status"]["releaseAttempts"].as_u64() > Some(0)
-    });
-    assert_eq!(
-        fs::read_to_string(dir.join("notes.txt")).ok().as_deref(),
-        Some("kept\n"),
-        "the work outlives a gitfile release could not read"
-    );
-    drop(readable_again);
+    released_at_the_first_attempt(&env);
 
-    let deadline = Instant::now() + Duration::from_secs(60);
-    while env.fleet(&["get", "task", "t1"]).code == Some(0) {
-        assert!(Instant::now() < deadline, "{:#}", env.get("t1")["status"]);
-        std::thread::sleep(Duration::from_millis(300));
-        env.reconcile();
-    }
     let refs = preserved_refs(&src);
     assert_eq!(refs.len(), 1, "one preserved ref: {refs:?}");
     assert_eq!(
         git(&src, &["show", &format!("{}:notes.txt", refs[0])]),
         "kept\n"
     );
+    let key_dir = dir.parent().expect("the key's directory");
+    assert!(!key_dir.exists(), "the key's directory goes");
+    let set_aside = key_dir.parent().expect("the root").join(".set-aside");
+    assert!(!set_aside.exists(), "nothing is set aside");
+    knows_only_its_own_checkout(&src);
 }
 
 fn uid() -> String {
