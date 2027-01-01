@@ -614,7 +614,8 @@ request. Stop also when `metadata.deletionTimestamp` is set or the Task is
 gone: a deleting Task is released, not paused.
 
 After the clock stepped back, the printed time can be later than the clock.
-`Paused=True/Requested` can then have an earlier `lastTransitionTime`.
+`Paused=True/Requested` can then have an earlier `lastTransitionTime`. Until
+the clock catches up, a wake or a resume may not overtake a plain request.
 
 In case 4, the `Paused` condition can tell more:
 
@@ -622,7 +623,7 @@ In case 4, the `Paused` condition can tell more:
 | --- | --- |
 | `False/PauseFailed` | The last pause was refused, the session still ran after it, or the session was gone or lost before the pause had its answer. |
 | `False/Resumed`, with a `lastTransitionTime` at or after that time | A resume overtook the request or its pause. |
-| `True`, with an earlier `lastTransitionTime` | The session was paused before the request. A message can be resuming it. |
+| `True`, with an earlier `lastTransitionTime` | The session was paused before the request, unless the clock stepped back. A message can be resuming it. |
 | absent, or any other | The controller planned no pause for the request. |
 
 While a plain request still waits, a later `--if-idle` request gets its answer
