@@ -1264,7 +1264,8 @@ answers keep the last state. Nothing decides on the state; a view reads it.
 `fleet_api::runtime::Runtime`: `host`, `create_dir`, `remove_dir`,
 `prepare_execution`, `env_source`, `spawn`, `find`, `ready`, `workspace_trust`,
 `brief`, `submit`, `deliver`, `brief_delivered`, `at_rest`, `release`, `lost`,
-`revive`, `paused`, `pause`, `resume`, `restart` and `run`, each answering Known or Unknown, and
+`revive`, `paused`, `pause`, `resume`, `restart`, `attach`, `shell` and `run`,
+each answering Known or Unknown, and
 `screen`, which returns a session's `capture` text and
 title. A runtime reports no activity: the agent's hooks do, and below them
 Fleet's screen rules read the screen `screen` returns
