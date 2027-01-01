@@ -287,7 +287,7 @@ Every other span has its parent in its own trace.
 
 The identity attributes are the object's `fleet.kind`, `fleet.name`,
 `fleet.uid` and `fleet.generation`. `KIND` in `effect KIND` is one of
-`spawn`, `brief`, `deliver`, `release`, `revive`, `pause`, `resume`,
+`spawn`, `brief`, `submit`, `deliver`, `release`, `revive`, `pause`, `resume`,
 `restart`, `markReady`, `materialize`, `cleanWorkspace` and `archiveTask` for a Task, and `create`
 and `retireScheduled` for a CronTask, and `create` and
 `retireWorkflowTask` for a Workflow. `VERB` is a runtime
@@ -297,7 +297,7 @@ protocol verb ([runtimes](runtime/README.md#the-runtime-protocol)) or a
 | Span | Outcome values |
 | --- | --- |
 | `reconcile KIND` | `changed`, `unchanged`, `conflict`, `error`, `leaseLost` |
-| `effect KIND` | `spawned`, `adopted`, `delivered`, `queued`, `already`, `released`, `revived`, `paused`, `resumed`, `restarted`, `restartUnsupported`, `markedReady`, `moved`, `materialized`, `created`, `deleted`, `archived`, `off`, `workspaceBusy`, `failed`, `unsupported`, `trustUnmapped`, `unknown` |
+| `effect KIND` | `spawned`, `adopted`, `delivered`, `queued`, `held`, `already`, `released`, `revived`, `paused`, `resumed`, `restarted`, `restartUnsupported`, `markedReady`, `moved`, `materialized`, `created`, `deleted`, `archived`, `off`, `workspaceBusy`, `failed`, `unsupported`, `trustUnmapped`, `unknown` |
 | `forge poll` | `known`, `absent`, `timeout`, `incomplete`, `throttled`, `unreadable`, `notLoggedIn`, `refused`, `unavailable` |
 | `runtime VERB`, `runtime-mux VERB` | `known`, `unknown` |
 
