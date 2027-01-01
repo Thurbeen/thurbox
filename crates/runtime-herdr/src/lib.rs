@@ -261,7 +261,7 @@ fn start(place: &Place, key: &str, request: &Value) -> Result<Value, String> {
     if argv.is_empty() {
         return Err("argv names no program".to_string());
     }
-    let env = match &request["env"] {
+    let mut env = match &request["env"] {
         Value::Null => Map::new(),
         Value::Object(env) if env.values().all(Value::is_string) => env.clone(),
         _ => return Err("env: an object of strings".to_string()),
@@ -285,6 +285,11 @@ fn start(place: &Place, key: &str, request: &Value) -> Result<Value, String> {
     for stale in agent_terminals(&mut core, place, key)? {
         core.end(&stale)?;
     }
+    if !names_a_temp_folder(&env)
+        && let Some(dir) = workspace::make_temp(&place.name, key)
+    {
+        env.insert(TMPDIR.to_string(), json!(dir));
+    }
     records.record_start(key, &Started::intended())?;
     let terminal = core.run(json!({
         "argv": argv,
@@ -302,6 +307,14 @@ fn start(place: &Place, key: &str, request: &Value) -> Result<Value, String> {
     record_terminal(&records, key, &terminal)?;
     records.unmark_paused(key)?;
     Ok(json!({ "started": { "id": terminal.address, "adopted": false } }))
+}
+
+const TMPDIR: &str = "TMPDIR";
+
+const TEMP_ENV: [&str; 3] = [TMPDIR, "TMP", "TEMP"];
+
+fn names_a_temp_folder(env: &Map<String, Value>) -> bool {
+    TEMP_ENV.iter().any(|name| env.contains_key(*name))
 }
 
 fn record_terminal(records: &Records, key: &str, terminal: &Terminal) -> Result<(), String> {
@@ -444,6 +457,8 @@ fn shell(place: &Place, key: &str) -> Result<Value, String> {
         None => core.run(json!({
             "argv": [std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".to_string())],
             "cwd": agent.cwd,
+            "env": workspace::find_temp(&place.name, key)
+                .map_or_else(|| json!({}), |dir| json!({ TMPDIR: dir })),
             "labels": {
                 KEY_LABEL: key,
                 PLACE_LABEL: place.name,

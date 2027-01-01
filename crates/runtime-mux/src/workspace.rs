@@ -180,6 +180,20 @@ impl Workspaces {
         known(answer)
     }
 
+    pub fn make_temp(&self, key: &str) -> Option<String> {
+        self.temp(key, true)
+    }
+
+    pub fn find_temp(&self, key: &str) -> Option<String> {
+        self.temp(key, false)
+    }
+
+    fn temp(&self, key: &str, make: bool) -> Option<String> {
+        let request = json!({ "root": self.root, "key": key, "make": make });
+        let answer = self.call("temp", &request).ok()?;
+        answer["temp"]["dir"].as_str().map(String::from)
+    }
+
     pub fn release(&self, key: &str) -> Result<(), String> {
         let request = json!({ "root": self.root, "key": key });
         let found = match (self.call("inspect", &request), &self.place) {

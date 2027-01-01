@@ -777,6 +777,20 @@ under `<data dir>/signals`. On any other place, it is
 `~/.local/state/fleet/signals/<key>.jsonl` on that place, and Fleet reads
 it through the runtime's `exec`.
 
+On `runtime-mux` and `runtime-herdr`, a session on a Unix place also gets a
+temporary folder of its own, in `TMPDIR`:
+
+- The folder is on disk, under `~/.local/state/fleet/t` on the session's
+  place. The session's shell gets the same folder.
+- A pause, a resume and a restart keep the folder.
+- Fleet removes the folder with the Task's workspace and keeps nothing of it.
+  Do not put a result, a film or another file there that must outlive the
+  Task.
+- A Task whose `env` names `TMPDIR`, `TMP` or `TEMP` gets no folder from
+  Fleet.
+- A session starts without the folder when the runtime cannot make it, such as
+  on a place with no `workspace-git`, or with an older one.
+
 The `harnesses/` directory beside the config file holds the user's
 [harness profiles](controllers/task.md#harness-profiles), one `*.toml` file
 each. Every command that loads the config reads them at start, and a file

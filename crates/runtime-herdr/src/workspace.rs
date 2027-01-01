@@ -74,6 +74,20 @@ pub fn make(place: &str, key: &str, urls: &[String]) -> Result<Value, String> {
     )
 }
 
+pub fn make_temp(place: &str, key: &str) -> Option<String> {
+    temp(place, key, true)
+}
+
+pub fn find_temp(place: &str, key: &str) -> Option<String> {
+    temp(place, key, false)
+}
+
+fn temp(place: &str, key: &str, make: bool) -> Option<String> {
+    let request = json!({ "root": root(place).ok()?, "key": key, "make": make });
+    let answer = call("temp", &request).ok()?;
+    answer["temp"]["dir"].as_str().map(String::from)
+}
+
 pub fn release(place: &str, key: &str) -> Result<(), String> {
     match call("release", &json!({ "root": root(place)?, "key": key }))? {
         answer if answer == "released" => Ok(()),

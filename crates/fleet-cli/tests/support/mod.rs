@@ -343,6 +343,7 @@ impl Env {
         }
         // Windows reads the home from USERPROFILE.
         cmd.env("HOME", &self.root)
+            .env_remove("XDG_STATE_HOME")
             .env("USERPROFILE", &self.root)
             .env("TMPDIR", &self.tmp)
             .env("TMP", &self.tmp)

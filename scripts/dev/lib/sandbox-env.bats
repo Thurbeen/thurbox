@@ -153,6 +153,17 @@ teardown() {
   grep -qF "root = '$ROOT/fleet/workspaces'" "$ROOT/fleet/runtime-mux.toml"
 }
 
+@test "the sandbox's sessions keep their temporary folders in the sandbox" {
+  bin="${BATS_TEST_TMPDIR}/bin"
+  mkdir -p "$bin"
+  # shellcheck disable=SC2016
+  printf '#!/bin/sh\necho "$XDG_STATE_HOME $*"\n' > "$bin/workspace-git"
+  chmod +x "$bin/workspace-git"
+  tbx_sandbox_fleet
+  program="$(sed -n "s/^program = '\(.*\)'$/\1/p" "$RUNTIME_MUX_CONFIG")"
+  [ "$(PATH="$bin:$PATH" "$program" temp)" = "$ROOT/fleet/state temp" ]
+}
+
 @test "a rewrite replaces each config in one step, never truncating it in place" {
   mkdir -p "$ROOT/fleet"
   printf 'old\n' > "$ROOT/fleet/config.toml"

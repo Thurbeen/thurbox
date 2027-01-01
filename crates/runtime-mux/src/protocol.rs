@@ -157,7 +157,7 @@ pub fn serve_with(
         "capture" => parse(request).map(|r| capture(backend, r)),
         "exec" => parse(request).map(|r: Exec| exec(place, r)),
         "attach" => parse(request).map(|r: Keyed| attach(backend, &r.key, view)),
-        "shell" => parse(request).map(|r: Keyed| shell(backend, &r.key, view)),
+        "shell" => parse(request).map(|r: Keyed| shell(backend, place, &r.key, view)),
         "browse" => parse(request).map(|r| browse(place, r)),
         "branches" => parse(request).map(|r| branches(place, r)),
         other => Err(format!("unknown verb {other:?}")),
@@ -794,6 +794,11 @@ fn start(
             return known(json!({ "failed": { "why": why } }));
         }
     }
+    if !names_a_temp_folder(&request.env) {
+        if let Some(dir) = workspaces_at(place).and_then(|w| w.make_temp(&request.key)) {
+            request.env.insert(TMPDIR.to_string(), dir);
+        }
+    }
     let name = name_of(&request.key);
     let spec = WindowSpec {
         owner: owner(&name),
@@ -817,6 +822,18 @@ fn start(
         return unknown(why);
     }
     known(json!({ "started": { "id": pane.as_str(), "adopted": false } }))
+}
+
+const TMPDIR: &str = "TMPDIR";
+
+const TEMP_ENV: [&str; 3] = [TMPDIR, "TMP", "TEMP"];
+
+fn names_a_temp_folder(env: &HashMap<String, String>) -> bool {
+    TEMP_ENV.iter().any(|name| env.contains_key(*name))
+}
+
+fn workspaces_at(place: Option<&HostDef>) -> Option<Workspaces> {
+    Workspaces::load().and_then(|w| w.at(place)).ok()
 }
 
 fn absolute_on(dir: &str, platform: crate::Platform) -> bool {
@@ -1005,7 +1022,12 @@ fn attach(backend: &dyn SessionBackend, key: &str, view: &[String]) -> Value {
     }
 }
 
-fn shell(backend: &dyn SessionBackend, key: &str, view: &[String]) -> Value {
+fn shell(
+    backend: &dyn SessionBackend,
+    place: Option<&HostDef>,
+    key: &str,
+    view: &[String],
+) -> Value {
     let placed = match backend.locate(owner(&name_of(key))) {
         Ok(placed) => placed,
         Err(e) => return unknown(e),
@@ -1026,13 +1048,18 @@ fn shell(backend: &dyn SessionBackend, key: &str, view: &[String]) -> Value {
                 .map(PathBuf::from);
             let name = name_of(key);
             let program = backend.default_shell();
+            let env = workspaces_at(place)
+                .and_then(|w| w.find_temp(key))
+                .map(|dir| (TMPDIR.to_string(), dir))
+                .into_iter()
+                .collect();
             let spec = WindowSpec {
                 owner: owner(&name),
                 role: WindowRole::Shell,
                 command: &program,
                 args: &[],
                 cwd: cwd.as_deref(),
-                env: &HashMap::new(),
+                env: &env,
             };
             match backend.create_window(&spec) {
                 Ok(pane) => pane.as_str().to_string(),
