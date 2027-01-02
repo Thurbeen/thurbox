@@ -1338,6 +1338,74 @@ fn a_brief_the_agent_lost_asks_for_a_restart_which_briefs_it_again() {
     );
 }
 
+const CLAUDE_THAT_DIES_ON_ITS_FIRST_BRIEF: &str = r#"#!/bin/sh
+printf '%s\n' "$@" >> "$PWD/argv.log"
+echo -- >> "$PWD/argv.log"
+count=$(grep -c '^--$' "$PWD/argv.log")
+fleet signal idle '{"session_id":"conv-old"}'
+if [ "$count" = 1 ]; then
+  IFS= read -r line
+  exit 0
+fi
+if [ "$count" = 2 ]; then
+  fleet signal idle '{"session_id":"conv-moved"}'
+  fleet signal prompt '{"prompt":"continue","session_id":"conv-moved"}'
+  fleet signal idle '{"session_id":"conv-moved"}'
+fi
+escape=$(printf '\033')
+while IFS= read -r line; do
+  line=$(printf '%s' "$line" | sed "s/$escape\[20[01]~//g")
+  printf '%s\n' "$line" >> "$PWD/typed.log"
+  fleet signal prompt "{\"prompt\":\"$line\",\"session_id\":\"conv-moved\"}"
+  fleet signal idle '{"session_id":"conv-moved"}'
+done
+"#;
+
+#[test]
+fn a_resumed_conversation_that_lost_its_brief_keeps_it_through_the_restart_and_its_queue_flows() {
+    let (Some(program), Some(_)) = (runtime_mux(), tmux()) else {
+        return;
+    };
+    let sockets = Sockets::new("resumed-brief");
+    let mut env = mux_env("runtime-mux-resumed-brief", &program, &sockets);
+    stand_in(
+        &mut env,
+        "claude",
+        "claude",
+        CLAUDE_THAT_DIES_ON_ITS_FIRST_BRIEF,
+    );
+    let work = env.root.join("work").join("t1");
+    fs::create_dir_all(&work).expect("workspace");
+    let mut task = support::task("t1", true);
+    task["spec"]["brief"] = json!("Go on with the work.");
+    task["spec"]["workspace"] = json!([format!("file://{}", work.display())]);
+    task["spec"]["resumeConversation"] = json!("conv-old");
+    env.apply(json!([task])).ok();
+
+    reconcile_until(&env, "a person is asked", |env| {
+        attention(env) == "BriefNotTaken"
+    });
+    assert_eq!(env.get("t1")["status"]["conversation"], "conv-moved");
+    env.fleet(&["send", "t1", "a waiting message"]).ok();
+
+    env.fleet(&["restart", "t1"]).ok();
+    reconcile_until(&env, "briefed, and the queue delivered", |env| {
+        let status = &env.get("t1")["status"];
+        status["phase"] == "Briefed" && status["inbox"].as_array().is_none_or(Vec::is_empty)
+    });
+    let last = starts(&work).pop().expect("a start");
+    assert_eq!(
+        &last[last.len() - 2..],
+        ["--resume", "conv-moved"],
+        "{last:?}"
+    );
+    assert_eq!(
+        fs::read_to_string(work.join("typed.log")).unwrap_or_default(),
+        "Go on with the work.\na waiting message\n",
+        "each text reached the agent once"
+    );
+}
+
 const TIMING_CLAUDE: &str = r#"#!/bin/sh
 fleet signal idle
 stty raw -echo

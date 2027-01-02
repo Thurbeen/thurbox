@@ -168,6 +168,7 @@ concludes nothing.
 | Any | A pending `pauseRequestedAt` with `pauseOnlyIfIdle` that plans no pause in this pass, or an unanswered one that a later `Paused` transition or wake overtook | unchanged | Record the request in `pauseRequestAnswered`. Plan no pause for it. |
 | Spawned, Briefed, or Concluded and watched | A pending `restartRequested`; `dispatch: true`; the session not known gone or lost; nothing else planned in the pass | unchanged | Record the request in `restartRequestAnswered` and persist a restart intent. Plan `Restart` under `restart/<n>`, on `status.conversation`, or for `fresh` on no conversation: move `status.conversation` to `retiredConversation`. Idle time, the inbox and a pause do not hold it back. In Spawned with a brief, a request without `fresh` waits while it is unknown whether the agent took the brief. See [restarting on request](#restarting-on-request). |
 | Spawned with a brief | Known Restarted receipt | Spawned | Set `Restarted=True/Fresh`. Forget the brief's send, and send the brief to the new agent when it is ready. |
+| Spawned with a brief, restarted on its kept conversation | Known Restarted receipt | Spawned | Set `Restarted=True/Resumed`. When the brief is known not taken, forget its send and send it again. When that is unknown, raise `NeedsAttention/BriefUnconfirmed` and send nothing. |
 | Briefed, interactive Spawned, or Concluded | Known Restarted receipt | unchanged | Set `Restarted=True/Resumed`, or `Restarted=True/Fresh` and, when the Task has a brief, owe a catch-up note under `rebrief/<n>`. |
 | Spawned, Briefed, or Concluded | Known RestartUnsupported or Failed restart receipt | unchanged | Set `Restarted=False/Unsupported` or `Restarted=False/RestartFailed`. A request is not tried again. |
 | Spawned, Briefed, or Concluded | Missing/Unknown restart receipt | unchanged | Set `Restarted=Unknown/RestartUnconfirmed`. A request is not tried again. |
@@ -656,6 +657,13 @@ depends on what is known of the brief:
 - **Not taken.** The restart is fresh, because the conversation has no prompt
   to resume. The controller forgets the send of the brief, and sends the brief
   to the new agent. It owes no catch-up note.
+- **Not taken, with `spec.resumeConversation`.** The restart keeps
+  `status.conversation`, except with `--fresh`, because the Task was made to
+  go on with it. The controller sends the brief again only when the agent's
+  reports still say that it was not taken. When the reports cannot be read
+  after the restart, the controller does not send it again, and
+  `NeedsAttention/BriefUnconfirmed` asks a person to look. Once a fresh
+  restart retired the conversation, this rule no longer applies.
 - **Taken.** The Task becomes Briefed first. The restart comes after that, and
   keeps the conversation, except with `--fresh`.
 - **Unknown**, such as an agent whose reports cannot be read. The request
