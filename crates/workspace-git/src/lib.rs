@@ -7,6 +7,22 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+#[cfg(unix)]
+mod mount;
+
+#[cfg(unix)]
+use mount::{is_a_mount_point, may_hold_a_mount};
+
+#[cfg(not(unix))]
+fn may_hold_a_mount(_path: &Path) -> bool {
+    false
+}
+
+#[cfg(not(unix))]
+fn is_a_mount_point(_path: &Path) -> bool {
+    false
+}
+
 pub const SCHEMES: &[&str] = &["git+https", "git+ssh", "git+file", "file"];
 
 pub const DEFAULT_PRESERVE_DAYS: u64 = 30;
@@ -251,6 +267,9 @@ pub fn inspect(cfg: &Config, key: &str) -> Result<Option<Workspace>, String> {
 }
 
 fn remove_dir(dir: &Path) -> Result<(), String> {
+    if may_hold_a_mount(dir) {
+        return Err(format!("{} holds a mount", dir.display()));
+    }
     let mut result = fs::remove_dir_all(dir);
     if result
         .as_ref()
@@ -345,6 +364,12 @@ fn remove_workspace(
     if !dir.exists() {
         return Ok(());
     }
+    if is_a_mount_point(&dir) {
+        return Err(format!(
+            "{} is a mount point, or its mounts cannot be read: unmount it to release the workspace",
+            dir.display()
+        ));
+    }
     sources.sort();
     sources.dedup();
     sources
@@ -362,10 +387,17 @@ fn remove_workspace(
     match work {
         Work::Dropped => {
             for (source, path) in &worktrees {
-                remove_worktree(source, path)?;
+                if !may_hold_a_mount(path) {
+                    remove_worktree(source, path)?;
+                }
             }
             for folder in folders_in(&dir)? {
-                remove_dir(&folder)?;
+                if !may_hold_a_mount(&folder) {
+                    remove_dir(&folder)?;
+                } else if set_aside(cfg, key, &folder).is_err() {
+                    set_aside(cfg, key, &dir)?;
+                    break;
+                }
             }
         }
         Work::Preserved => {
@@ -379,6 +411,9 @@ fn remove_workspace(
     }
     for source in &sources {
         let _ = git(source, &["worktree", "prune"], &[]);
+    }
+    if may_hold_a_mount(&dir) {
+        return set_aside(cfg, key, &dir);
     }
     remove_dir(&dir)
 }
@@ -413,7 +448,10 @@ fn set_aside(cfg: &Config, key: &str, folder: &Path) -> Result<(), String> {
     let name = folder.file_name().unwrap_or_default().to_string_lossy();
     let to = kept.join(format!("{name}.{}", unix_now()));
     fs::rename(folder, &to)
-        .or_else(|_| {
+        .or_else(|refused| {
+            if may_hold_a_mount(folder) {
+                return Err(refused);
+            }
             grant_owner_write_without_following_links(folder);
             fs::rename(folder, &to)
         })
@@ -508,7 +546,7 @@ fn is_repository_folder(path: &Path) -> bool {
 }
 
 fn remove_worktree(source: &Path, path: &Path) -> Result<(), String> {
-    if !is_worktree(path) {
+    if !is_worktree(path) || may_hold_a_mount(path) {
         return remove_dir(path);
     }
     git_remove_worktree(source, path)
@@ -1591,7 +1629,7 @@ fn fill_source(dir: &Path, remote: &str) -> Result<(), String> {
     })();
     if let Err(why) = made {
         if fresh {
-            let _ = fs::remove_dir_all(dir);
+            let _ = remove_dir(dir);
         }
         return Err(why);
     }
