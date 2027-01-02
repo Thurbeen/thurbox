@@ -6337,7 +6337,7 @@ fn a_stopped_lost_or_gone_session_says_so_and_why() {
     let task = |name: &str, state: &str, condition: serde_json::Value| {
         serde_json::json!({"type": "changed", "revision": 1, "object": {
             "metadata": {"name": name, "uid": format!("u-{name}")},
-            "spec": {"harness": "claude-code", "host": "local", "workspace": []},
+            "spec": {"harness": "claude-code", "host": "local", "workspace": [], "dispatch": true},
             "status": {"phase": "Briefed", "sessionState": state, "agentState": "idle",
                 "conditions": [condition]},
         }})
@@ -6376,9 +6376,110 @@ fn a_stopped_lost_or_gone_session_says_so_and_why() {
     tui.wait_until("every stopped, lost or gone row to say why", |frame| {
         row_says(frame, "napping", "paused · idle")
             && row_says(frame, "killed", "stopped · outside Fleet")
-            && row_says(frame, "rebooted", "lost · window gone")
-            && row_says(frame, "vanished", "gone · session ended")
+            && row_says(frame, "rebooted", "waiting for Fleet")
+            && row_says(frame, "vanished", "session gone")
     });
+    assert!(tui.quit().success());
+}
+
+fn lost_task(
+    name: &str,
+    phase: &str,
+    dispatch: bool,
+    conditions: serde_json::Value,
+) -> serde_json::Value {
+    let mut task = fake_task(name, "Lost", conditions);
+    task["object"]["spec"]["dispatch"] = dispatch.into();
+    task["object"]["status"]["phase"] = phase.into();
+    task
+}
+
+fn window_gone() -> serde_json::Value {
+    serde_json::json!([{"type": "SessionLost", "status": "True", "reason": "WindowGone"}])
+}
+
+fn fleet_after_a_reboot(
+    profile: &Profile,
+    manager_runs: bool,
+    tasks: &[serde_json::Value],
+    revived: &Path,
+) {
+    let names: Vec<&serde_json::Value> = tasks
+        .iter()
+        .map(|task| &task["object"]["metadata"]["name"])
+        .collect();
+    let lost: String = tasks
+        .iter()
+        .map(|task| format!("echo '{task}'; "))
+        .collect();
+    let back: String = names
+        .iter()
+        .take(2)
+        .map(|name| {
+            let running = fake_task(
+                name.as_str().expect("a name"),
+                "Running",
+                serde_json::json!([{"type": "SessionLost", "status": "False", "reason": "Revived"}]),
+            );
+            format!("echo '{running}'; ")
+        })
+        .collect();
+    let synced = serde_json::json!({"type": "synced", "revision": 1, "names": names});
+    write_script(
+        &profile.bin.join("fleet"),
+        &format!(
+            "#!/bin/sh\ncase \"$1\" in\n  watch) {lost}echo '{synced}'; until [ -e '{revived}' ]; do kill -0 $PPID 2>/dev/null || exit 0; [ -e '{unreadable}' ] && {{ echo 'warning: could not read the Tasks; nothing assumed' >&2; rm '{unreadable}'; }}; sleep 0.2; done; {back}while kill -0 $PPID 2>/dev/null; do sleep 1; done ;;\n  version) echo '{{\"apiVersions\":[\"fleet/v1alpha1\"],\"manager\":{{\"held\":{manager_runs}}}}}' ;;\n  attach) exit 3 ;;\n  *) exit 1 ;;\nesac\n",
+            revived = revived.display(),
+            unreadable = revived.with_file_name("unreadable").display(),
+        ),
+    );
+}
+
+#[test]
+fn after_a_reboot_the_list_tells_what_fleet_restores_from_what_needs_the_user() {
+    let profile = Profile::new();
+    let revived = profile.root.path().join("revived");
+    let cannot_resume = serde_json::json!([
+        {"type": "SessionLost", "status": "True", "reason": "CannotResume"},
+        {"type": "NeedsAttention", "status": "True", "reason": "CannotResume"},
+    ]);
+    fleet_after_a_reboot(
+        &profile,
+        true,
+        &[
+            lost_task("docs-site", "Briefed", true, window_gone()),
+            lost_task("search-index", "Briefed", true, window_gone()),
+            lost_task("api-server", "Briefed", true, cannot_resume),
+            lost_task("parked", "Briefed", false, window_gone()),
+            lost_task("old-report", "Concluded", true, window_gone()),
+        ],
+        &revived,
+    );
+    let mut tui = Tui::spawn(&profile, 40, 160);
+    tui.wait_until("each lost row to say what happens to it", |frame| {
+        row_of(frame, "docs-site").contains("restoring…")
+            && row_of(frame, "search-index").contains("restoring…")
+            && row_of(frame, "api-server").contains("cannot resume")
+            && row_of(frame, "parked").contains("held · Fleet")
+            && row_of(frame, "old-report").contains("finished")
+            && frame.contains("Restoring 2 of 5 sessions")
+    });
+    let frame = tui.frame();
+    assert!(!frame.contains("lost"), "{frame}");
+    assert!(!row_of(&frame, "docs-site").contains('✗'), "{frame}");
+    assert!(row_of(&frame, "api-server").contains('✗'), "{frame}");
+
+    std::fs::write(&revived, "").expect("revive");
+    tui.wait_until("the restored rows to run again", |frame| {
+        !frame.contains("estoring")
+            && row_of(frame, "docs-site").contains('○')
+            && row_of(frame, "search-index").contains('○')
+    });
+    assert!(
+        row_of(&tui.frame(), "api-server").contains("cannot resume"),
+        "{}",
+        tui.frame()
+    );
     assert!(tui.quit().success());
 }
 
@@ -6634,6 +6735,335 @@ fn a_session_that_cannot_resume_says_what_to_do_instead() {
             && frame.contains("then create a new session with ctrl+n.")
     });
     assert!(tui.quit().success());
+}
+
+fn pane_of_the_only_lost_session(
+    manager_runs: bool,
+    task: serde_json::Value,
+    says: &[&str],
+    never: &[&str],
+) {
+    let profile = Profile::new();
+    let revived = profile.root.path().join("revived");
+    fleet_after_a_reboot(&profile, manager_runs, &[task], &revived);
+    let mut tui = Tui::spawn(&profile, 40, 130);
+    tui.wait_until("the pane to say what happens to it", |frame| {
+        says.iter().all(|text| frame.contains(text))
+    });
+    let frame = tui.frame();
+    for text in never {
+        assert!(!frame.contains(text), "{text}: {frame}");
+    }
+    assert!(tui.quit().success());
+}
+
+#[test]
+fn the_pane_of_a_session_fleet_restores_asks_for_nothing() {
+    pane_of_the_only_lost_session(
+        true,
+        lost_task("docs-site", "Briefed", true, window_gone()),
+        &[
+            "Restoring docs-site…",
+            "Fleet brings it back by itself: nothing to do.",
+            "[Restoring]",
+        ],
+        &["Press s", "Failed", "is lost"],
+    );
+}
+
+#[test]
+fn the_pane_of_a_held_session_says_how_to_let_fleet_restore_it() {
+    pane_of_the_only_lost_session(
+        true,
+        lost_task("parked", "Briefed", false, window_gone()),
+        &["parked is held", "Set its spec.dispatch to true"],
+        &["Restoring", "Press s"],
+    );
+}
+
+#[test]
+fn the_pane_of_a_session_whose_revives_fail_says_so_and_where_to_look() {
+    let failing = serde_json::json!([
+        {"type": "SessionLost", "status": "True", "reason": "WindowGone"},
+        {"type": "NeedsAttention", "status": "True", "reason": "ReviveFailed"},
+    ]);
+    pane_of_the_only_lost_session(
+        true,
+        lost_task("api-server", "Briefed", true, failing),
+        &[
+            "api-server could not be restored yet",
+            "every 30 seconds",
+            "fleet doctor",
+        ],
+        &["Restoring", "restoring", "Press s"],
+    );
+}
+
+#[test]
+fn the_pane_of_a_session_whose_revives_fail_stays_an_alarm_while_fleet_does_not_run() {
+    let failing = serde_json::json!([
+        {"type": "SessionLost", "status": "True", "reason": "WindowGone"},
+        {"type": "NeedsAttention", "status": "True", "reason": "ReviveFailed"},
+    ]);
+    pane_of_the_only_lost_session(
+        false,
+        lost_task("api-server", "Briefed", true, failing),
+        &[
+            "api-server could not be restored yet",
+            "every 30 seconds",
+            "fleet doctor",
+        ],
+        &["Restoring", "restoring", "Press s"],
+    );
+}
+
+#[test]
+fn the_pane_of_a_finished_session_says_how_to_bring_its_agent_back() {
+    pane_of_the_only_lost_session(
+        true,
+        lost_task("old-report", "Concluded", true, window_gone()),
+        &["old-report has finished", "[Finished]", "Press s"],
+        &["Restoring", "restoring"],
+    );
+}
+
+#[test]
+fn a_finished_session_that_did_not_succeed_or_needs_the_user_keeps_its_alarm() {
+    let profile = Profile::new();
+    let revived = profile.root.path().join("revived");
+    let concluded = |name: &str, outcome: &str, conditions: serde_json::Value| {
+        let mut task = lost_task(name, "Concluded", true, conditions);
+        task["object"]["status"]["result"] =
+            serde_json::json!({"outcome": outcome, "generation": 1});
+        task
+    };
+    let given_up = serde_json::json!([
+        {"type": "SessionLost", "status": "True", "reason": "WindowGone"},
+        {"type": "NeedsAttention", "status": "True", "reason": "DeliveryFailed"},
+    ]);
+    fleet_after_a_reboot(
+        &profile,
+        true,
+        &[
+            concluded("a-stuck", "stuck", window_gone()),
+            concluded("b-failed", "failed", window_gone()),
+            concluded("c-unread", "shipped", given_up),
+            concluded("d-done", "shipped", window_gone()),
+        ],
+        &revived,
+    );
+    let mut tui = Tui::spawn(&profile, 40, 160);
+    tui.wait_until("each finished row to say how it ended", |frame| {
+        row_of(frame, "a-stuck").contains("stuck · agent")
+            && row_of(frame, "b-failed").contains("failed · agent")
+            && row_of(frame, "c-unread").contains("needs you · agent")
+            && row_of(frame, "d-done").contains("finished · agent")
+    });
+    let frame = tui.frame();
+    for (name, alarm) in [
+        ("a-stuck", true),
+        ("b-failed", true),
+        ("c-unread", true),
+        ("d-done", false),
+    ] {
+        assert_eq!(row_of(&frame, name).contains('✗'), alarm, "{name}: {frame}");
+    }
+    assert!(tui.quit().success());
+}
+
+#[test]
+fn the_pane_of_a_stuck_session_says_how_to_go_on() {
+    let mut stuck = lost_task("old-report", "Concluded", true, window_gone());
+    stuck["object"]["status"]["result"] = serde_json::json!({"outcome": "stuck", "generation": 1});
+    pane_of_the_only_lost_session(
+        true,
+        stuck,
+        &[
+            "old-report is stuck",
+            "[Stuck]",
+            "Read its result with fleet get task,",
+            "Press s",
+        ],
+        &["Restoring", "restoring", "Finished"],
+    );
+}
+
+#[test]
+fn the_pane_of_a_finished_session_with_a_failed_delivery_says_how_to_resolve_it() {
+    let given_up = serde_json::json!([
+        {"type": "SessionLost", "status": "True", "reason": "WindowGone"},
+        {"type": "NeedsAttention", "status": "True", "reason": "DeliveryFailed"},
+    ]);
+    pane_of_the_only_lost_session(
+        true,
+        lost_task("old-report", "Concluded", true, given_up),
+        &[
+            "old-report needs you",
+            "[Needs you]",
+            "fleet send --retry or --drop",
+            "Press s",
+        ],
+        &["Restoring", "restoring", "Finished"],
+    );
+}
+
+#[test]
+fn the_pane_of_a_restoring_session_elsewhere_waits_for_its_host() {
+    let mut elsewhere = lost_task("docs-site", "Briefed", true, window_gone());
+    elsewhere["object"]["spec"]["host"] = "mux/gpu".into();
+    pane_of_the_only_lost_session(
+        true,
+        elsewhere,
+        &[
+            "Restoring docs-site…",
+            "Fleet brings it back by itself once its host answers.",
+        ],
+        &["nothing to do", "Press s"],
+    );
+}
+
+#[test]
+fn the_pane_of_a_session_with_an_unknown_harness_asks_for_its_profile() {
+    let unknown = serde_json::json!([
+        {"type": "SessionLost", "status": "True", "reason": "WindowGone"},
+        {"type": "NeedsAttention", "status": "True", "reason": "HarnessUnknown"},
+    ]);
+    pane_of_the_only_lost_session(
+        true,
+        lost_task("odd-agent", "Briefed", true, unknown),
+        &[
+            "odd-agent cannot be restored",
+            "Add the profile, then start it.",
+            "Press s",
+        ],
+        &["Restoring", "restoring"],
+    );
+}
+
+#[test]
+fn the_pane_of_a_session_that_is_gone_says_to_recreate_it() {
+    let mut gone = lost_task("retired-bot", "Briefed", true, serde_json::json!([]));
+    gone["object"]["status"]["sessionState"] = "Gone".into();
+    pane_of_the_only_lost_session(
+        true,
+        gone,
+        &["retired-bot's session is gone", "Delete it with ctrl+d,"],
+        &["Restoring", "restoring", "Press s"],
+    );
+}
+
+#[test]
+fn a_session_is_not_called_restoring_while_fleet_does_not_run() {
+    pane_of_the_only_lost_session(
+        false,
+        lost_task("docs-site", "Briefed", true, window_gone()),
+        &[
+            "docs-site waits for Fleet",
+            "once its manager runs",
+            "[Waiting]",
+        ],
+        &["Restoring", "restoring", "Press s"],
+    );
+}
+
+#[test]
+fn a_session_is_not_called_restoring_while_fleet_cannot_read_its_tasks() {
+    let profile = Profile::new();
+    let revived = profile.root.path().join("revived");
+    let docs_site = lost_task("docs-site", "Briefed", true, window_gone());
+    fleet_after_a_reboot(&profile, true, &[docs_site], &revived);
+    let mut tui = Tui::spawn(&profile, 40, 130);
+    tui.wait_for("Restoring docs-site…");
+    std::fs::write(revived.with_file_name("unreadable"), "").expect("unreadable");
+    tui.wait_until("the pane to say what the session waits for", |frame| {
+        row_of(frame, "docs-site").contains("waiting for")
+            && frame.contains("docs-site waits for Fleet")
+            && frame.contains("once it can read its Tasks")
+            && frame.contains("with fleet doctor")
+    });
+    let frame = tui.frame();
+    for text in ["estoring", "once its manager runs"] {
+        assert!(!frame.contains(text), "{text}: {frame}");
+    }
+    assert!(tui.quit().success());
+}
+
+#[test]
+fn a_restoring_session_spins_and_a_start_sends_nothing() {
+    let profile = Profile::new();
+    let revived = profile.root.path().join("revived");
+    let docs_site = lost_task("docs-site", "Briefed", true, window_gone());
+    fleet_after_a_reboot(&profile, true, &[docs_site], &revived);
+    let mut tui = Tui::spawn(&profile, 40, 130);
+    let drawn_dot = |frame: &str| {
+        theme_spinner()
+            .iter()
+            .position(|glyph| row_of(frame, "docs-site").contains(glyph))
+    };
+    tui.wait_until("the row to spin", |frame| drawn_dot(frame).is_some());
+    let first = drawn_dot(&tui.frame());
+    tui.wait_until("the spinner to move", |frame| {
+        drawn_dot(frame).is_some() && drawn_dot(frame) != first
+    });
+    focus_the_list(&mut tui);
+    tui.send(b"Gs");
+    tui.wait_for("docs-site is already being restored by Fleet");
+    assert!(!tui.frame().contains("Starting"), "{}", tui.frame());
+    assert!(tui.quit().success());
+}
+
+fn start_on_the_only_lost_session_answers(
+    manager_runs: bool,
+    task: serde_json::Value,
+    row: &str,
+    answer: &str,
+) {
+    let profile = Profile::new();
+    let revived = profile.root.path().join("revived");
+    fleet_after_a_reboot(&profile, manager_runs, &[task], &revived);
+    let mut tui = Tui::spawn(&profile, 40, 130);
+    tui.wait_until("the row to say what happens to it", |frame| {
+        row_of(frame, "docs-site").contains(row)
+    });
+    focus_the_list(&mut tui);
+    tui.send(b"Gs");
+    tui.wait_for(answer);
+    assert!(!tui.frame().contains("Starting"), "{}", tui.frame());
+    assert!(tui.quit().success());
+}
+
+#[test]
+fn a_start_on_a_session_that_waits_for_fleet_sends_nothing() {
+    start_on_the_only_lost_session_answers(
+        false,
+        lost_task("docs-site", "Briefed", true, window_gone()),
+        "waiting for",
+        "docs-site comes back once Fleet works again",
+    );
+}
+
+#[test]
+fn a_start_on_a_held_session_sends_nothing() {
+    start_on_the_only_lost_session_answers(
+        true,
+        lost_task("docs-site", "Briefed", false, window_gone()),
+        "held",
+        "docs-site is held: set its spec.dispatch to true first",
+    );
+}
+
+#[test]
+fn a_start_on_a_session_whose_revives_fail_sends_nothing() {
+    let failing = serde_json::json!([
+        {"type": "SessionLost", "status": "True", "reason": "WindowGone"},
+        {"type": "NeedsAttention", "status": "True", "reason": "ReviveFailed"},
+    ]);
+    start_on_the_only_lost_session_answers(
+        true,
+        lost_task("docs-site", "Briefed", true, failing),
+        "not restored",
+        "docs-site is tried again every 30 seconds while Fleet runs",
+    );
 }
 
 #[test]

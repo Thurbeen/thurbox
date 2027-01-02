@@ -143,12 +143,24 @@ local function fit_right_title(title, border_width, reserved_left)
   return widgets.truncate_hard(title, available)
 end
 
+local RECOVERY_WORD = {
+  restoring = "Restoring",
+  waiting = "Waiting",
+  at_rest = "Finished",
+  stuck = "Stuck",
+  needs_you = "Needs you",
+  held = "Held",
+}
+
 local function status_word(session)
   if session.starting then
     return "Starting"
   end
   if session.status == "stopped" and (session.state_why or ""):find("^paused") then
     return "Paused"
+  end
+  if RECOVERY_WORD[session.recovery] then
+    return RECOVERY_WORD[session.recovery]
   end
   local word = session.status or "idle"
   return (word:gsub("^%l", string.upper))
@@ -592,7 +604,90 @@ local function starting_lines(name, elapsed)
   }
 end
 
+local function restoring_lines(name, session, elapsed)
+  local outlook = session.host and " once its host answers." or ": nothing to do."
+  local style = { fg = theme.role("status_running") }
+  return {
+    {
+      { text = theme.spinner_frame(elapsed) .. " ", style = style },
+      { text = "Restoring " .. name .. "…", style = { fg = style.fg, bold = true } },
+    },
+    { muted("Its terminal closed, as after a computer restart.") },
+    { muted("Fleet brings it back by itself" .. outlook) },
+  }
+end
+
+local function manager_runs(session)
+  for _, fleet in ipairs(thurbox.fleets or {}) do
+    if fleet.name == session.fleet then
+      return fleet.state == "up"
+    end
+  end
+  return false
+end
+
+local function waiting_lines(name, session)
+  local lines = {
+    { { text = name .. " waits for Fleet", style = { fg = theme.secondary, bold = true } } },
+    { muted("Its terminal closed, as after a computer restart.") },
+  }
+  if manager_runs(session) then
+    lines[#lines + 1] = { muted("Fleet brings it back by itself once it can read its Tasks.") }
+    lines[#lines + 1] = { muted("See which one it cannot read with fleet doctor.") }
+  else
+    lines[#lines + 1] = { muted("Fleet brings it back by itself once its manager runs.") }
+  end
+  return lines
+end
+
+local RECOVERY_HEADLINE = {
+  at_rest = " has finished",
+  stuck = " is stuck",
+  failed = " has failed",
+  needs_you = " needs you",
+  held = " is held",
+  failing = " could not be restored yet",
+  harness_unknown = " cannot be restored",
+  ended = "'s session is gone",
+}
+
+local READ_ITS_RESULT = {
+  "Read its result with fleet get task,",
+  "then send it a message to go on.",
+}
+
+local RECOVERY_DETAIL = {
+  at_rest = { "Its agent does not run, and Fleet leaves it at rest." },
+  stuck = READ_ITS_RESULT,
+  failed = READ_ITS_RESULT,
+  needs_you = {
+    "See why with fleet get task. If Fleet gave up on a message,",
+    "resolve it with fleet send --retry or --drop.",
+  },
+  held = {
+    "Fleet restores no held Task.",
+    "Set its spec.dispatch to true with fleet apply,",
+    "then start it if its work is finished.",
+  },
+  failing = {
+    "While it runs, Fleet tries again every 30 seconds.",
+    "See why with fleet doctor and fleet get task.",
+  },
+  harness_unknown = {
+    "Fleet has no profile for its harness.",
+    "Add the profile, then start it.",
+  },
+  cannot_resume = { "Fleet cannot resume its conversation." },
+  ended = { "Its runtime no longer holds the session." },
+}
+
+local START_DOES_NOTHING = { held = true, failing = true }
+
 local function headline(name, session, revival)
+  local recovery = RECOVERY_HEADLINE[session.recovery]
+  if recovery then
+    return name .. recovery
+  end
   if revival == "recreate" then
     return name .. " cannot resume"
   end
@@ -633,6 +728,12 @@ local function not_running_lines(session, revival, elapsed)
   if session.starting then
     return starting_lines(name, elapsed)
   end
+  if session.recovery == "restoring" then
+    return restoring_lines(name, session, elapsed)
+  end
+  if session.recovery == "waiting" then
+    return waiting_lines(name, session)
+  end
   local paused = revival == "start" and (session.state_why or ""):find("^paused")
   local style = { fg = paused and theme.accent or theme.secondary, bold = true }
   local title = { { text = headline(name, session, revival), style = style } }
@@ -641,14 +742,16 @@ local function not_running_lines(session, revival, elapsed)
   end
   local lines = {
     title,
-    { muted(session.state_why or "") },
+    { muted(session_model.state_text(session) or "") },
     {},
   }
-  local how
+  for _, detail in ipairs(RECOVERY_DETAIL[session.recovery] or {}) do
+    lines[#lines + 1] = { muted(detail) }
+  end
+  local how = {}
   if revival == "recreate" then
-    lines[#lines + 1] = { muted("Fleet cannot resume its conversation.") }
     how = how_to_recreate()
-  else
+  elseif not START_DOES_NOTHING[session.recovery] then
     how = how_to_start()
   end
   for _, line in ipairs(how) do

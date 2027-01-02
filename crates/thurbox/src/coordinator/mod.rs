@@ -365,6 +365,7 @@ impl App {
         let printing = self.terminals.printing();
         let animating = self.snapshots.current().sessions.iter().any(|row| {
             row.status == thurbox::session::SessionState::Working
+                || row.recovery == Some(thurbox::kernel::snapshot::Recovery::Restoring)
                 || (row.status == thurbox::session::SessionState::Running
                     && printing.contains(&row.id))
         }) || self.commands.has_inflight()

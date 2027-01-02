@@ -45,7 +45,9 @@ repo_picker.with_worktrees function
 scroll.window_variable function
 session_model.build function
 session_model.pending function
+session_model.restoring function
 session_model.revival function
+session_model.state_text function
 settings.enabled function
 settings.feature function
 settings.get function
@@ -93,6 +95,7 @@ ui.panel function
 ui.printing function
 ui.reset function
 ui.row function
+ui.session_status function
 ui.short_chord function
 ui.rule function
 ui.status function

@@ -7,7 +7,7 @@ use crate::kernel::command::InFlight;
 use crate::kernel::diff::DiffStore;
 use crate::kernel::metrics::Metrics;
 use crate::kernel::registry::{Registry, Value as SettingValue};
-use crate::kernel::snapshot::{HostRow, Snapshot};
+use crate::kernel::snapshot::{HostRow, Recovery, Snapshot};
 use crate::kernel::theme::Themes;
 
 fn set(table: &Table, key: &str, value: impl mlua::IntoLua) -> Result<(), String> {
@@ -511,6 +511,11 @@ fn build_sessions(
             opt_lua_string(lua, doing.map(|d| d.text.as_str()))?,
         )?;
         set(&entry, "doing_since_ms", doing.and_then(|d| d.since_ms))?;
+        set(
+            &entry,
+            "recovery",
+            opt_lua_string(lua, row.recovery.map(Recovery::as_str))?,
+        )?;
         let attach_error = attach_errors.get(&row.id).map(String::as_str);
         set(&entry, "backend", to_lua_string(lua, &row.backend)?)?;
         set(&entry, "repo", opt_lua_string(lua, row.repo.as_deref())?)?;

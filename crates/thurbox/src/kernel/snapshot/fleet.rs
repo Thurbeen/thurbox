@@ -9,7 +9,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 use super::{
-    repo_name, AgentRow, Deleting, Doing, FleetRow, FleetState, HostRow, SessionRow,
+    repo_name, AgentRow, Deleting, Doing, FleetRow, FleetState, HostRow, Recovery, SessionRow,
     SnapshotSource, SourceRead, StatusSource,
 };
 use crate::fleet_link::FleetLink;
@@ -291,6 +291,11 @@ impl SnapshotSource for FleetWatch {
             .map(|mut row| {
                 if self.lost {
                     row.status = SessionState::Unreachable;
+                    row.recovery = None;
+                }
+                let fleet_works = self.fleet.state == FleetState::Up && self.watch_error.is_none();
+                if row.recovery == Some(Recovery::Restoring) && !fleet_works {
+                    row.recovery = Some(Recovery::Waiting);
                 }
                 if let Some(state) = state {
                     row.display_order = state
@@ -862,6 +867,11 @@ pub fn row_of(link: &FleetLink, task: &Value) -> SessionRow {
         state => state,
     };
     let agent_state = status["agentState"].as_str();
+    let dispatch = if spec["dispatch"] == true {
+        Dispatch::On
+    } else {
+        Dispatch::Held
+    };
     let repo = repo_name(&cwd, None).or_else(|| {
         spec["workspace"][0]
             .as_str()
@@ -933,15 +943,11 @@ pub fn row_of(link: &FleetLink, task: &Value) -> SessionRow {
             text,
             since_ms: status["doing"]["at"].as_i64(),
         }),
-        state_why: state_why(
-            session_state,
-            status,
-            if spec["dispatch"] == false {
-                Dispatch::Held
-            } else {
-                Dispatch::On
-            },
-        ),
+        recovery: task["metadata"]["deletionTimestamp"]
+            .is_null()
+            .then(|| recovery(session_state, status, dispatch))
+            .flatten(),
+        state_why: state_why(session_state, status, dispatch),
     }
 }
 
@@ -969,14 +975,66 @@ fn resume_due(status: &Value) -> bool {
         .as_i64()
         .zip(paused_at)
         .is_some_and(|(asked, paused)| asked >= paused);
-    let entry_waiting = status["inbox"]
+    woken || entry_waiting(status) || status["resumeAttempts"].as_u64().is_some_and(|n| n > 0)
+}
+
+fn entry_waiting(status: &Value) -> bool {
+    status["inbox"]
         .as_array()
         .into_iter()
         .flatten()
         .any(|entry| {
             status["deliveryAttempts"][entry["key"].as_str().unwrap_or_default()]["failed"] != true
-        });
-    woken || entry_waiting || status["resumeAttempts"].as_u64().is_some_and(|n| n > 0)
+        })
+}
+
+fn concluded_revive_due(status: &Value) -> bool {
+    entry_waiting(status)
+        || status["catchUp"].is_string()
+        || status["reviveAttempts"].as_u64().is_some_and(|n| n > 0)
+}
+
+fn cannot_resume(status: &Value) -> bool {
+    true_condition(status, "SessionLost")
+        .or_else(|| true_condition(status, "NeedsAttention"))
+        .is_some_and(|c| c["reason"] == "CannotResume")
+}
+
+fn recovery(session_state: Option<&str>, status: &Value, dispatch: Dispatch) -> Option<Recovery> {
+    if true_condition(status, "Stalled").is_some() {
+        return None;
+    }
+    match session_state? {
+        "Gone" => return Some(Recovery::Ended),
+        "Lost" => {}
+        _ => return None,
+    }
+    if cannot_resume(status) {
+        return Some(Recovery::CannotResume);
+    }
+    if dispatch == Dispatch::Held {
+        return Some(Recovery::Held);
+    }
+    match true_condition(status, "NeedsAttention").and_then(|c| c["reason"].as_str()) {
+        Some("ReviveFailed") => return Some(Recovery::Failing),
+        Some("HarnessUnknown") => return Some(Recovery::HarnessUnknown),
+        _ => {}
+    }
+    if status["phase"] == "Concluded" && !concluded_revive_due(status) {
+        return Some(finished(status));
+    }
+    Some(Recovery::Restoring)
+}
+
+fn finished(status: &Value) -> Recovery {
+    if true_condition(status, "NeedsAttention").is_some() {
+        return Recovery::NeedsYou;
+    }
+    match status["result"]["outcome"].as_str() {
+        Some("stuck") => Recovery::Stuck,
+        Some("failed") => Recovery::Failed,
+        _ => Recovery::AtRest,
+    }
 }
 
 fn state_why(session_state: Option<&str>, status: &Value, dispatch: Dispatch) -> Option<String> {
@@ -1043,6 +1101,155 @@ mod tests {
             why("Paused", "Paused", "Unknown").as_deref(),
             Some("stopped")
         );
+    }
+
+    #[test]
+    fn only_a_lost_session_fleet_revives_by_itself_reads_as_restoring() {
+        let row = |dispatch: bool, status: serde_json::Value| {
+            let task = serde_json::json!({
+                "metadata": {"name": "t"},
+                "spec": {"harness": "claude", "workspace": [], "dispatch": dispatch},
+                "status": status,
+            });
+            row_of(&FleetLink::local("fleet"), &task).recovery
+        };
+        let lost = |phase: &str, extra: serde_json::Value| {
+            let mut status = serde_json::json!({"phase": phase, "sessionState": "Lost",
+                "conditions": [{"type": "SessionLost", "status": "True", "reason": "WindowGone"}]});
+            status
+                .as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            status
+        };
+        let none = serde_json::json!({});
+        let attention = |lost: &str, reason: &str| {
+            serde_json::json!({"conditions": [
+                {"type": "SessionLost", "status": "True", "reason": lost},
+                {"type": "NeedsAttention", "status": "True", "reason": reason},
+            ]})
+        };
+        for phase in ["Spawned", "Briefed"] {
+            assert_eq!(
+                row(true, lost(phase, none.clone())),
+                Some(Recovery::Restoring)
+            );
+            assert_eq!(row(false, lost(phase, none.clone())), Some(Recovery::Held));
+        }
+        let recovery_of = |metadata: serde_json::Value, spec: serde_json::Value| {
+            let task = serde_json::json!({"metadata": metadata, "spec": spec,
+                "status": lost("Briefed", none.clone())});
+            row_of(&FleetLink::local("fleet"), &task).recovery
+        };
+        assert_eq!(
+            recovery_of(
+                serde_json::json!({"name": "t"}),
+                serde_json::json!({"harness": "claude", "workspace": []})
+            ),
+            Some(Recovery::Held),
+            "Fleet holds a Task whose spec names no dispatch"
+        );
+        assert_eq!(
+            recovery_of(
+                serde_json::json!({"name": "t", "deletionTimestamp": 1}),
+                serde_json::json!({"harness": "claude", "workspace": [], "dispatch": true})
+            ),
+            None,
+            "Fleet revives no Task it deletes"
+        );
+        for (lost_reason, attention_reason, expected) in [
+            ("CannotResume", "CannotResume", Recovery::CannotResume),
+            ("WindowGone", "ReviveFailed", Recovery::Failing),
+            ("WindowGone", "HarnessUnknown", Recovery::HarnessUnknown),
+            ("WindowGone", "CannotResume", Recovery::Restoring),
+            ("WindowGone", "WorkspaceUntrusted", Recovery::Restoring),
+        ] {
+            assert_eq!(
+                row(
+                    true,
+                    lost("Briefed", attention(lost_reason, attention_reason))
+                ),
+                Some(expected),
+                "{lost_reason}/{attention_reason}"
+            );
+        }
+
+        assert_eq!(
+            state_why(
+                Some("Lost"),
+                &lost("Briefed", attention("WindowGone", "CannotResume")),
+                Dispatch::On
+            )
+            .as_deref(),
+            Some("lost · cannot resume"),
+            "mods read the published words, which do not follow recovery"
+        );
+
+        assert_eq!(
+            row(true, lost("Concluded", none.clone())),
+            Some(Recovery::AtRest)
+        );
+        assert_eq!(
+            row(
+                true,
+                lost(
+                    "Concluded",
+                    serde_json::json!({"wakeRequestedAt": 5, "sessionCheckedAt": 4})
+                )
+            ),
+            Some(Recovery::AtRest),
+            "Fleet forgets a wake it did not act on in time"
+        );
+        let given_up = attention("WindowGone", "DeliveryFailed");
+        let with_outcome = |outcome: &str, mut extra: serde_json::Value| {
+            extra["result"] = serde_json::json!({"outcome": outcome, "generation": 1});
+            row(true, lost("Concluded", extra)).map(Recovery::as_str)
+        };
+        for (outcome, calm) in [
+            ("shipped", "at_rest"),
+            ("not-applicable", "at_rest"),
+            ("stuck", "stuck"),
+            ("failed", "failed"),
+        ] {
+            assert_eq!(with_outcome(outcome, none.clone()), Some(calm), "{outcome}");
+            assert_eq!(
+                with_outcome(outcome, given_up.clone()),
+                Some("needs_you"),
+                "{outcome}"
+            );
+            assert_eq!(
+                with_outcome(outcome, serde_json::json!({"reviveAttempts": 1})),
+                Some("restoring"),
+                "{outcome}"
+            );
+        }
+        for due in [
+            serde_json::json!({"inbox": [{"key": "inbox/1"}]}),
+            serde_json::json!({"catchUp": "catchup/1"}),
+            serde_json::json!({"reviveAttempts": 1}),
+        ] {
+            assert_eq!(
+                row(true, lost("Concluded", due.clone())),
+                Some(Recovery::Restoring),
+                "{due}"
+            );
+        }
+
+        let state = |state: &str, extra: serde_json::Value| {
+            let mut status = lost("Briefed", extra);
+            status["sessionState"] = state.into();
+            row(true, status)
+        };
+        assert_eq!(state("Gone", none.clone()), Some(Recovery::Ended));
+        assert_eq!(state("Paused", none.clone()), None);
+        assert_eq!(
+            state("Running", serde_json::json!({"agentState": "unknown"})),
+            None,
+            "an agent that waits at a dialog is not being restored"
+        );
+        let stalled = serde_json::json!({"conditions": [
+            {"type": "Stalled", "status": "True", "reason": "BriefAttemptsExhausted"}]});
+        assert_eq!(row(true, lost("Stalled", stalled)), None);
     }
 
     #[test]
@@ -1302,6 +1509,64 @@ mod tests {
             until(&mut store, FleetState::Unreachable);
             std::fs::remove_file(&hold).expect("release");
             until(&mut store, FleetState::Up);
+        });
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_lost_session_reads_as_restoring_only_while_fleet_runs_and_reads_its_tasks() {
+        let task = serde_json::json!({"type": "changed", "revision": 1, "object": {
+            "metadata": {"name": "t", "uid": "u"},
+            "spec": {"harness": "claude", "workspace": [], "dispatch": true},
+            "status": {"phase": "Briefed", "sessionState": "Lost", "conditions": [
+                {"type": "SessionLost", "status": "True", "reason": "WindowGone"}]}}});
+        let synced = serde_json::json!({"type": "synced", "revision": 1, "names": ["t"]});
+        let remote = crate::fleet_link::testing::Remote::new(&format!(
+            "here=$(dirname \"$0\")\n\
+             case \"$1\" in\n\
+             version) echo '{{\"apiVersions\":[\"fleet/v1alpha1\"],\"manager\":{{\"held\":true}}}}' ;;\n\
+             runtime) echo '{{\"places\":null}}' ;;\n\
+             watch) [ -e \"$here/cut\" ] && exit 255\n\
+             echo '{task}'; echo '{synced}'\n\
+             until [ -e \"$here/torn\" ]; do kill -0 $PPID || exit 0; sleep 0.05; done\n\
+             echo 'warning: could not read the Tasks; nothing assumed: Task/other' >&2\n\
+             while [ -e \"$here/torn\" ]; do kill -0 $PPID || exit 0; sleep 0.05; done\n\
+             echo '{synced}'\n\
+             until [ -e \"$here/cut\" ]; do kill -0 $PPID || exit 0; sleep 0.05; done\n\
+             exit 255 ;;\n\
+             esac",
+        ));
+        let (torn, cut) = (
+            remote.dir().join("remote/torn"),
+            remote.dir().join("remote/cut"),
+        );
+        crate::paths::with_path(remote.path(), || {
+            let mut store = super::super::SnapshotStore::with_source(
+                Box::new(FleetWatch::spawn_every(remote.link.clone(), SOON)),
+                &Default::default(),
+            );
+            let mut until = |case: &str, want: Option<Recovery>| {
+                let deadline = std::time::Instant::now() + Duration::from_secs(10);
+                loop {
+                    store.refresh_if_due();
+                    let seen = store.current().sessions.first().map(|row| row.recovery);
+                    if seen == Some(want) {
+                        return;
+                    }
+                    assert!(
+                        std::time::Instant::now() < deadline,
+                        "{case}: {seen:?}, never {want:?}"
+                    );
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            };
+            until("Fleet runs", Some(Recovery::Restoring));
+            std::fs::write(&torn, "").expect("torn");
+            until("a stored Task cannot be read", Some(Recovery::Waiting));
+            std::fs::remove_file(&torn).expect("mended");
+            until("every Task can be read again", Some(Recovery::Restoring));
+            std::fs::write(&cut, "").expect("cut");
+            until("Fleet cannot be reached", None);
         });
     }
 

@@ -29,6 +29,24 @@ function ui.status(name, elapsed, printing, source)
   return { glyph = spec.glyph, color = spec.color }
 end
 
+local CALM_RECOVERY = {
+  restoring = "running",
+  waiting = "unreported",
+  at_rest = "idle",
+}
+
+---@param session thurbox.Session
+---@param elapsed number?
+---@param printing boolean?
+---@return { glyph: string, color: thurbox.Color?, dim: boolean? }
+function ui.session_status(session, elapsed, printing)
+  local calm = CALM_RECOVERY[session.recovery]
+  if calm then
+    return ui.status(calm, elapsed, session.recovery == "restoring")
+  end
+  return ui.status(session.status, elapsed, printing, session.status_source)
+end
+
 ---@param session_id string?
 ---@return boolean
 function ui.printing(session_id)

@@ -398,6 +398,7 @@ fn row(name: &str, repo: &str) -> SessionRow {
         state_why: None,
         doing: None,
         keep_alive: false,
+        recovery: None,
         status_source: None,
     }
 }
