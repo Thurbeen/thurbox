@@ -1641,50 +1641,6 @@ pub fn record_result(
     )))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_conversation_is_named_from_its_account_and_normalised_address() {
-        let thread = ConversationRef::split("slack:C0123ABCD:1730000000.000100").unwrap();
-        let name = conversation_name("slack-main", &thread);
-        assert!(name.starts_with("conv-") && name.len() == 5 + 12, "{name}");
-        assert!(name[5..].chars().all(|c| c.is_ascii_hexdigit()));
-        assert_eq!(
-            name,
-            conversation_name("slack-main", &thread),
-            "deterministic"
-        );
-        assert_ne!(
-            name,
-            conversation_name("slack-other", &thread),
-            "per account"
-        );
-        assert_ne!(
-            name,
-            conversation_name("slack-main", &thread.channel()),
-            "per thread"
-        );
-        use sha2::{Digest, Sha256};
-        let hex: String = Sha256::digest(b"slack-main/slack:C0123ABCD:1730000000.000100")
-            .iter()
-            .take(6)
-            .map(|b| format!("{b:02x}"))
-            .collect();
-        assert_eq!(name, format!("conv-{hex}"));
-        assert_ne!(
-            name,
-            derived_name(&ChangeRef {
-                kind: "github".into(),
-                host: "h".into(),
-                project: "p".into(),
-                id: "1".into()
-            })
-        );
-    }
-}
-
 pub fn apply_conversation(
     store: &dyn Store,
     gateway: &dyn Gateway,
@@ -2235,4 +2191,48 @@ pub fn ensure_listeners(store: &dyn Store, config: &GatewayConfig) -> Vec<String
         }
     }
     problems
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_conversation_is_named_from_its_account_and_normalised_address() {
+        let thread = ConversationRef::split("slack:C0123ABCD:1730000000.000100").unwrap();
+        let name = conversation_name("slack-main", &thread);
+        assert!(name.starts_with("conv-") && name.len() == 5 + 12, "{name}");
+        assert!(name[5..].chars().all(|c| c.is_ascii_hexdigit()));
+        assert_eq!(
+            name,
+            conversation_name("slack-main", &thread),
+            "deterministic"
+        );
+        assert_ne!(
+            name,
+            conversation_name("slack-other", &thread),
+            "per account"
+        );
+        assert_ne!(
+            name,
+            conversation_name("slack-main", &thread.channel()),
+            "per thread"
+        );
+        use sha2::{Digest, Sha256};
+        let hex: String = Sha256::digest(b"slack-main/slack:C0123ABCD:1730000000.000100")
+            .iter()
+            .take(6)
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(name, format!("conv-{hex}"));
+        assert_ne!(
+            name,
+            derived_name(&ChangeRef {
+                kind: "github".into(),
+                host: "h".into(),
+                project: "p".into(),
+                id: "1".into()
+            })
+        );
+    }
 }
