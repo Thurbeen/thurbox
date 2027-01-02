@@ -7025,9 +7025,14 @@ fn ticket_to_restart_napping(profile: &Profile) -> String {
 }
 
 fn hold_the_action_log(profile: &Profile) -> std::fs::File {
+    let path = profile.path("data/ui-control/audit.jsonl");
+    let asked_at = Instant::now();
+    while !path.exists() && asked_at.elapsed() < Duration::from_secs(20) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
     let log = std::fs::OpenOptions::new()
         .append(true)
-        .open(profile.path("data/ui-control/audit.jsonl"))
+        .open(path)
         .expect("action log");
     log.lock().expect("lock the action log");
     log
@@ -7063,6 +7068,10 @@ fn a_confirmed_ui_action_waits_for_its_log_while_the_interface_still_answers() {
         let state = ui_command(&profile, &["state"]).output().expect("ui state");
         assert!(state.status.success(), "{}", ui_answer(&state));
     }
+    assert!(
+        confirm.try_wait().expect("ui confirm").is_none(),
+        "answered before its log entry"
+    );
     assert_eq!(restarts(&calls), 0, "restarted before its log entry");
     held.unlock().expect("release the action log");
 
