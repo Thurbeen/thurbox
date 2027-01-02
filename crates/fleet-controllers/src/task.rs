@@ -2192,16 +2192,12 @@ impl Pass<'_, '_> {
             ("Resumed", "the agent started again on its conversation")
         };
         self.cond(RESTARTED, ConditionStatus::True, reason, message);
-        let brief_is_lost = fresh || self.brief_taken() == Observation::Known(false);
-        if self.brief_unproven() && brief_is_lost {
-            let key = brief_key(self.input.task);
-            self.forget_send(&key);
-            self.forget_submits(&key);
-            self.settle_attention(BRIEF_UNCONFIRMED);
-            self.settle_attention(BRIEF_UNDELIVERED);
-            self.st.brief_sends = 0;
-            self.st.brief_probe_failures = 0;
-            self.st.not_before = None;
+        if self.brief_unproven() {
+            match self.brief_taken() {
+                Observation::Unknown { why } if !fresh => self.ask_whether_the_brief_arrived(&why),
+                Observation::Known(true) if !fresh => {}
+                _ => self.forget_the_brief(),
+            }
         }
         if fresh && self.st.brief.is_some() {
             if let Some(owed) = self.st.catch_up.take() {
@@ -2210,6 +2206,27 @@ impl Pass<'_, '_> {
             self.st.catch_ups += 1;
             self.st.catch_up = Some(self.key(REBRIEF, Some(self.st.catch_ups)));
         }
+    }
+
+    fn forget_the_brief(&mut self) {
+        let key = brief_key(self.input.task);
+        self.forget_send(&key);
+        self.forget_submits(&key);
+        self.settle_attention(BRIEF_UNCONFIRMED);
+        self.settle_attention(BRIEF_UNDELIVERED);
+        self.st.brief_sends = 0;
+        self.st.brief_probe_failures = 0;
+        self.st.not_before = None;
+    }
+
+    fn ask_whether_the_brief_arrived(&mut self, why: &str) {
+        let task = &self.input.task.metadata.name;
+        let message = format!(
+            "the agent started again on its conversation, but Fleet cannot tell whether it took \
+             its brief: {why}. Open the terminal of Task {task}. If the agent does not work on \
+             the brief, run `fleet restart {task}` again"
+        );
+        self.needs_attention(BRIEF_UNCONFIRMED, message);
     }
 
     fn ask_to_restart_again(&mut self) {

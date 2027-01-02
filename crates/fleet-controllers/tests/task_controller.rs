@@ -4558,9 +4558,15 @@ fn a_kept_conversation_is_not_briefed_again_when_it_may_have_taken_the_brief_as_
     restart_receipt(&mut st, Observation::Known(EffectOutcome::Restarted));
     let (plan, st) = run_at(&with_status(&obj, &st), unreadable_reports(), NOW + 1);
     assert!(plan.effects.is_empty(), "{plan:#?}");
+    let asked = cond(&st, "NeedsAttention");
+    assert_eq!(
+        (asked.status, asked.reason.as_str()),
+        (ConditionStatus::True, "BriefUnconfirmed")
+    );
     let taken = reports(fleet_api::signal::State::Idle, Some(NOW + 1));
     let (plan, st) = run_at(&with_status(&obj, &st), taken, NOW + 2);
     assert!(plan.effects.is_empty(), "{plan:#?}");
+    assert_ne!(cond(&st, "NeedsAttention").status, ConditionStatus::True);
     assert_eq!(st.phase, Phase::Briefed);
 }
 
