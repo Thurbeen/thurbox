@@ -4571,6 +4571,16 @@ fn a_kept_conversation_is_not_briefed_again_when_it_may_have_taken_the_brief_as_
 }
 
 #[test]
+fn a_brief_taken_as_the_agent_stopped_is_not_sent_again_after_the_restart() {
+    let (obj, mut st) = resumed_without_its_brief();
+    restart_receipt(&mut st, Observation::Known(EffectOutcome::Restarted));
+    let taken = reports(fleet_api::signal::State::Idle, Some(NOW + 1));
+    let (plan, st) = run_at(&with_status(&obj, &st), taken, NOW + 2);
+    assert!(plan.effects.is_empty(), "{plan:#?}");
+    assert_eq!(st.phase, Phase::Briefed);
+}
+
+#[test]
 fn a_resumed_task_that_took_another_text_is_told_that_a_restart_keeps_its_conversation() {
     use fleet_api::signal::State;
     let mut obj = typed_brief("claude-code");
