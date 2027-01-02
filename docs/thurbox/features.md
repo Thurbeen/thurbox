@@ -199,7 +199,9 @@ wins:
 | `spec.dispatch` is not `true` | `held` | red `✗`, `held · Fleet does not restore it` | Set `spec.dispatch` to `true`; then `s` when its work is finished |
 | `NeedsAttention/ReviveFailed` | `failing` | red `✗`, `not restored · revives fail` | Read why with `fleet doctor` and `fleet get task`; while it runs, Fleet tries again every 30 s by itself |
 | `NeedsAttention/HarnessUnknown` | `harness_unknown` | red `✗`, `cannot restore · harness unknown` | Add the harness profile, then press `s` |
-| Concluded, with no message, catch-up note or revive pending | `at_rest` | green `○`, `finished · agent not running` | Nothing; `s` brings the agent back |
+| Concluded, nothing pending, `NeedsAttention=True` | `needs_you` | red `✗`, `needs you · agent not running` | Read why with `fleet get task`; resolve a message Fleet gave up on with `fleet send --retry` or `--drop` |
+| Concluded, nothing pending, its result is `stuck` or `failed` | `stuck`, `failed` | red `✗`, `stuck · agent not running` or `failed · agent not running` | Read its result with `fleet get task`, then send it a message to go on |
+| any other Concluded Task with no message, catch-up note or revive pending | `at_rest` | green `○`, `finished · agent not running` | Nothing; `s` brings the agent back |
 | any other lost Task, while no manager is known to run or `fleet watch` cannot read the Tasks | `waiting` | grey `◌`, `waiting for Fleet` | Start Fleet with the command in the message band, or mend the record that `fleet doctor` names |
 | any other lost Task | `restoring` | accent spinner, `restoring…` | Nothing |
 
@@ -216,6 +218,8 @@ wins:
   cannot tell a reboot from a multiplexer server that stopped.
 - One stored Task that cannot be read stops the manager from reconciling any
   Task, so no session is called `restoring` until every Task can be read.
+- A session on a place that stopped answering also reads `restoring…`. Fleet
+  brings it back once its host answers, and its pane says so.
 - Until a manager has looked at a session, its row keeps the state Fleet
   recorded before the reboot.
 - `status` stays `failed` and `state_why` keeps its values (`lost · window

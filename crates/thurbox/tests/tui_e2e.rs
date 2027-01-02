@@ -6828,6 +6828,101 @@ fn the_pane_of_a_finished_session_says_how_to_bring_its_agent_back() {
 }
 
 #[test]
+fn a_finished_session_that_did_not_succeed_or_needs_the_user_keeps_its_alarm() {
+    let profile = Profile::new();
+    let revived = profile.root.path().join("revived");
+    let concluded = |name: &str, outcome: &str, conditions: serde_json::Value| {
+        let mut task = lost_task(name, "Concluded", true, conditions);
+        task["object"]["status"]["result"] =
+            serde_json::json!({"outcome": outcome, "generation": 1});
+        task
+    };
+    let given_up = serde_json::json!([
+        {"type": "SessionLost", "status": "True", "reason": "WindowGone"},
+        {"type": "NeedsAttention", "status": "True", "reason": "DeliveryFailed"},
+    ]);
+    fleet_after_a_reboot(
+        &profile,
+        true,
+        &[
+            concluded("a-stuck", "stuck", window_gone()),
+            concluded("b-failed", "failed", window_gone()),
+            concluded("c-unread", "shipped", given_up),
+            concluded("d-done", "shipped", window_gone()),
+        ],
+        &revived,
+    );
+    let mut tui = Tui::spawn(&profile, 40, 160);
+    tui.wait_until("each finished row to say how it ended", |frame| {
+        row_of(frame, "a-stuck").contains("stuck · agent")
+            && row_of(frame, "b-failed").contains("failed · agent")
+            && row_of(frame, "c-unread").contains("needs you · agent")
+            && row_of(frame, "d-done").contains("finished · agent")
+    });
+    let frame = tui.frame();
+    for (name, alarm) in [
+        ("a-stuck", true),
+        ("b-failed", true),
+        ("c-unread", true),
+        ("d-done", false),
+    ] {
+        assert_eq!(row_of(&frame, name).contains('✗'), alarm, "{name}: {frame}");
+    }
+    assert!(tui.quit().success());
+}
+
+#[test]
+fn the_pane_of_a_stuck_session_says_how_to_go_on() {
+    let mut stuck = lost_task("old-report", "Concluded", true, window_gone());
+    stuck["object"]["status"]["result"] = serde_json::json!({"outcome": "stuck", "generation": 1});
+    pane_of_the_only_lost_session(
+        true,
+        stuck,
+        &[
+            "old-report is stuck",
+            "[Stuck]",
+            "Read its result with fleet get task,",
+            "Press s",
+        ],
+        &["Restoring", "restoring", "Finished"],
+    );
+}
+
+#[test]
+fn the_pane_of_a_finished_session_with_a_failed_delivery_says_how_to_resolve_it() {
+    let given_up = serde_json::json!([
+        {"type": "SessionLost", "status": "True", "reason": "WindowGone"},
+        {"type": "NeedsAttention", "status": "True", "reason": "DeliveryFailed"},
+    ]);
+    pane_of_the_only_lost_session(
+        true,
+        lost_task("old-report", "Concluded", true, given_up),
+        &[
+            "old-report needs you",
+            "[Needs you]",
+            "fleet send --retry or --drop",
+            "Press s",
+        ],
+        &["Restoring", "restoring", "Finished"],
+    );
+}
+
+#[test]
+fn the_pane_of_a_restoring_session_elsewhere_waits_for_its_host() {
+    let mut elsewhere = lost_task("docs-site", "Briefed", true, window_gone());
+    elsewhere["object"]["spec"]["host"] = "mux/gpu".into();
+    pane_of_the_only_lost_session(
+        true,
+        elsewhere,
+        &[
+            "Restoring docs-site…",
+            "Fleet brings it back by itself once its host answers.",
+        ],
+        &["nothing to do", "Press s"],
+    );
+}
+
+#[test]
 fn the_pane_of_a_session_with_an_unknown_harness_asks_for_its_profile() {
     let unknown = serde_json::json!([
         {"type": "SessionLost", "status": "True", "reason": "WindowGone"},

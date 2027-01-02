@@ -147,6 +147,8 @@ local RECOVERY_WORD = {
   restoring = "Restoring",
   waiting = "Waiting",
   at_rest = "Finished",
+  stuck = "Stuck",
+  needs_you = "Needs you",
   held = "Held",
 }
 
@@ -602,7 +604,8 @@ local function starting_lines(name, elapsed)
   }
 end
 
-local function restoring_lines(name, elapsed)
+local function restoring_lines(name, session, elapsed)
+  local outlook = session.host and " once its host answers." or ": nothing to do."
   local style = { fg = theme.role("status_running") }
   return {
     {
@@ -610,7 +613,7 @@ local function restoring_lines(name, elapsed)
       { text = "Restoring " .. name .. "…", style = { fg = style.fg, bold = true } },
     },
     { muted("Its terminal closed, as after a computer restart.") },
-    { muted("Fleet brings it back by itself: nothing to do.") },
+    { muted("Fleet brings it back by itself" .. outlook) },
   }
 end
 
@@ -639,14 +642,28 @@ end
 
 local RECOVERY_HEADLINE = {
   at_rest = " has finished",
+  stuck = " is stuck",
+  failed = " has failed",
+  needs_you = " needs you",
   held = " is held",
   failing = " could not be restored yet",
   harness_unknown = " cannot be restored",
   ended = "'s session is gone",
 }
 
+local READ_ITS_RESULT = {
+  "Read its result with fleet get task,",
+  "then send it a message to go on.",
+}
+
 local RECOVERY_DETAIL = {
   at_rest = { "Its agent does not run, and Fleet leaves it at rest." },
+  stuck = READ_ITS_RESULT,
+  failed = READ_ITS_RESULT,
+  needs_you = {
+    "See why with fleet get task. If Fleet gave up on a message,",
+    "resolve it with fleet send --retry or --drop.",
+  },
   held = {
     "Fleet restores no held Task.",
     "Set its spec.dispatch to true with fleet apply,",
@@ -712,7 +729,7 @@ local function not_running_lines(session, revival, elapsed)
     return starting_lines(name, elapsed)
   end
   if session.recovery == "restoring" then
-    return restoring_lines(name, elapsed)
+    return restoring_lines(name, session, elapsed)
   end
   if session.recovery == "waiting" then
     return waiting_lines(name, session)

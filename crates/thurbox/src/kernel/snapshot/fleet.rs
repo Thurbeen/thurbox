@@ -1021,9 +1021,20 @@ fn recovery(session_state: Option<&str>, status: &Value, dispatch: Dispatch) -> 
         _ => {}
     }
     if status["phase"] == "Concluded" && !concluded_revive_due(status) {
-        return Some(Recovery::AtRest);
+        return Some(finished(status));
     }
     Some(Recovery::Restoring)
+}
+
+fn finished(status: &Value) -> Recovery {
+    if true_condition(status, "NeedsAttention").is_some() {
+        return Recovery::NeedsYou;
+    }
+    match status["result"]["outcome"].as_str() {
+        Some("stuck") => Recovery::Stuck,
+        Some("failed") => Recovery::Failed,
+        _ => Recovery::AtRest,
+    }
 }
 
 fn state_why(session_state: Option<&str>, status: &Value, dispatch: Dispatch) -> Option<String> {
@@ -1189,6 +1200,29 @@ mod tests {
             Some(Recovery::AtRest),
             "Fleet forgets a wake it did not act on in time"
         );
+        let given_up = attention("WindowGone", "DeliveryFailed");
+        let with_outcome = |outcome: &str, mut extra: serde_json::Value| {
+            extra["result"] = serde_json::json!({"outcome": outcome, "generation": 1});
+            row(true, lost("Concluded", extra)).map(Recovery::as_str)
+        };
+        for (outcome, calm) in [
+            ("shipped", "at_rest"),
+            ("not-applicable", "at_rest"),
+            ("stuck", "stuck"),
+            ("failed", "failed"),
+        ] {
+            assert_eq!(with_outcome(outcome, none.clone()), Some(calm), "{outcome}");
+            assert_eq!(
+                with_outcome(outcome, given_up.clone()),
+                Some("needs_you"),
+                "{outcome}"
+            );
+            assert_eq!(
+                with_outcome(outcome, serde_json::json!({"reviveAttempts": 1})),
+                Some("restoring"),
+                "{outcome}"
+            );
+        }
         for due in [
             serde_json::json!({"inbox": [{"key": "inbox/1"}]}),
             serde_json::json!({"catchUp": "catchup/1"}),
