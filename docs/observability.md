@@ -292,7 +292,7 @@ The identity attributes are the object's `fleet.kind`, `fleet.name`,
 and `retireScheduled` for a CronTask, and `create` and
 `retireWorkflowTask` for a Workflow. `VERB` is a runtime
 protocol verb ([runtimes](runtime/README.md#the-runtime-protocol)) or a
-`workspace-git` verb (`make`, `release`, `discard`, `inspect`).
+`workspace-git` verb (`make`, `release`, `discard`, `inspect`, `temp`).
 
 | Span | Outcome values |
 | --- | --- |
