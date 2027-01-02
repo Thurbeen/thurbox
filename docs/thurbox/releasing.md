@@ -29,7 +29,7 @@ work, permanently, on every install already out there**, with the only trace in
 stopped running, so this mistake cannot be corrected by a later release.
 
 Every 2.x updater names `thurbox` and `thurbox-cli`; one built from this tree
-names all five programs a v3 archive ships. Renaming what a binary *does* is
+names all six programs a v3 archive ships. Renaming what a binary *does* is
 fine. Renaming or dropping the file is not.
 
 ## Adding a binary
