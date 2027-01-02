@@ -610,7 +610,7 @@ These points are **unverified**:
 [slack-mention]: <https://docs.slack.dev/reference/events/app_mention>
 [slack-markdown]: <https://docs.slack.dev/reference/block-kit/blocks/markdown-block>
 [slack-compare]: <https://docs.slack.dev/apis/events-api/comparing-http-socket-mode>
-[slack-ignoreself]: <https://docs.slack.dev/tools/bolt-js/reference/variables/ignoreself>
+[slack-ignoreself]: <https://docs.slack.dev/tools/bolt-js/reference/variables/ignoreSelf>
 
 ## Discord adapter
 

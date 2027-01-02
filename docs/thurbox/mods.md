@@ -346,7 +346,7 @@ and takes no input, and the message band says why, once per failure.
 | `session.place` | On each `thurbox.sessions` row: the place its Fleet Task runs on, as Fleet names it (`local`, `herdr/local`, `mux/devbox`): the Task's own, else its TaskConfig's. Unlike `session.host`, which is set only off this machine, it names every runtime's `local` place too. Look it up in `thurbox.hosts` (or the Fleet's `places`) by `name` for the place's `detail`, the wording the place picker shows (`this machine (herdr)`). The default runtime's local place is listed once, as `local`: a Task may name it `<runtime>/local` (`mux/local`), so a `<runtime>/local` with no row of its own is the `local` row |
 | `thurbox.settings` | The settings in force: every `[features]` switch, plus the panel breakpoints and scrollback. Read your own switch and decline to draw when it is off — the kernel gates only what it owns |
 | `thurbox.search` | The content search's answer: lines found in every session's terminals, scrollback included, ranked, each with how far back it is (`back`) and the scroll offset that shows it (`scroll`). Served only while `store.want_content` holds a query (optionally narrowed by `store["want_content.sessions"]`), off the render thread; an empty query reads every history into the cache and matches nothing, so an open search strip is ready before the first keystroke; nil until the first answer lands |
-| `thurbox.bookmarks/browse` | The creation flow's reads: remembered repositories and a directory listing — each served only while `store.want_bookmarks`/`want_browse` asks for it |
+| `thurbox.bookmarks/browse/repo_branches` | The creation flow's reads: remembered repositories, a directory listing and a repository's branches — each served only while `store.want_bookmarks`/`want_browse`/`want_branches` asks for it |
 | `require` | Loads **any** `.lua` under the interface directory, and nothing outside it |
 
 **Your globals are your own.** Each mod runs in an environment of its own: a
@@ -1618,13 +1618,14 @@ skipped; active ones may finish but their answers are discarded. Dropping the
 host never waits for a blocked read. `files.list` retains its
 synchronous listing contract.
 
-**Two panes thurbox ships declare `sessions`:** the confirmation (a force delete
-or a pause) and the creation flow (a create).
+**Three panes thurbox ships declare `sessions`:** the confirmation (a delete,
+a pause or a restart), the command palette (it runs any action, `kernel.paste`
+included) and the creation flow (a create or a clone).
 
 The confirmation is the one place a pane that does not declare `sessions` reaches
 these, by
-leaving a question in `store.confirm`, so it forwards only `delete` and
-`pause`. Every pane
+leaving a question in `store.confirm`, so it forwards only `delete`,
+`pause` and `restart`. Every pane
 writes `store`, so the question is only its author's words. The confirmation
 therefore words what `y` does itself, from the command and the session's name,
 and names the pane that asked. It learns which
