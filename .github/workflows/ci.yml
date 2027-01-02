@@ -166,6 +166,7 @@ jobs:
             nix:
               - 'flake.nix'
               - 'flake.lock'
+              - 'rust-toolchain.toml'
               - 'nix/**'
               - 'crates/thurbox/**'
               - 'crates/runtime-mux/**'
