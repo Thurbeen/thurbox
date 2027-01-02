@@ -968,10 +968,10 @@ are. Its layout:
   cannot delete, such as data a container made as another user, stays until a
   person deletes it: no answer names it, and each make tries again. A
   set-aside folder stays also while a mount is in it.
-- On Linux, `/proc/self/mountinfo` names the mounts. When it cannot be read,
-  the release takes each folder for one with a mount. On macOS, a mount is a
-  change of the device number. When the key's directory itself is a mount
-  point, the release answers Unknown and touches nothing until it is unmounted.
+- On Linux, `/proc/self/mountinfo` names the mounts. On macOS, a mount
+  is a change of the device number. When the key's directory itself is a mount
+  point, or the mounts cannot be read, the release answers Unknown and touches
+  nothing until that changes.
 - Git never waits for a person: `GIT_TERMINAL_PROMPT=0`, and ssh runs in
   batch mode unless `GIT_SSH_COMMAND` or `GIT_SSH` names another command.
 

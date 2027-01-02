@@ -366,7 +366,7 @@ fn remove_workspace(
     }
     if is_a_mount_point(&dir) {
         return Err(format!(
-            "{} is a mount point: unmount it to release the workspace",
+            "{} is a mount point, or its mounts cannot be read: unmount it to release the workspace",
             dir.display()
         ));
     }

@@ -150,17 +150,24 @@ fn a_mount_over_the_whole_workspace_is_named_until_it_is_gone() {
 }
 
 #[test]
-fn a_release_sets_the_folder_aside_when_the_mounts_cannot_be_read() {
+fn a_release_changes_nothing_while_the_mounts_cannot_be_read() {
     let said = in_a_mount_namespace(
         r#"
         mkdir -p "$tree/ignored/mnt"
         mount --bind "$base/outside" "$tree/ignored/mnt"
+        find "$base/root/k" | sort > "$base/before"
         mount -t tmpfs none /proc
         ask release k
+        find "$base/root/k" | sort | cmp - "$base/before"
+        umount /proc
+        ask release k
         test ! -e "$base/root/k"
-        cat "$base"/root/.set-aside/k/*/ignored/mnt/kept
         "#,
     );
-    let said = said.unwrap_or_else(|| "\"released\"\nwork".into());
-    assert_eq!(said, "\"released\"\nwork");
+    assert!(
+        said.as_ref().is_none_or(|said| {
+            said.contains("its mounts cannot be read") && said.ends_with("\"released\"")
+        }),
+        "{said:?}"
+    );
 }
