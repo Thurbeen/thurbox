@@ -223,6 +223,24 @@ fn a_folder_that_cannot_be_moved_holds_up_no_release_and_goes_with_a_later_one()
 }
 
 #[test]
+fn a_folder_that_a_start_may_be_taking_back_is_not_marked() {
+    let s = Sandbox::new();
+    let dir = s.used("t.one");
+    let start = fs::File::create(s.cfg.temp_root.join(".lock")).expect("the lock");
+    start.lock().expect("locked");
+    allow(&s.cfg.temp_root, 0o500);
+    if fs::write(s.cfg.temp_root.join("probe"), "").is_ok() {
+        return;
+    }
+    release(&s.cfg, "t.one").expect("release");
+    drop(start);
+
+    allow(&s.cfg.temp_root, 0o700);
+    release(&s.cfg, "t.two").expect("release");
+    assert!(is_used(&dir), "the folder of a session that started again");
+}
+
+#[test]
 fn a_new_session_takes_back_a_folder_that_could_not_be_moved() {
     let s = Sandbox::new();
     let dir = s.used("t.one");

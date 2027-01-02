@@ -979,7 +979,9 @@ are. Its layout:
   - Taking the folder is a rename to `<digest>.<time>`, and no error in it
     fails the release. A folder that cannot be renamed is listed in
     `<root>/.released-temp`, and a later release takes it, unless a new session
-    of the key uses it by then.
+    of the key uses it by then. A release takes the
+    lock that a start takes. When it does not get the lock in half a second, it
+    lists nothing, and the folder can stay.
   - Each release then deletes renamed folders for at most one second, and the
     next release goes on. A folder that was tried goes behind the others.
     Nothing in a folder is preserved, and no link in it is followed.

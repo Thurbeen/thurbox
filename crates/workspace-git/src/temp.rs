@@ -1,10 +1,10 @@
-use std::fs;
+use std::fs::{self, TryLockError};
 use std::io::{ErrorKind, Result as IoResult};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::{Config, check_key, digest, remove_dir};
 
@@ -13,6 +13,8 @@ const LOCK: &str = ".lock";
 const RELEASED_BUT_IN_PLACE: &str = ".released-temp";
 
 const LONGEST_SWEEP: Duration = Duration::from_secs(1);
+
+const LONGEST_WAIT_FOR_THE_LOCK: Duration = Duration::from_millis(500);
 
 const NAME_LENGTH: usize = 12;
 
@@ -44,9 +46,7 @@ pub fn find_temp(cfg: &Config, key: &str) -> Result<Option<PathBuf>, String> {
 }
 
 pub(crate) fn release_temp(cfg: &Config, key: &str) {
-    if retire(cfg, key).is_err() {
-        let _ = mark_released(cfg, key);
-    }
+    retire_or_mark(cfg, key);
     let (ends, ended) = mpsc::channel::<()>();
     let cfg = cfg.clone();
     let _ = thread::Builder::new().spawn(move || {
@@ -55,6 +55,17 @@ pub(crate) fn release_temp(cfg: &Config, key: &str) {
         delete_the_retired(&cfg.temp_root);
     });
     let _ = ended.recv_timeout(LONGEST_SWEEP);
+}
+
+fn retire_or_mark(cfg: &Config, key: &str) {
+    if let Ok(false) = is_own_dir(&cfg.temp_root) {
+        return;
+    }
+    let held = lock_within(cfg, LONGEST_WAIT_FOR_THE_LOCK);
+    let a_start_may_hold_it = matches!(held, Err(TryLockError::WouldBlock));
+    if retire(cfg, key).is_err() && !a_start_may_hold_it {
+        let _ = mark_released(cfg, key);
+    }
 }
 
 fn folder_of(cfg: &Config, key: &str) -> PathBuf {
@@ -75,6 +86,20 @@ fn lock(cfg: &Config) -> IoResult<fs::File> {
     let file = fs::File::create(cfg.temp_root.join(LOCK))?;
     file.lock()?;
     Ok(file)
+}
+
+fn lock_within(cfg: &Config, limit: Duration) -> Result<fs::File, TryLockError> {
+    let file = fs::File::create(cfg.temp_root.join(LOCK)).map_err(TryLockError::Error)?;
+    let deadline = Instant::now() + limit;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(TryLockError::WouldBlock) if Instant::now() < deadline => {
+                thread::sleep(Duration::from_millis(10));
+            }
+            Err(e) => return Err(e),
+        }
+    }
 }
 
 fn retire(cfg: &Config, key: &str) -> IoResult<()> {
