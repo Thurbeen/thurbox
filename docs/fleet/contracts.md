@@ -893,12 +893,13 @@ Guarantees, each with its test in `gateway_controller`,
   in turn: the relay first, then each child's items in order; a child's
   counters stop at the first item left, and the child stays due.
 - **Answers.** A relay carries `answers` for each Question posted in the
-  thread, not yet answered, that an admitted message was written after.
+  thread, not yet answered or closed, that an admitted message was written
+  after.
   The store records every `answers` id of any append (`fleet send
   --answers ID`, a plugin's append, a relay) in `status.answered` as
   `{key, from, at}` in the same write, first answer wins, refuses an id
-  that names no declared Question, and lets no status write change the
-  field.
+  that names no declared Question or a closed one, and lets no status write
+  change the field.
 - **Threads.** An append that carries `thread` (`fleet send --about` or
   `--thread`) records the message in `status.threads` in the same write.
   The store refuses a thread that breaks the rules of
@@ -906,7 +907,7 @@ Guarantees, each with its test in `gateway_controller`,
   change the field. The store alone sets each thread's `state`.
 - **Children.** The parent's controller lists the Tasks whose
   `gateway.fleet.dev/parent` and `parent-uid` labels name it, from the
-  sweep's one Task listing, and relays each of a child's Questions,
+  sweep's one Task listing, and relays each of a child's Questions, `QuestionClosed` items,
   Comments, Drafts and Artifacts and each result generation as one entry from
   `gateway/child/<child>` under
   `task/<name>/<uid>/gateway/child/<child uid>/<index or result/generation>`,
@@ -1003,7 +1004,7 @@ refused.
   (`about.uid`) highest delivered one, an append while more than 20
   entries are still to deliver, a deleting Task, a source not under the
   caller's prefix (`cli/` or `task/`, `forge/`, `gateway/`, `grant/`), and an
-  `answers` id that names no declared Question, and records the entry's `answers` in
+  `answers` id that names no declared Question or a closed one, and records the entry's `answers` in
   `status.answered`, first answer wins; `record_relay` (ForgeController,
   GatewayController or TaskController, under the lease) replaces the
   writer's own field, `status.forge`, `status.gateway` or

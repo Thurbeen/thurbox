@@ -946,6 +946,70 @@ fn a_relay_answers_an_open_question_with_the_first_admitted_message_written_afte
     );
 }
 
+#[test]
+fn a_message_written_after_a_closed_question_answers_only_the_open_one() {
+    let posted = |at: u64| PostedQuestion {
+        conversation: CONV.into(),
+        message: at.to_string(),
+        at,
+    };
+    let gw = GatewayStatus {
+        declared: 3,
+        questions: BTreeMap::from([
+            ("q1".to_string(), posted(T0 + 100_000)),
+            ("q2".to_string(), posted(T0 + 200_000)),
+        ]),
+        ..tied_at(1).unwrap()
+    };
+    let declared = vec![
+        json!({"kind": "Question", "id": "q1", "text": "This one?"}),
+        json!({"kind": "Question", "id": "q2", "text": "That one?"}),
+        json!({"kind": "QuestionClosed", "id": "x1", "question": "q1", "reason": "moot"}),
+    ];
+    let t = task(
+        Some(gw),
+        TaskStatus {
+            declared,
+            ..TaskStatus::default()
+        },
+    );
+    let mut messages = thread();
+    messages.push(person(T0 + 420_000, 2, ALEX, "yes"));
+    let (plan, _) = run(
+        &t,
+        observed(Observation::Known(Some(conversation(2, messages)))),
+    );
+    assert_eq!(one_entry(&plan).answers, vec!["q2".to_string()]);
+}
+
+#[test]
+fn a_child_that_closes_its_question_tells_its_parent_once_and_the_waiting_question_is_settled() {
+    let declared = vec![
+        json!({"kind": "Question", "id": "q1", "text": "Which region?"}),
+        json!({"kind": "QuestionClosed", "id": "x1", "question": "q1",
+               "reason": "I found\nthe setting", "replacedBy": "q2"}),
+    ];
+    let st = TaskStatus {
+        declared,
+        ..TaskStatus::default()
+    };
+    let (plan, gw) = run(&parent(None), with_children(vec![child("c", "k1", 12, st)]));
+    let [question, closing] = &plan.appends[..] else {
+        panic!("{:#?}", plan.appends)
+    };
+    assert_eq!(
+        gw.children["c"].answered,
+        vec![question.key.clone()],
+        "it is receipted without a send"
+    );
+    assert_eq!(closing.key, "task/p/p1/gateway/child/k1/1");
+    assert!(closing.answers.is_empty());
+    assert_eq!(
+        closing.text,
+        "Child Task c (uid k1) closed its Question (q1). Do not answer it. The Question (q2) replaces it. Reason:\n> I found\n> the setting\n"
+    );
+}
+
 fn child(name: &str, uid: &str, rv: u64, st: TaskStatus) -> Object {
     let mut c = plain(
         name,
@@ -1565,6 +1629,65 @@ mod posting {
         );
     }
 
+    fn question(id: &str) -> Value {
+        json!({"kind": "Question", "id": id, "text": format!("May I {id}?")})
+    }
+
+    fn closes(id: &str) -> Value {
+        json!({"kind": "QuestionClosed", "id": format!("x-{id}"), "question": id,
+               "reason": "not needed", "replacedBy": "q9"})
+    }
+
+    #[test]
+    fn a_question_closed_before_it_was_posted_is_never_posted_and_nor_is_its_close() {
+        let t = speaking(
+            vec![question("q1"), closes("q1"), question("q2")],
+            0,
+            vec![],
+            &[],
+        );
+        let (plan, gw) = run(&t, obs_with(BTreeMap::new()));
+        assert_eq!(post_keys(&plan), vec![key("question/q2")]);
+        assert_eq!(gw.declared, 3);
+    }
+
+    #[test]
+    fn a_closed_question_gets_one_line_only_in_the_thread_it_was_posted_in() {
+        for (conversation, posts) in [(CONV, vec![key("closed/q1")]), ("conv-other", vec![])] {
+            let mut t = speaking(vec![question("q1"), closes("q1")], 1, vec![], &["q1"]);
+            t.status["gateway"]["questions"] =
+                json!({"q1": {"conversation": conversation, "message": "m1", "at": T0}});
+            let (plan, gw) = run(&t, obs_with(BTreeMap::new()));
+            assert_eq!(post_keys(&plan), posts);
+            assert_eq!(gw.declared, 2);
+            if let Some(effect) = plan.effects.first() {
+                let Action::Post { text, .. } = &effect.action else {
+                    panic!("{plan:?}")
+                };
+                assert_eq!(
+                    text,
+                    "Question closed, no answer needed: \"May I q1?\". Reason: not needed (replaced by q9)"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_refused_question_is_not_sent_again_once_it_is_closed() {
+        let refused = Some(Observation::Known(EffectOutcome::Failed {
+            why: "no".into(),
+        }));
+        let t = speaking(
+            vec![question("q1"), closes("q1")],
+            1,
+            vec![(key("question/q1"), record(1, NOW - 600_000, refused))],
+            &["q1"],
+        );
+        let (plan, gw) = run(&t, obs_with(caps(Marker::Metadata)));
+        assert!(plan.effects.is_empty(), "{plan:?}");
+        assert!(gw.posts.is_empty(), "{gw:?}");
+    }
+
     #[test]
     fn a_refused_post_is_retried_after_the_delay_then_fails_without_holding_the_rest() {
         let failed = || {
@@ -1862,6 +1985,25 @@ mod posting {
         assert!(
             format!("{plan:?}").contains("with a channel id"),
             "{plan:?}"
+        );
+    }
+
+    #[test]
+    fn a_closed_question_opens_no_thread() {
+        let obs = GatewayObservations {
+            children: Some(Observation::Known(vec![])),
+            ..GatewayObservations::default()
+        };
+        let t = asker(None, vec![question("q1"), closes("q1")]);
+        assert!(!GatewayController::due(&t, NOW));
+        let (plan, _) = run_with(&t, obs.clone(), questions_defaults());
+        assert!(plan.effects.is_empty(), "{plan:?}");
+
+        let t = asker(None, vec![question("q1"), closes("q1"), question("q2")]);
+        let (plan, _) = run_with(&t, obs, questions_defaults());
+        assert_eq!(
+            post_keys(&plan),
+            vec!["task/asker/ua/gateway/question/q2".to_string()]
         );
     }
 

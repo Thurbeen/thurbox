@@ -167,10 +167,11 @@ pub struct Declaration {
 }
 
 /// The declaration kinds a controller acts on. Kinds are case-sensitive.
-pub const KNOWN_DECLARATION_KINDS: [&str; 5] = [
+pub const KNOWN_DECLARATION_KINDS: [&str; 6] = [
     DECLARED_CHANGE_REQUEST,
     crate::artifact::DECLARED_ARTIFACT,
     crate::talk::DECLARED_QUESTION,
+    crate::talk::DECLARED_QUESTION_CLOSED,
     crate::talk::DECLARED_COMMENT,
     crate::talk::DECLARED_DRAFT,
 ];
@@ -353,6 +354,7 @@ mod tests {
             "ChangeRequest",
             "Artifact",
             "Question",
+            "QuestionClosed",
             "Comment",
             "Draft",
             "Note",

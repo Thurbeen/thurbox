@@ -708,6 +708,52 @@ fn a_childs_question_answered_while_its_relay_waits_is_receipted_without_a_send(
 }
 
 #[test]
+fn a_childs_question_closed_while_its_relay_waits_reaches_the_parent_only_as_closed() {
+    let mut env = Env::new("child-closed");
+    env.set_var("USER", "tester");
+    env.apply(support::task("p", true)).ok();
+    env.reconcile().ok();
+    let p_uid = uid_of(&env, "task", "p");
+    env.apply(child_of("c", "p", &p_uid, true)).ok();
+    env.reconcile().ok();
+    let parent_session = env.session_key("p");
+    env.host().set_ready(&parent_session, false).unwrap();
+    env.fleet(&[
+        "declare",
+        "c",
+        "--json",
+        r#"{"kind":"Question","id":"q1","text":"May I restart the exporter?"}"#,
+    ])
+    .ok();
+    env.reconcile().ok();
+    env.fleet(&[
+        "declare",
+        "c",
+        "--json",
+        r#"{"kind":"QuestionClosed","id":"close-q1","question":"q1","reason":"It restarted by itself."}"#,
+    ])
+    .ok();
+    env.reconcile().ok();
+    env.host().set_ready(&parent_session, true).unwrap();
+    let report = env
+        .fleet(&["reconcile", "--json", "--max-passes", "20"])
+        .ok()
+        .json();
+    assert_eq!(report["errors"], json!([]), "{report:#}");
+    assert_eq!(receipts(&env, "p").len(), 2, "{:#?}", receipts(&env, "p"));
+    let got = texts(&env, "p");
+    assert_eq!(got.len(), 2, "the brief and one close: {got:#?}");
+    assert!(
+        got[1].contains("closed its Question (q1)")
+            && got[1].contains("It restarted by itself.")
+            && !got[1].contains("--answers"),
+        "{}",
+        got[1]
+    );
+    env.assert_no_temp();
+}
+
+#[test]
 fn a_childs_question_answered_while_its_relay_awaits_its_prompt_report_keeps_no_digest() {
     let mut env = Env::new("child-answered-typed");
     env.set_var("USER", "tester");

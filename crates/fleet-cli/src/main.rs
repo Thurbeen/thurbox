@@ -5087,6 +5087,14 @@ fn print_status(s: &Value) {
             a["key"].as_str().unwrap_or("-")
         );
     }
+    let declared = s["declared"].as_array().into_iter().flatten();
+    for closing in declared.filter_map(fleet_api::talk::Closing::of) {
+        println!(
+            "closed {}: {}",
+            attention::printable(closing.question),
+            attention::printable(&closing.why())
+        );
+    }
 }
 
 fn result_from_flags(

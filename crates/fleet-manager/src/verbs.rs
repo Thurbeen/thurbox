@@ -491,7 +491,10 @@ pub fn declare(
         task_name,
         item.clone(),
         |existing| *existing == item,
-        |st| fleet_api::artifact::check_declaration(&st.declared, &st.threads, &item),
+        |st| {
+            fleet_api::artifact::check_declaration(&st.declared, &st.threads, &item)?;
+            fleet_api::talk::check_closing(&st.declared, &st.answered, &item)
+        },
     )
 }
 

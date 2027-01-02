@@ -665,7 +665,8 @@ GatewayController relays when a tied thread has new admitted messages:
 GatewayController posts in a tied thread, in this order:
 
 1. every `Question` and `Comment` the Task added since the last pass, in
-   declaration order;
+   declaration order, and one line for each `QuestionClosed` whose Question
+   was posted in this thread;
 2. one ready notice per followed change, with its URL, the first time the
    change is in a state other than `draft` (`everReady` is true);
 3. after its ready notice, one answered notice per followed change, with
@@ -765,8 +766,8 @@ Rules:
 
 ### Children
 
-A child's Questions, Comments, Drafts, Artifacts and result each become one
-entry in its parent's inbox, from `gateway/child/<child>`. An
+A child's Questions, `QuestionClosed` items, Comments, Drafts, Artifacts and
+result each become one entry in its parent's inbox, from `gateway/child/<child>`. An
 [Artifact](../artifact.md#what-a-parent-receives) becomes one entry per
 revision. A child's declared
 ChangeRequest becomes no entry: it wakes the parent with nothing to do, and
@@ -1284,7 +1285,7 @@ owns `status.gateway` and:
 | `declared` | How many items of `status.declared` were read. |
 | `result` | The result generation logged, or read while no log channel is configured. |
 | `changes` | Per ChangeRequest name, the `state.seq` logged through, or read while no log channel is configured. |
-| `children` | Per child Task name, `{uid, seen, declared, result, answered}`. `answered` lists the keys of the child's Questions that wait in this Task's inbox and are in the child's `status.answered`. |
+| `children` | Per child Task name, `{uid, seen, declared, result, answered}`. `answered` lists the keys of the child's Questions that wait in this Task's inbox and are in the child's `status.answered` or closed. |
 | `posts` | Per intent key, `{intent, receipt, attempts, recovery}`, for thread posts, log posts and reactions alike. `intent.action` tells them apart: `post`, `open`, `receive`, `log` or `react`. The newest 100 settled, and every unsettled. A `react` record is dropped once it is settled or given up. |
 | `posted` | Every Question and Comment id posted, and every Draft id logged, for the life of the Task. |
 | `logged` | How many items of `status.declared` the log lane read for Drafts. |
@@ -1366,6 +1367,7 @@ A Task talks by declaring items in `status.declared` with
 | Kind | Fields | Tied Task | Untied Task | Child |
 | --- | --- | --- | --- | --- |
 | `Question` | `id`, `text` | Posted once. | Opens a thread, then is tied to it. | Sent to the parent's inbox. |
+| `QuestionClosed` | `id`, `question`, `reason`, `replacedBy` | One line with the reason and the replacement, only when the Question was posted in this thread. | Skipped. Never opens a thread. | Sent to the parent's inbox. |
 | `Comment` | `id`, `text` | Posted once. | Skipped. | Sent to the parent's inbox. |
 | `Draft` | `id`, `title`, `text` or `url` | Logged once, as awaiting review. Never posted in the thread. | Logged the same way. | Sent to the parent's inbox, and logged. |
 | `ChangeRequest` | `url`, `name` | Logged when followed, and each time its state moves. The thread gets one ready notice with the URL, the first time `everReady` is true, then one answered notice with the URL each time the forge entry's `answeredAt` moves, and no other news. | Logged the same way. | Logged. Not sent to the parent's inbox: the parent reads it in the child's `status.declared`. |
@@ -1377,6 +1379,10 @@ A Task talks by declaring items in `status.declared` with
 `id` is a string unique for the Task. An `id` already posted is never posted
 again. An item without an `id` is skipped and named in
 `NeedsAttention/DeclarationInvalid`.
+
+A Question that is [closed](../resources/task.md#closing-a-question) before
+it was posted is never posted. A post of it that the platform refused is not
+sent again. A message written after a closed Question is an ordinary message.
 
 ### Inbox entries
 
@@ -1399,8 +1405,8 @@ again. An item without an `id` is skipped and named in
   first, then each child's items in order.
 - A child's items past that bound wait for the next pass after a delivery.
   The items that went out are not sent again.
-- A child's Question that the child has in `status.answered` while its
-  entry waits is named in `children.<child>.answered`. TaskController
+- A child's Question that the child has in `status.answered`, or has closed,
+  while its entry waits is named in `children.<child>.answered`. TaskController
   records that entry's receipt without a send.
 
 #### Answers
@@ -1412,7 +1418,7 @@ write the store records each id in the Task's `status.answered`, as
 - A relay carries `answers` when an allowlisted message was written after an
   open Question was posted in that thread.
 - A plugin's append and `fleet send --answers ID` can carry it too.
-- The store refuses an id that names no declared Question.
+- The store refuses an id that names no declared Question, or a closed one.
 
 ### Admission
 
@@ -1459,6 +1465,7 @@ under the same key, so with the same nonce, inside the window. The
 | Item | Key |
 | --- | --- |
 | Question | `task/<name>/<uid>/gateway/question/<id>` |
+| The line for a closed Question | `task/<name>/<uid>/gateway/closed/<question id>` |
 | Comment | `task/<name>/<uid>/gateway/comment/<id>` |
 | Draft, in the log channel | `task/<name>/<uid>/gateway/draft/<id>` |
 | Ready notice, in the thread | `task/<name>/<uid>/gateway/ready/<cr uid>` |

@@ -12,7 +12,7 @@ use crate::meta::{Millis, Object};
 use crate::observation::Observation;
 use crate::result::Outcome;
 use crate::session::{AgentState, SessionState};
-use crate::talk::{DECLARED_QUESTION, PARENT_LABEL, PARENT_UID_LABEL};
+use crate::talk::{PARENT_LABEL, PARENT_UID_LABEL};
 use crate::task::TaskStatus;
 
 pub const NEEDS_ATTENTION: &str = "NeedsAttention";
@@ -350,18 +350,13 @@ impl Facts<'_> {
         if self.parent_will_act() {
             return;
         }
-        let open: Vec<(String, String)> = self
-            .st
-            .declared
-            .iter()
-            .filter(|d| d.get("kind").and_then(Value::as_str) == Some(DECLARED_QUESTION))
-            .filter_map(|d| {
-                let id = crate::talk::declared_id(d)?;
-                let text = d.get("text").and_then(Value::as_str).unwrap_or_default();
-                Some((id.to_string(), text.to_string()))
-            })
-            .filter(|(id, _)| !self.st.answered.contains_key(id))
-            .collect();
+        let open: Vec<(String, String)> =
+            crate::talk::open_questions(&self.st.declared, &self.st.answered)
+                .map(|(_, id, question)| {
+                    let text = question.get("text").and_then(Value::as_str);
+                    (id.to_string(), text.unwrap_or_default().to_string())
+                })
+                .collect();
         let mut seen = Vec::new();
         for (id, text) in open {
             if seen.contains(&id) {
@@ -771,6 +766,20 @@ mod tests {
                 ),
                 vec![],
                 vec![],
+            ),
+            (
+                "closed and replaced",
+                task(
+                    "t",
+                    json!({"declared": [
+                        {"kind": "Question", "id": "q1", "text": "?"},
+                        {"kind": "QuestionClosed", "id": "x1", "question": "q1",
+                         "reason": "too broad", "replacedBy": "q2"},
+                        {"kind": "Question", "id": "q2", "text": "??"}
+                    ]}),
+                ),
+                vec![],
+                vec!["task/t/Question/q2"],
             ),
             (
                 "stuck",

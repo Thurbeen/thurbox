@@ -3749,6 +3749,8 @@ fn a_fresh_restart_starts_a_new_conversation_and_briefs_it_again_with_its_open_q
         st.declared = vec![
             json!({"kind": "Question", "id": "q1", "text": "Which branch?"}),
             json!({"kind": "Question", "id": "q2", "text": "Answered already?"}),
+            json!({"kind": "Question", "id": "q3", "text": "Closed already?"}),
+            json!({"kind": "QuestionClosed", "id": "x3", "question": "q3", "reason": "moot"}),
         ];
         st.answered.insert(
             "q2".into(),
@@ -3799,7 +3801,7 @@ fn a_fresh_restart_starts_a_new_conversation_and_briefs_it_again_with_its_open_q
     };
     assert!(text.contains("new conversation"), "{text}");
     assert!(text.contains("- q1: Which branch?"), "{text}");
-    assert!(!text.contains("q2"), "{text}");
+    assert!(!text.contains("q2") && !text.contains("q3"), "{text}");
     assert!(text.contains("do it"), "the brief: {text}");
 
     let new_report = fleet_api::signal::Reported {

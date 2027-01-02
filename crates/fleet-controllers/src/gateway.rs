@@ -20,10 +20,11 @@ use fleet_api::plan::{Action, Effect, EffectOutcome, Intent, Plan, Probe, Receip
 use fleet_api::quote::{on_one_line, quote};
 use fleet_api::store::FieldManager;
 use fleet_api::talk::{
-    ChildEntry, ConversationTie, DECLARED_COMMENT, DECLARED_DRAFT, DECLARED_QUESTION, ENTRY_CAP,
-    GATEWAY_SOURCE_PREFIX, GatewayStatus, MAX_CHILDREN, Mark, PARENT_LABEL, PARENT_UID_LABEL,
-    POSTS_CAP, PostedQuestion, ROUTE_LABEL, TieState, child_key, declared_id, gateway_reads,
-    parent_of, post_key, react_key, react_of, react_suffix, relay_key,
+    ChildEntry, Closing, ConversationTie, DECLARED_COMMENT, DECLARED_DRAFT, DECLARED_QUESTION,
+    DECLARED_QUESTION_CLOSED, ENTRY_CAP, GATEWAY_SOURCE_PREFIX, GatewayStatus, MAX_CHILDREN, Mark,
+    PARENT_LABEL, PARENT_UID_LABEL, POSTS_CAP, PostedQuestion, ROUTE_LABEL, TieState, child_key,
+    closing_of, declared_id, gateway_reads, is_settled, open_questions, parent_of, post_key,
+    question_id, react_key, react_of, react_suffix, relay_key,
 };
 use fleet_api::task::{self, TaskStatus};
 use fleet_api::{Observation, StoreError};
@@ -434,7 +435,7 @@ impl Pass<'_, '_> {
         (&m.name, &m.uid)
     }
 
-    fn answered_relays(
+    fn settled_relays(
         &self,
         task_name: &str,
         task_uid: &str,
@@ -446,8 +447,7 @@ impl Pass<'_, '_> {
             .iter()
             .enumerate()
             .filter(|(_, item)| {
-                item.get("kind").and_then(Value::as_str) == Some(DECLARED_QUESTION)
-                    && declared_id(item).is_some_and(|id| child.answered.contains_key(id))
+                question_id(item).is_some_and(|id| is_settled(&child.declared, &child.answered, id))
             })
             .map(|(i, _)| child_key(task_name, task_uid, child_uid, &i.to_string()))
             .filter(|key| {
@@ -618,7 +618,7 @@ impl Pass<'_, '_> {
         self.gw
             .questions
             .iter()
-            .filter(|(id, _)| !self.st.answered.contains_key(*id))
+            .filter(|(id, _)| !is_settled(&self.st.declared, &self.st.answered, id))
             .filter(|(_, q)| {
                 above
                     .iter()
@@ -809,7 +809,7 @@ impl Pass<'_, '_> {
             if done {
                 entry.seen = child.metadata.resource_version;
             }
-            entry.answered = self.answered_relays(&task_name, &task_uid, &uid, &cst);
+            entry.answered = self.settled_relays(&task_name, &task_uid, &uid, &cst);
             children.insert(name, entry);
         }
         self.gw.children = children;
@@ -960,16 +960,9 @@ fn tie_target(task: &Object, gw: &GatewayStatus) -> Option<(String, String)> {
 }
 
 fn unread_question<'s>(st: &'s TaskStatus, gw: &GatewayStatus) -> Option<(usize, &'s Value)> {
-    st.declared
-        .iter()
-        .enumerate()
-        .skip(gw.declared as usize)
-        .find(|(_, item)| {
-            item.get("kind").and_then(Value::as_str) == Some(DECLARED_QUESTION)
-                && declared_id(item).is_some_and(|id| {
-                    !gw.posted.iter().any(|p| p == id) && !st.answered.contains_key(id)
-                })
-        })
+    open_questions(&st.declared, &st.answered)
+        .find(|(i, id, _)| *i as u64 >= gw.declared && !gw.posted.iter().any(|p| p == id))
+        .map(|(i, _, item)| (i, item))
 }
 
 fn unlogged_draft(st: &TaskStatus, gw: &GatewayStatus) -> bool {
@@ -1067,6 +1060,7 @@ impl Pass<'_, '_> {
             self.hush();
             return;
         }
+        self.withdraw_refused_posts_of_closed_questions();
         match self.gw.conversation.as_ref().map(|t| t.state) {
             Some(TieState::Opening) => self.opening(),
             Some(TieState::Opened) => self.opened(),
@@ -1100,6 +1094,31 @@ impl Pass<'_, '_> {
             Some(Observation::Known(Some(p))) => p.metadata.uid == uid,
             Some(Observation::Known(None)) => false,
             Some(Observation::Unknown { .. }) | None => true,
+        }
+    }
+
+    fn withdraw_refused_posts_of_closed_questions(&mut self) {
+        let (name, uid) = self.task_meta();
+        let prefix = post_key(name, uid, "question/");
+        let withdrawn: Vec<String> = self
+            .gw
+            .posts
+            .iter()
+            .filter(|(key, record)| {
+                let refused = matches!(
+                    record.receipt.as_ref().map(|r| &r.outcome),
+                    Some(Observation::Known(EffectOutcome::Failed { .. }))
+                );
+                refused
+                    && key
+                        .strip_prefix(&prefix)
+                        .is_some_and(|id| closing_of(&self.st.declared, id).is_some())
+            })
+            .map(|(key, _)| key.clone())
+            .collect();
+        for key in withdrawn {
+            self.gw.posts.remove(&key);
+            self.attention.clear(POST_FAILED, &key);
         }
     }
 
@@ -1381,7 +1400,7 @@ impl Pass<'_, '_> {
         for key in posted {
             self.record_question(&key, &conv.metadata.name);
         }
-        if let Some((key, text)) = self.next_post() {
+        if let Some((key, text)) = self.next_post(&conv.metadata.name) {
             self.plan(&key, post(text));
         }
     }
@@ -1412,12 +1431,26 @@ impl Pass<'_, '_> {
         self.gw.questions.insert(id.to_string(), q);
     }
 
-    fn next_post(&mut self) -> Option<(String, String)> {
+    fn next_post(&mut self, conversation: &str) -> Option<(String, String)> {
         let (name, uid) = self.task_meta();
         let (name, uid) = (name.to_string(), uid.to_string());
         let start = self.gw.declared as usize;
         for (i, item) in self.st.declared.iter().enumerate().skip(start) {
             self.gw.declared = i as u64 + 1;
+            if let Some(closing) = Closing::of(item) {
+                let was_posted_here = self
+                    .gw
+                    .questions
+                    .get(closing.question)
+                    .is_some_and(|q| q.conversation == conversation);
+                if !was_posted_here {
+                    continue;
+                }
+                return Some((
+                    post_key(&name, &uid, &format!("closed/{}", closing.question)),
+                    self.render_closing(&closing),
+                ));
+            }
             let kind = item.get("kind").and_then(Value::as_str).unwrap_or("");
             let slug = match kind {
                 DECLARED_QUESTION => "question",
@@ -1433,6 +1466,9 @@ impl Pass<'_, '_> {
                 continue;
             };
             if self.gw.posted.iter().any(|p| p == id) {
+                continue;
+            }
+            if kind == DECLARED_QUESTION && closing_of(&self.st.declared, id).is_some() {
                 continue;
             }
             self.gw.posted.push(id.to_string());
@@ -1496,6 +1532,7 @@ impl Pass<'_, '_> {
                             == Some(slug.to_string())
                 })
                 .map(render_item),
+            "closed" => closing_of(&self.st.declared, rest).map(|c| self.render_closing(&c)),
             "ready" => self.change_by_uid(rest).map(render_ready),
             "answered" => {
                 let (cr_uid, _) = rest.split_once('/')?;
@@ -1504,6 +1541,25 @@ impl Pass<'_, '_> {
             "draft" | "result" | "change" => self.log_text(key),
             _ => None,
         }
+    }
+
+    fn render_closing(&self, closing: &Closing<'_>) -> String {
+        let question = self
+            .st
+            .declared
+            .iter()
+            .find(|item| question_id(item) == Some(closing.question))
+            .map(render_item)
+            .unwrap_or_default();
+        let question = on_one_line(&question);
+        let mut excerpt: String = question.chars().take(MAX_QUESTION_EXCERPT).collect();
+        if excerpt.len() < question.len() {
+            excerpt.push_str("...");
+        }
+        format!(
+            "Question closed, no answer needed: \"{excerpt}\". Reason: {}",
+            closing.why()
+        )
     }
 
     fn change_by_uid(&self, uid: &str) -> Option<&Object> {
@@ -2240,6 +2296,8 @@ fn render_file(out: &mut String, file: &Attachment, task: &str) {
 
 pub const MAX_RELAYED_TEXT: usize = 4_000;
 
+const MAX_QUESTION_EXCERPT: usize = 80;
+
 fn child_result(
     task_name: &str,
     task_uid: &str,
@@ -2353,6 +2411,16 @@ fn render_child_item(
         DECLARED_QUESTION => format!(
             "Child Task {name} (uid {uid}) asked a Question ({id}). Answer it with: fleet send {name} --answers {id} TEXT\n"
         ),
+        DECLARED_QUESTION_CLOSED => {
+            let replacement = match field("replacedBy") {
+                "" => String::new(),
+                new => format!(" The Question ({}) replaces it.", on_one_line(new)),
+            };
+            format!(
+                "Child Task {name} (uid {uid}) closed its Question ({}). Do not answer it.{replacement} Reason:\n",
+                on_one_line(field("question"))
+            )
+        }
         DECLARED_COMMENT => format!("Child Task {name} (uid {uid}) declared a Comment ({id}):\n"),
         DECLARED_ARTIFACT => return render_child_artifact(name, uid, &id, item),
         _ => format!(
@@ -2360,7 +2428,10 @@ fn render_child_item(
             on_one_line(field("title"))
         ),
     };
-    let body = field("text");
+    let body = match kind {
+        DECLARED_QUESTION_CLOSED => field("reason"),
+        _ => field("text"),
+    };
     if body.len() > MAX_RELAYED_TEXT {
         text.push_str(&format!(
             "Text not relayed: it is {} bytes. Read it with: fleet get task {name}\n",
