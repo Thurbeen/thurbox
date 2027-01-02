@@ -185,6 +185,61 @@ fn a_blocked_agent_an_open_question_and_a_stuck_result_are_items_until_their_fac
     );
 }
 
+#[test]
+fn a_closed_question_leaves_attention_and_takes_no_answer() {
+    let env = Env::new("attention-closed");
+    env.apply(base_config()).ok();
+    briefed(&env, "t1");
+    let declare = |item: Value| env.fleet(&["declare", "t1", "--json", &item.to_string()]);
+    let close = json!({"kind": "QuestionClosed", "id": "close-q1", "question": "q1",
+                       "reason": "The scope changed.", "replacedBy": "q2"});
+    declare(close.clone())
+        .code(1)
+        .stderr_has("no declared Question has the id");
+    declare(json!({"kind": "Question", "id": "q1", "text": "Ship it?"})).ok();
+    assert_eq!(ids(&attention(&env)), vec!["task/t1/Question/q1"]);
+
+    declare(close.clone()).ok();
+    assert_eq!(attention(&env), Vec::<Value>::new());
+    declare(close.clone()).ok();
+    assert_eq!(
+        env.status("t1")["declared"].as_array().unwrap().len(),
+        2,
+        "the same close again changes nothing"
+    );
+    let mut again = close;
+    again["id"] = json!("close-q1-again");
+    declare(again)
+        .code(1)
+        .stderr_has("already closed: The scope changed.");
+
+    env.fleet(&["send", "t1", "--answers", "q1", "yes"])
+        .code(1)
+        .stderr_has("is closed: The scope changed. (replaced by q2)");
+    let status = env.status("t1");
+    assert!(status["answered"].get("q1").is_none(), "{status:#}");
+    assert!(
+        status["inbox"].as_array().is_none_or(Vec::is_empty),
+        "{status:#}"
+    );
+    env.fleet(&["status", "task", "t1"])
+        .ok()
+        .stdout_has("closed q1: The scope changed. (replaced by q2)");
+
+    declare(json!({"kind": "Question", "id": "q1", "text": "Ship half of it?"}))
+        .code(1)
+        .stderr_has("declare the new text under a new id");
+    declare(json!({"kind": "Question", "id": "q2", "text": "Ship half of it?"})).ok();
+    assert_eq!(ids(&attention(&env)), vec!["task/t1/Question/q2"]);
+    env.fleet(&["send", "t1", "--answers", "q2", "yes"]).ok();
+    declare(
+        json!({"kind": "QuestionClosed", "id": "close-q2", "question": "q2",
+                   "reason": "Too late."}),
+    )
+    .code(1)
+    .stderr_has("already answered");
+}
+
 fn ready(base: &str) -> ChangeSnapshot {
     ChangeSnapshot {
         state: ChangeState::Open,

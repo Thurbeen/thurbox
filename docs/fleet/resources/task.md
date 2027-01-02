@@ -302,7 +302,7 @@ life of the Task. `--json` prints the entry as appended.
 | `from` | For `fleet send` and `fleet amend`: `task/<name>` inside a Task's session, which `FLEET_TASK` names, and `cli/<user>` elsewhere; `forge/<change>` for a relay, the ChangeRequest's name; `plugin/<name>` for a plugin's append or amend; `board/<board>` for a subscription's notice; `grant/<name>` for the answer to a Grant, and for news of it. |
 | `text` | The message. For an entry from `task/<name>`, TaskController puts the line `From Task <name> (its agent, or a person working in its session):` before it, unless the text is an agent command such as `/compact`. The runtime can put its own header before it. For an amendment, the amendment's text; TaskController composes the delivered message from the spec. |
 | `about` | For a relay: the mirror's `uid`, `revision` and `head`. Absent for `fleet send`. |
-| `answers` | The declared Question ids this entry answers: `fleet send --answers ID`, or a plugin append's `answers`. Absent when empty. The store refuses an id that names no declared Question. |
+| `answers` | The declared Question ids this entry answers: `fleet send --answers ID`, or a plugin append's `answers`. Absent when empty. The store refuses an id that names no declared Question, or a closed one. |
 | `amends` | For an amendment: the spec generation it created. Absent otherwise. |
 | `thread` | For a message on an Artifact: the thread `id`, the `artifact` and its `revision`, the `anchor` when one was given, and the `text` as written. `fleet send --about` and `--thread` set it. Absent otherwise. See [Artifacts and threads](../artifact.md). |
 | `notice` | For an `event-notice`: `board`, `count`, `first`, `last` and `expiredBefore`. See [Subscriptions](#subscriptions). Absent otherwise. |
@@ -455,6 +455,7 @@ declares, and Fleet relays.
 | Field, label or verb | Owner | Meaning |
 | --- | --- | --- |
 | `fleet declare --json '{"kind":"Question","id":"q1","text":"…"}'` | `worker` | Ask once. Posted in the tied thread, or, on a Task with no tie and no parent, opens a thread in the questions route's channel and ties the Task to it. Never reposted. |
+| `fleet declare --json '{"kind":"QuestionClosed","id":"close-q1","question":"q1","reason":"…","replacedBy":"q2"}'` | `worker` | Close an open Question of this Task. `replacedBy` is optional. See [Closing a Question](#closing-a-question). |
 | `fleet declare --json '{"kind":"Comment","id":"c1","text":"…"}'` | `worker` | Say something in the tied thread. Never opens a thread. The `id`, unique for the Task, keeps two identical Comments apart. |
 | `fleet declare --json '{"kind":"Draft","id":"d1","title":"…","text":"…"}'` | `worker` | Show a draft for review. Logged in the `gateway.logs` channel, never posted in a thread. |
 | `status.gateway` | GatewayController | `conversation`, the verified tie; `cursor`, the Conversation revision relayed through; `seen`, `declared`, `logged`, `result`, `changes`, `ready`, `announced`, `children` and `posted`, what was read, posted or logged; `posts`, the post, log and reaction effects' intents and receipts; `questions`, each posted Question; `gaps`; `reactions`, how each message of the thread is marked; and its conditions. Absent for a Task that never talks. |
@@ -469,11 +470,37 @@ Inbox entries from the Gateway come from `gateway/<conversation>` or
 `gateway/child/<child>`, under keys the
 [interface](../controllers/gateway.md#inbox-entries) defines.
 The kinds Fleet acts on are `ChangeRequest`, `Artifact`, `Question`,
-`Comment` and `Draft`, and they are case-sensitive. `fleet declare`
+`QuestionClosed`, `Comment` and `Draft`, and they are case-sensitive. `fleet declare`
 refuses a kind that differs from one of them only in case, such as
 `question`, and names the kind it resembles. Any other kind is stored
 without a warning: a plugin may act on it, while the Gateway and Forge
 controllers ignore it.
+
+### Closing a Question
+
+A Question is open when it is declared, not answered and not closed. A
+worker closes its own open Question with a `QuestionClosed` declaration:
+
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `id` | yes | The id of this declaration, not of the Question. |
+| `question` | yes | The id of an open Question of this Task. |
+| `reason` | yes | Why the Question needs no answer. Not blank. |
+| `replacedBy` | no | The id of the Question that replaces it. It can be declared later. |
+
+- A close is not an answer. `status.answered` does not change.
+- Fleet refuses to close a Question that is answered or closed. The same
+  declaration given twice is a no-op.
+- Fleet refuses an answer to a closed Question, and gives the reason and the
+  replacement.
+- [Attention](../attention.md) and the catch-up note do not show a closed
+  Question. `fleet status task TASK` shows it as closed.
+- The [Gateway controller](../controllers/gateway.md#declarations-the-gateway-reads)
+  tells the chat thread or the parent Task.
+
+Never declare an id again, except for the next revision of an Artifact. To
+change a Question, close it and declare the new text under a new id. Fleet
+refuses a Question with the id of a closed one.
 
 ## Artifacts and threads
 

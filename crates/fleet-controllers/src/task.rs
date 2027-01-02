@@ -2034,20 +2034,13 @@ impl Pass<'_, '_> {
         } else {
             format!("then continue your brief, generation {generation}, repeated below.")
         };
-        let questions: Vec<String> = self
-            .st
-            .declared
-            .iter()
-            .filter(|d| {
-                d.get("kind").and_then(serde_json::Value::as_str)
-                    == Some(fleet_api::talk::DECLARED_QUESTION)
-            })
-            .filter_map(|d| {
-                let id = fleet_api::talk::declared_id(d)?;
-                let text = d.get("text").and_then(serde_json::Value::as_str)?;
-                (!self.st.answered.contains_key(id)).then(|| format!("- {id}: {text}"))
-            })
-            .collect();
+        let questions: Vec<String> =
+            fleet_api::talk::open_questions(&self.st.declared, &self.st.answered)
+                .filter_map(|(_, id, question)| {
+                    let text = question.get("text").and_then(serde_json::Value::as_str)?;
+                    Some(format!("- {id}: {text}"))
+                })
+                .collect();
         let open = if questions.is_empty() {
             String::new()
         } else {

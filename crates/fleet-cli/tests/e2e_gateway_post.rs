@@ -192,6 +192,57 @@ fn a_tied_tasks_comments_and_questions_are_posted_in_order_and_never_twice() {
 }
 
 #[test]
+fn a_closed_question_gets_one_line_in_its_thread_and_a_later_message_is_no_answer() {
+    let (env, task) = tied("closed");
+    let uid = uid_of(&env, "task", &task);
+    let before = posts(&env).len();
+    let question = |id: &str, text: &str| json!({"kind": "Question", "id": id, "text": text});
+    let close = |id: &str| {
+        json!({"kind": "QuestionClosed", "id": format!("close-{id}"), "question": id,
+               "reason": "The log names it."})
+    };
+    declare(&env, &task, question("q0", "Never asked?"));
+    declare(&env, &task, close("q0"));
+    declare(&env, &task, question("q1", "Which export?"));
+    reconcile_clean(&env);
+    declare(&env, &task, close("q1"));
+    reconcile_clean(&env);
+    reconcile_clean(&env);
+    let got = posts(&env);
+    let base = format!("task/{task}/{uid}/gateway");
+    assert_eq!(
+        keys(&got[before..]),
+        vec![format!("{base}/question/q1"), format!("{base}/closed/q1")],
+        "{got:#?}"
+    );
+    let line = &got[before + 1];
+    assert_eq!(line.conversation.address(), THREAD);
+    assert!(
+        line.text.contains("Which export?") && line.text.contains("The log names it."),
+        "{line:?}"
+    );
+    env.receive(
+        "Ev02",
+        message_event(THREAD, "x2", ALEX_ID, line.at + 5_000, "Nightly."),
+    )
+    .ok();
+    reconcile_clean(&env);
+    reconcile_clean(&env);
+    let status = env.get(&task)["status"].clone();
+    assert!(status["answered"].get("q1").is_none(), "{status:#}");
+    let texts = env
+        .host()
+        .session(&env.session_key(&task))
+        .unwrap()
+        .expect("a session")
+        .texts;
+    assert!(
+        texts.iter().any(|t| t.contains("Nightly.")),
+        "the message still reaches the worker: {texts:#?}"
+    );
+}
+
+#[test]
 fn a_declaration_without_an_id_is_skipped_and_named() {
     let (env, task) = tied("no-id");
     let before = posts(&env).len();

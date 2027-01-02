@@ -7,6 +7,7 @@ use crate::condition::Condition;
 use crate::conversation::EffectRecord;
 use crate::meta::Millis;
 use crate::plan::effect_key;
+use crate::quote::on_one_line;
 use crate::store::FieldManager;
 
 pub const PARENT_LABEL: &str = "gateway.fleet.dev/parent";
@@ -14,6 +15,7 @@ pub const PARENT_UID_LABEL: &str = "gateway.fleet.dev/parent-uid";
 pub const ROUTE_LABEL: &str = "gateway.fleet.dev/route";
 
 pub const DECLARED_QUESTION: &str = "Question";
+pub const DECLARED_QUESTION_CLOSED: &str = "QuestionClosed";
 pub const DECLARED_COMMENT: &str = "Comment";
 pub const DECLARED_DRAFT: &str = "Draft";
 
@@ -219,6 +221,7 @@ pub fn gateway_reads(item: &Value) -> bool {
     match item.get("kind").and_then(Value::as_str) {
         Some(
             DECLARED_QUESTION
+            | DECLARED_QUESTION_CLOSED
             | DECLARED_COMMENT
             | DECLARED_DRAFT
             | crate::artifact::DECLARED_ARTIFACT,
@@ -230,17 +233,140 @@ pub fn gateway_reads(item: &Value) -> bool {
     }
 }
 
+pub fn question_id(item: &Value) -> Option<&str> {
+    (item.get("kind").and_then(Value::as_str) == Some(DECLARED_QUESTION))
+        .then(|| declared_id(item))
+        .flatten()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Closing<'a> {
+    pub question: &'a str,
+    pub reason: &'a str,
+    pub replaced_by: Option<&'a str>,
+}
+
+impl<'a> Closing<'a> {
+    pub fn of(item: &'a Value) -> Option<Closing<'a>> {
+        if item.get("kind").and_then(Value::as_str) != Some(DECLARED_QUESTION_CLOSED) {
+            return None;
+        }
+        Some(Closing {
+            question: filled(item, "question")?,
+            reason: filled(item, "reason")?,
+            replaced_by: filled(item, "replacedBy"),
+        })
+    }
+
+    pub fn why(&self) -> String {
+        let reason = on_one_line(self.reason);
+        match self.replaced_by {
+            Some(id) => format!("{reason} (replaced by {})", on_one_line(id)),
+            None => reason,
+        }
+    }
+}
+
+fn filled<'a>(item: &'a Value, field: &str) -> Option<&'a str> {
+    item.get(field)
+        .and_then(Value::as_str)
+        .filter(|text| !text.trim().is_empty())
+}
+
+pub fn closing_of<'a>(declared: &'a [Value], question: &str) -> Option<Closing<'a>> {
+    declared
+        .iter()
+        .filter_map(Closing::of)
+        .find(|closing| closing.question == question)
+}
+
+pub fn is_settled(declared: &[Value], answered: &BTreeMap<String, Answer>, question: &str) -> bool {
+    answered.contains_key(question) || closing_of(declared, question).is_some()
+}
+
+pub fn open_questions<'a>(
+    declared: &'a [Value],
+    answered: &'a BTreeMap<String, Answer>,
+) -> impl Iterator<Item = (usize, &'a str, &'a Value)> {
+    declared
+        .iter()
+        .enumerate()
+        .filter_map(|(i, item)| Some((i, question_id(item)?, item)))
+        .filter(|(_, id, _)| !is_settled(declared, answered, id))
+}
+
+pub fn check_questions(
+    declared: &[Value],
+    answered: &BTreeMap<String, Answer>,
+    item: &Value,
+) -> Result<(), String> {
+    if let Some(closing) = question_id(item).and_then(|id| closing_of(declared, id)) {
+        return Err(format!(
+            "the Question {:?} is closed: {}; declare the new text under a new id",
+            closing.question,
+            closing.why()
+        ));
+    }
+    if item.get("kind").and_then(Value::as_str) != Some(DECLARED_QUESTION_CLOSED) {
+        return Ok(());
+    }
+    if declared_id(item).is_none() {
+        return Err("a QuestionClosed needs a string `id` of its own".into());
+    }
+    let Some(question) = filled(item, "question") else {
+        return Err("a QuestionClosed needs `question`, the id of a declared Question".into());
+    };
+    if filled(item, "reason").is_none() {
+        return Err("a QuestionClosed needs a `reason`, a string that is not blank".into());
+    }
+    if item.get("replacedBy").is_some() {
+        match filled(item, "replacedBy") {
+            None => return Err("`replacedBy` is the id of another Question, a string".into()),
+            Some(id) if id == question => {
+                return Err(format!(
+                    "the Question {question:?} cannot replace itself: declare the new text under a new id"
+                ));
+            }
+            Some(_) => {}
+        }
+    }
+    if !declared
+        .iter()
+        .any(|item| question_id(item) == Some(question))
+    {
+        return Err(format!("no declared Question has the id {question:?}"));
+    }
+    if let Some(answer) = answered.get(question) {
+        return Err(format!(
+            "the Question {question:?} is already answered, by {}; it cannot be closed",
+            answer.from
+        ));
+    }
+    match closing_of(declared, question) {
+        Some(closing) => Err(format!(
+            "the Question {question:?} is already closed: {}",
+            closing.why()
+        )),
+        None => Ok(()),
+    }
+}
+
 pub fn check_answers(declared: &[Value], answers: &[String]) -> Result<(), String> {
     for id in answers {
         if id.trim().is_empty() {
             return Err("answers: an empty id names no Question".into());
         }
-        let declared = declared.iter().any(|item| {
-            item.get("kind").and_then(Value::as_str) == Some(DECLARED_QUESTION)
-                && declared_id(item) == Some(id.as_str())
-        });
-        if !declared {
+        if !declared
+            .iter()
+            .any(|item| question_id(item) == Some(id.as_str()))
+        {
             return Err(format!("answers: no declared Question has the id {id:?}"));
+        }
+        if let Some(closing) = closing_of(declared, id) {
+            return Err(format!(
+                "answers: the Question {id:?} is closed: {}",
+                closing.why()
+            ));
         }
     }
     Ok(())
@@ -378,6 +504,87 @@ mod tests {
         assert!(gateway_reads(
             &json!({"kind": "Draft", "id": "d1", "title": "t", "url": "u"})
         ));
+    }
+
+    #[test]
+    fn a_question_is_open_until_it_is_answered_or_closed() {
+        let declared = vec![
+            json!({"kind": "Question", "id": "q1", "text": "Closed?"}),
+            json!({"kind": "Question", "id": "q2", "text": "Answered?"}),
+            json!({"kind": "QuestionClosed", "id": "x1", "question": "q1",
+                   "reason": "the plan\nchanged", "replacedBy": "q3"}),
+            json!({"kind": "Question", "id": "q3", "text": "Open?"}),
+            json!({"kind": "QuestionClosed", "id": "x2", "question": "q3"}),
+        ];
+        let answer = Answer {
+            key: "k".into(),
+            from: "cli/a".into(),
+            at: 1,
+        };
+        let answered = BTreeMap::from([("q2".to_string(), answer)]);
+        let open: Vec<(usize, &str)> = open_questions(&declared, &answered)
+            .map(|(i, id, _)| (i, id))
+            .collect();
+        assert_eq!(open, vec![(3, "q3")], "a close without a reason is none");
+        assert!(gateway_reads(&declared[2]));
+        assert!(check_answers(&declared, &["q3".into()]).is_ok());
+        assert_eq!(
+            check_answers(&declared, &["q1".into()]).unwrap_err(),
+            "answers: the Question \"q1\" is closed: the plan changed (replaced by q3)"
+        );
+    }
+
+    #[test]
+    fn a_close_names_an_open_question_a_reason_and_another_id() {
+        let declared = vec![
+            json!({"kind": "Question", "id": "q1", "text": "?"}),
+            json!({"kind": "Question", "id": "q2", "text": "?"}),
+            json!({"kind": "Question", "id": "q3", "text": "?"}),
+            json!({"kind": "Comment", "id": "c1", "text": "."}),
+            json!({"kind": "QuestionClosed", "id": "x3", "question": "q3", "reason": "moot"}),
+        ];
+        let answer = Answer {
+            key: "k".into(),
+            from: "cli/a".into(),
+            at: 1,
+        };
+        let answered = BTreeMap::from([("q2".to_string(), answer)]);
+        let check = |fields: Value| {
+            let mut item =
+                json!({"kind": "QuestionClosed", "id": "x1", "question": "q1", "reason": "moot"});
+            for (field, value) in fields.as_object().unwrap() {
+                item[field] = value.clone();
+            }
+            check_questions(&declared, &answered, &item)
+        };
+        assert_eq!(check(json!({})), Ok(()));
+        assert_eq!(check(json!({"replacedBy": "q9"})), Ok(()), "declared later");
+        for (fields, why) in [
+            (json!({"id": " "}), "needs a string `id`"),
+            (json!({"question": null}), "needs `question`"),
+            (json!({"question": "q9"}), "no declared Question"),
+            (json!({"question": "c1"}), "no declared Question"),
+            (json!({"reason": " \n"}), "needs a `reason`"),
+            (json!({"replacedBy": "q1"}), "cannot replace itself"),
+            (json!({"replacedBy": 2}), "`replacedBy` is the id"),
+            (json!({"question": "q2"}), "already answered, by cli/a"),
+            (json!({"question": "q3"}), "already closed: moot"),
+        ] {
+            let got = check(fields.clone()).unwrap_err();
+            assert!(got.contains(why), "{fields}: {got}");
+        }
+        let question = |id: &str| json!({"kind": "Question", "id": id, "text": "New?"});
+        let again = check_questions(&declared, &answered, &question("q3")).unwrap_err();
+        assert!(
+            again.contains("is closed: moot; declare the new text"),
+            "{again}"
+        );
+        assert_eq!(
+            check_questions(&declared, &answered, &question("q4")),
+            Ok(())
+        );
+        let other = json!({"kind": "Comment", "question": "q9"});
+        assert_eq!(check_questions(&declared, &answered, &other), Ok(()));
     }
 
     #[test]

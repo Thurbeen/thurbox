@@ -203,7 +203,7 @@ Use that to remove what the plugin made outside Fleet.
 | `effects` | `[{key, request}]`: work for `perform`, journaled under `status.effects`. At most 8. |
 | `creates` | Objects to create, of the plugin's own kinds or `Task`, without a status. At most 20. The store labels them `fleet.dev/plugin: <name>`. |
 | `patches` | `[{kind, name, uid, spec}]`: change a Task's `dispatch` or `forge`. |
-| `appends` | `[{task, uid, key, text, answers}]`: queue a message in a Task's inbox. |
+| `appends` | `[{task, uid, key, text, answers}]`: queue a message in a Task's inbox. Fleet refuses the entry when `answers` names an unknown or closed Question: send the text again without it. |
 | `amends` | `[{task, uid, text, reason, outputs, ifGeneration}]`: amend a Task's brief. |
 | `declares` | `[{task, uid, changeRequest}]`: declare a change for a Task. |
 | `deletes` | `[{kind, name, uid}]`: delete objects of the plugin's own kinds, or Tasks. |
