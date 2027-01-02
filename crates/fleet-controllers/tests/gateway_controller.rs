@@ -1673,6 +1673,21 @@ mod posting {
     }
 
     #[test]
+    fn a_long_reason_for_a_close_is_cut_in_the_thread() {
+        let mut close = closes("q1");
+        close["reason"] = json!("r".repeat(21_000));
+        let mut t = speaking(vec![question("q1"), close], 1, vec![], &["q1"]);
+        t.status["gateway"]["questions"] =
+            json!({"q1": {"conversation": CONV, "message": "m1", "at": T0}});
+        let (plan, _) = run(&t, obs_with(BTreeMap::new()));
+        let Action::Post { text, .. } = &plan.effects[0].action else {
+            panic!("{plan:?}")
+        };
+        assert!(text.len() < 1_200, "{} bytes", text.len());
+        assert!(text.ends_with("r... (replaced by q9)"), "{text}");
+    }
+
+    #[test]
     fn a_refused_question_is_not_sent_again_once_it_is_closed() {
         let refused = Some(Observation::Known(EffectOutcome::Failed {
             why: "no".into(),
@@ -2006,6 +2021,9 @@ mod posting {
             ),
         });
         assert!(GatewayController::due(&refused, NOW));
+        let (plan, gw) = run_with(&refused, obs.clone(), questions_defaults());
+        assert!(plan.effects.is_empty(), "{plan:?}");
+        assert!(gw.posts.is_empty(), "{gw:?}");
         let (plan, _) = run_with(&t, obs.clone(), questions_defaults());
         assert!(plan.effects.is_empty(), "{plan:?}");
 

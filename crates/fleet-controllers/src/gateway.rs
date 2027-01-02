@@ -927,6 +927,14 @@ fn admission_reacted(cs: &ConversationStatus, message: &str) -> bool {
     })
 }
 
+fn excerpt(text: &str, most: usize) -> String {
+    let mut shown: String = text.chars().take(most).collect();
+    if shown.len() < text.len() {
+        shown.push_str("...");
+    }
+    shown
+}
+
 fn refused_posts_of_closed_questions(
     task: &Object,
     st: &TaskStatus,
@@ -1559,14 +1567,19 @@ impl Pass<'_, '_> {
             .find(|item| question_id(item) == Some(closing.question))
             .map(render_item)
             .unwrap_or_default();
-        let question = on_one_line(&question);
-        let mut excerpt: String = question.chars().take(MAX_QUESTION_EXCERPT).collect();
-        if excerpt.len() < question.len() {
-            excerpt.push_str("...");
-        }
+        let question = excerpt(&on_one_line(&question), MAX_QUESTION_EXCERPT);
+        let reason = excerpt(closing.reason, MAX_REASON_EXCERPT);
+        let replaced_by = closing
+            .replaced_by
+            .map(|id| excerpt(id, MAX_QUESTION_EXCERPT));
+        let shown = Closing {
+            question: closing.question,
+            reason: &reason,
+            replaced_by: replaced_by.as_deref(),
+        };
         format!(
-            "Question closed, no answer needed: \"{excerpt}\". Reason: {}",
-            closing.why()
+            "Question closed, no answer needed: \"{question}\". Reason: {}",
+            shown.why()
         )
     }
 
@@ -2305,6 +2318,7 @@ fn render_file(out: &mut String, file: &Attachment, task: &str) {
 pub const MAX_RELAYED_TEXT: usize = 4_000;
 
 const MAX_QUESTION_EXCERPT: usize = 80;
+const MAX_REASON_EXCERPT: usize = 1000;
 
 fn child_result(
     task_name: &str,
