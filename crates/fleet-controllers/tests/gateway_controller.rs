@@ -2020,10 +2020,17 @@ mod posting {
                 Some(Observation::Known(EffectOutcome::Failed { why: "no".into() })),
             ),
         });
-        assert!(GatewayController::due(&refused, NOW));
-        let (plan, gw) = run_with(&refused, obs.clone(), questions_defaults());
-        assert!(plan.effects.is_empty(), "{plan:?}");
-        assert!(gw.posts.is_empty(), "{gw:?}");
+        let mut child = refused.clone();
+        child.metadata.labels = BTreeMap::from([
+            (PARENT_LABEL.to_string(), "p".to_string()),
+            (PARENT_UID_LABEL.to_string(), "p1".to_string()),
+        ]);
+        for task in [refused, child] {
+            assert!(GatewayController::due(&task, NOW));
+            let (plan, gw) = run_with(&task, obs.clone(), questions_defaults());
+            assert!(plan.effects.is_empty(), "{plan:?}");
+            assert!(gw.posts.is_empty(), "{gw:?}");
+        }
         let (plan, _) = run_with(&t, obs.clone(), questions_defaults());
         assert!(plan.effects.is_empty(), "{plan:?}");
 

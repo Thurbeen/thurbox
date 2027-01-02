@@ -1089,11 +1089,11 @@ enum Settle {
 
 impl Pass<'_, '_> {
     fn speak(&mut self, conv: Option<&Object>) {
+        self.withdraw_refused_posts_of_closed_questions();
         if self.is_child() {
             self.hush();
             return;
         }
-        self.withdraw_refused_posts_of_closed_questions();
         match self.gw.conversation.as_ref().map(|t| t.state) {
             Some(TieState::Opening) => self.opening(),
             Some(TieState::Opened) => self.opened(),
