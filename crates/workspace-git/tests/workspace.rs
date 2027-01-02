@@ -504,8 +504,12 @@ fn a_released_branch_origin_already_has_is_pruned() {
 }
 
 fn run_program(verb: &str, request: serde_json::Value) -> serde_json::Value {
+    let home = tempfile::tempdir().expect("a home");
     let mut child = Command::new(env!("CARGO_BIN_EXE_workspace-git"))
         .arg(verb)
+        .env("HOME", home.path())
+        .env("USERPROFILE", home.path())
+        .env_remove("XDG_STATE_HOME")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 250" role="img" aria-labelledby="title desc">
 <title id="title">Two roles: a runtime and a workspace provider</title>
-<desc id="desc">Fleet calls a runtime through the runtime protocol. A runtime is any program that answers the protocol at a place: runtime-mux, the shipped one, or your own. A runtime turns a workspace URL into a directory, and runtime-mux runs a workspace provider for that: workspace-git, the shipped one, or your own program that answers the same four calls.</desc>
+<desc id="desc">Fleet calls a runtime through the runtime protocol. A runtime is any program that answers the protocol at a place: runtime-mux, the shipped one, or your own. A runtime turns a workspace URL into a directory, and runtime-mux runs a workspace provider for that: workspace-git, the shipped one, or your own program that answers the same calls.</desc>
 <style>
   svg { color-scheme:light dark }
   .background{fill:#fff} .ink{fill:#182b3d} .muted{fill:#405367}
@@ -38,7 +38,7 @@
   <text x="716" y="95" font-size="15" font-weight="650">workspace-git</text>
   <text x="716" y="114" font-size="12" class="muted">shipped · git URLs</text>
   <text x="716" y="169" font-size="15" font-weight="650">your provider</text>
-  <text x="716" y="188" font-size="12" class="muted">the same four calls</text>
+  <text x="716" y="188" font-size="12" class="muted">the same calls</text>
   <g class="arrow">
     <path d="M230 98 H328"/><path d="M230 172 H328"/>
     <path d="M600 98 H698"/><path d="M600 172 H698"/>

@@ -28,8 +28,9 @@ How `runtime-herdr` runs sessions as herdr-core terminals is
   the provider that Fleet ships, for git URLs. Fleet does not see the
   provider: Fleet sees only the runtime's `workspace` verb. `runtime-mux`
   runs the provider that its `workspace.program` setting names. Any program
-  that answers the same four calls can replace `workspace-git`
-  ([the calls](#workspace-git-the-shipped-workspace-provider)). Another runtime
+  that answers the same calls can replace `workspace-git`
+  ([the calls](#workspace-git-the-shipped-workspace-provider)); without `temp`,
+  sessions start without a temporary folder. Another runtime
   can make workspaces without a provider.
 
 This page owns two contracts and one verb:
@@ -814,6 +815,7 @@ are. Its layout:
 <root>/.sources/<digest>.git          a bare source per remote repository, fetched before each make
 <root>/.sources/<digest>.lock         one lock per repository a worktree is made from
 <root>/.checkouts                     the local checkouts worktrees were made from
+~/.local/state/fleet/t/<digest>       the key's temporary folder
 ```
 
 - A `git+file` URL that names a local checkout, a repository with a working
@@ -959,6 +961,37 @@ are. Its layout:
   Branches are
   never deleted on release. The release of a key that holds no workspace
   succeeds.
+- `temp` makes one temporary folder per key, also for a key with no workspace.
+  Only its owner can open it. `runtime-mux` and `runtime-herdr` name it to the
+  key's process and to its shell in `TMPDIR`. This is for Unix places: a
+  Windows place keeps its own temporary folder.
+  - The path is short, because the path of a Unix socket holds 107 bytes, and
+    103 on macOS. It is in the home directory, because `/tmp` can be in memory
+    and `/var/tmp` is cleaned by age.
+  - `XDG_STATE_HOME` of the calling process replaces `~/.local/state`. The
+    Fleet service and the program that opens a shell need the same value. If
+    the values differ, the shell starts without the folder in `TMPDIR`. If the
+    value changes before the release, the old folder stays until a person
+    deletes it.
+  - `release` and `discard` take the folder once the workspace is gone. A
+    release that fails before that keeps it. A make that finishes an older
+    release keeps it for the key's next session.
+  - Taking the folder is a rename to `<digest>.<time>`, and no error in it
+    fails the release. A folder that cannot be renamed is listed in
+    `<root>/.released-temp`, and a later release takes it, unless a new session
+    of the key uses it by then. A release takes the
+    lock that a start takes. When it does not get the lock in half a second, it
+    lists nothing, and the folder can stay.
+  - Each release then deletes renamed folders for at most one second, and the
+    next release goes on. A folder that was tried goes behind the others.
+    Nothing in a folder is preserved, and no link in it is followed.
+  - A folder with a mount at or below it stays until the mount is gone, so the
+    files behind the mount are safe.
+  - A process that outlives the release can make the folder again, with
+    `mkdir -p "$TMPDIR/x"`. Nothing deletes that one, because it looks like the
+    folder of a live session.
+  - `temp` refuses a `fleet/t` directory that is a link or belongs to another
+    user. The session then starts without the folder.
 - On each make it prunes its own retention: preserved refs older than
   `preserve.days` (default 30), in sources and in checkouts, folders set aside
   for as long, and a source's
@@ -982,6 +1015,7 @@ The program takes one JSON request on stdin and prints one answer:
 | `workspace-git make` | `{root, key, urls, preserveDays?}` | `{"made": {dirs, adopted}}`, `{"unsupported": {url}}` or `{"failed": {why}}` |
 | `workspace-git release` | `{root, key}` | `"released"` |
 | `workspace-git discard` | `{root, key}` | `"discarded"`: the worktrees go, nothing is preserved, for a workspace no session worked in |
+| `workspace-git temp` | `{root, key, make}` | `{"temp": {dir}}`: the key's temporary folder. When it is not there, `make: true` makes it, and `make: false` answers `"none"` |
 | `workspace-git inspect` | `{root, key}` | `{"workspace": {urls, dirs}}`, or `"none"` |
 
 Any other answer is `{"unknown": {why}}`, such as a rollback that did not

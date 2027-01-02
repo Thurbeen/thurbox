@@ -1750,6 +1750,10 @@ pub fn check(program: &ExecProgram) -> Vec<Case> {
         let listed = verbs.iter().any(|v| v == "list");
         cases.extend(check_pause(program, protocol, &key("pause"), listed));
     }
+    for started in ["one", "race", "exits", "shell", "pause"].map(key) {
+        let release = request(json!({ "key": started, "release": true }));
+        let _ = program.ask::<Stopped>("stop", release);
+    }
     cases
 }
 

@@ -266,6 +266,26 @@ fn runtime_mux_passes_the_conformance_suite() {
         .stdout_has("ok   pause: stops the process and keeps the key until a start or a stop")
         .stdout_has("speaks runtime protocol 2");
     assert!(!run.stdout.contains("FAIL"), "{}", run.stdout);
+    release_until_no_temporary_folder_is_left(&program, &sockets, &env.root);
+}
+
+fn release_until_no_temporary_folder_is_left(program: &Path, sockets: &Sockets, home: &Path) {
+    let folders = home.join(".local/state/fleet/t");
+    let in_use = |entry: &fs::DirEntry| {
+        let name = entry.file_name();
+        entry.path().is_dir() && !name.to_string_lossy().contains('.')
+    };
+    let left = || {
+        let entries = fs::read_dir(&folders).expect("the folders").flatten();
+        entries.filter(|e| e.path().is_dir()).collect::<Vec<_>>()
+    };
+    assert!(!left().iter().any(in_use), "a folder was not released");
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !left().is_empty() {
+        assert!(Instant::now() < deadline, "{:?}", left());
+        let release = json!({"protocol": 1, "key": "fleet.sweep", "release": true});
+        mux_call_env(program, sockets, "stop", &release, &[("HOME", home)]);
+    }
 }
 
 fn logged_env(name: &str, program: &Path, sockets: &Sockets) -> (Env, PathBuf) {
@@ -449,6 +469,8 @@ fn mux_call_env(
     let out = Command::new(program)
         .arg(verb)
         .env("TMUX_TMPDIR", &sockets.0)
+        .env("HOME", &sockets.0)
+        .env_remove("XDG_STATE_HOME")
         .envs(envs.iter().copied())
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
@@ -1806,6 +1828,7 @@ fn ask(env: &Env, program: &Path, sockets: &Sockets, verb: &str, request: Value)
         .arg(verb)
         .env("TMUX_TMPDIR", &sockets.0)
         .env("HOME", &env.root)
+        .env_remove("XDG_STATE_HOME")
         .env_remove("XDG_DATA_HOME")
         .env_remove("RUNTIME_MUX_DATA_DIR")
         .stdin(std::process::Stdio::piped())
@@ -3360,6 +3383,177 @@ fn git_url_task_on_runtime_mux(
     task["spec"]["workspace"] = json!([format!("git+file://{}#main", src.display())]);
     env.apply(json!([task])).ok();
     (env, src)
+}
+
+fn fills_its_temporary_folder(harness: &str) -> String {
+    let fill = r#"echo "$TMPDIR" >> temp.log
+case $TMPDIR in */fleet/t/?*) echo left > "$TMPDIR/file-$(wc -l < temp.log)" ;; esac"#;
+    let (shebang, rest) = harness.split_once('\n').expect("a script");
+    format!("{shebang}\n{fill}\n{rest}")
+}
+
+#[test]
+fn a_task_keeps_its_temporary_folder_over_a_pause_and_loses_it_with_its_release() {
+    let (Some(program), Some(_)) = (runtime_mux(), tmux()) else {
+        return;
+    };
+    let sockets = Sockets::new("temp");
+    let harness = fills_its_temporary_folder(TYPING_CLAUDE);
+    let (env, _, work) = paused_on_mux("runtime-mux-temp", &program, &sockets, &harness);
+    let told = || fs::read_to_string(work.join("temp.log")).expect("the folder of each start");
+    let dir = PathBuf::from(told().trim());
+    let folders = env.root.join(".local/state/fleet/t");
+    assert_eq!(dir.parent(), Some(folders.as_path()));
+    assert!(dir.join("file-1").is_file(), "a pause keeps it");
+
+    env.fleet(&["send", "t1", "next message"]).ok();
+    reconcile_until(&env, "resumed", |_| told().lines().count() == 2);
+    assert!(told().lines().all(|line| Path::new(line) == dir));
+    reconcile_until(&env, "its second file", |_| dir.join("file-2").is_file());
+    assert!(dir.join("file-1").is_file(), "a resume empties nothing");
+
+    env.fleet(&["delete", "task", "t1"]).ok();
+    reconcile_until(&env, "released", |env| {
+        env.fleet(&["get", "task", "t1"]).code != Some(0)
+    });
+    assert!(!dir.exists(), "it goes with the workspace");
+    assert!(work.join("temp.log").is_file(), "a file:// directory stays");
+}
+
+fn said(file: &Path) -> String {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let text = fs::read_to_string(file).unwrap_or_default();
+        if text.ends_with('\n') {
+            return text.trim().to_string();
+        }
+        assert!(Instant::now() < deadline, "nothing in {}", file.display());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn says_its_temporary_folder(key: &str, to: &Path, first: &str, env: Value) -> Value {
+    let script = format!(
+        "{first}\necho \"$TMPDIR\" > '{}'; exec sleep 60",
+        to.display()
+    );
+    json!({"protocol": 1, "key": key, "argv": ["sh", "-c", script], "env": env})
+}
+
+const FILLS_ITS_FOLDER: &str = r#"case $TMPDIR in */fleet/t/?*)
+  mkdir -p "$TMPDIR/read-only/deep"
+  echo left > "$TMPDIR/read-only/deep/file"
+  chmod 555 "$TMPDIR/read-only/deep" "$TMPDIR/read-only"
+  ln -s "$OUTSIDE" "$TMPDIR/link"
+  mkdir "$TMPDIR/tmux-1000"
+  env -u TMUX tmux -S "$TMPDIR/tmux-1000/default" -f /dev/null new-session -d 'sleep 5'
+  tmux -S "$TMPDIR/tmux-1000/default" list-sessions > "$TMPDIR/nested"
+;; esac"#;
+
+#[test]
+fn a_shell_shares_its_session_s_temporary_folder_and_only_a_release_removes_it() {
+    let (Some(program), Some(_)) = (runtime_mux(), tmux()) else {
+        return;
+    };
+    let sockets = Sockets::new("tempshell");
+    let outside = sockets.0.join("outside");
+    fs::create_dir_all(&outside).expect("a folder outside");
+    fs::write(outside.join("kept"), "work").expect("a file outside");
+    let told = sockets.0.join("told");
+    let env = json!({ "OUTSIDE": outside });
+    let start = says_its_temporary_folder("fleet.temp", &told, FILLS_ITS_FOLDER, env.clone());
+    let started = mux_call(&program, &sockets, "start", &start);
+    assert!(started["known"]["started"].is_object(), "{started}");
+    let dir = PathBuf::from(said(&told));
+    assert_eq!(
+        dir.parent(),
+        Some(sockets.0.join(".local/state/fleet/t").as_path())
+    );
+    let nested = fs::read_to_string(dir.join("nested")).expect("a nested tmux server");
+    assert!(!nested.is_empty(), "its socket fits in the folder");
+
+    let adopted = mux_call(&program, &sockets, "start", &start);
+    assert_eq!(adopted["known"]["started"]["adopted"], true, "{adopted}");
+    let keyed = json!({"protocol": 1, "key": "fleet.temp"});
+    let sh = [("SHELL", Path::new("/bin/sh"))];
+    let shell = mux_call_env(&program, &sockets, "shell", &keyed, &sh);
+    let pane = shell["known"]["stream"]["argv"]
+        .as_array()
+        .and_then(|argv| argv.last())
+        .and_then(Value::as_str)
+        .unwrap_or_else(|| panic!("{shell}"))
+        .to_string();
+    let shell_told = sockets.0.join("shell-told");
+    let say = format!("echo \"$TMPDIR\" > '{}'", shell_told.display());
+    sockets.tmux(&["send-keys", "-t", &pane, &say, "Enter"]);
+    assert_eq!(PathBuf::from(said(&shell_told)), dir);
+
+    mux_call(&program, &sockets, "stop", &keyed);
+    assert!(
+        dir.join("read-only/deep/file").is_file(),
+        "a stop keeps the folder"
+    );
+    fs::remove_file(&told).expect("said");
+    let again = says_its_temporary_folder("fleet.temp", &told, "", env);
+    mux_call(&program, &sockets, "start", &again);
+    assert_eq!(PathBuf::from(said(&told)), dir);
+    assert!(dir.join("read-only/deep/file").is_file());
+
+    let release = json!({"protocol": 1, "key": "fleet.temp", "release": true});
+    let released = mux_call(&program, &sockets, "stop", &release);
+    assert_eq!(released["known"], "stopped", "{released}");
+    release_until_no_temporary_folder_is_left(&program, &sockets, &sockets.0);
+    assert!(outside.join("kept").is_file(), "no link is followed");
+}
+
+#[test]
+fn a_temporary_folder_the_task_names_is_left_alone() {
+    let (Some(program), Some(_)) = (runtime_mux(), tmux()) else {
+        return;
+    };
+    let sockets = Sockets::new("owntemp");
+    let own = sockets.0.join("own");
+    fs::create_dir_all(&own).expect("a folder of the person");
+    let told = sockets.0.join("told");
+    let start = says_its_temporary_folder("fleet.own", &told, "", json!({ "TMPDIR": own }));
+    mux_call(&program, &sockets, "start", &start);
+    assert_eq!(PathBuf::from(said(&told)), own);
+    assert!(!sockets.0.join(".local/state/fleet/t").exists());
+    let release = json!({"protocol": 1, "key": "fleet.own", "release": true});
+    mux_call(&program, &sockets, "stop", &release);
+    assert!(own.is_dir(), "the release removes only what it made");
+}
+
+#[test]
+fn a_session_starts_without_a_temporary_folder_when_workspace_git_makes_none() {
+    use std::os::unix::fs::PermissionsExt;
+    let (Some(program), Some(_)) = (runtime_mux(), tmux()) else {
+        return;
+    };
+    let sockets = Sockets::new("oldtemp");
+    let older = sockets.0.join("older");
+    fs::write(
+        &older,
+        "#!/bin/sh\ncat > /dev/null\necho '{\"unknown\":{\"why\":\"unknown verb\"}}'\n",
+    )
+    .expect("older");
+    fs::set_permissions(&older, fs::Permissions::from_mode(0o755)).expect("chmod");
+    let config = sockets.0.join("config.toml");
+    for (name, workspace_git) in [("older", older), ("missing", sockets.0.join("missing"))] {
+        let text = format!("[workspace]\nprogram = '{}'\n", workspace_git.display());
+        fs::write(&config, text).expect("config");
+        let told = sockets.0.join(format!("told-{name}"));
+        let start = says_its_temporary_folder(&format!("fleet.{name}"), &told, "", json!({}));
+        let started = mux_call_env(
+            &program,
+            &sockets,
+            "start",
+            &start,
+            &[("RUNTIME_MUX_CONFIG", &config)],
+        );
+        assert!(started["known"]["started"].is_object(), "{started}");
+        assert!(!said(&told).contains("fleet/t"), "{name}");
+    }
 }
 
 #[test]
@@ -7039,7 +7233,7 @@ fn attach_and_shell_view_a_pane_on_an_ssh_place() {
     use term_stream::{Down, Size, Up};
     let Some(p) = Placed::new(
         "ssh-attach",
-        "#!/bin/sh\necho ready-marker\nwhile IFS= read -r l; do echo \"pong-$l\"; done\n",
+        "#!/bin/sh\necho \"$TMPDIR\" > agent-temp\necho ready-marker\nwhile IFS= read -r l; do echo \"pong-$l\"; done\n",
     ) else {
         return;
     };
@@ -7075,7 +7269,9 @@ fn attach_and_shell_view_a_pane_on_an_ssh_place() {
     assert!(matches!(view.next(), Down::Hello(_)), "no hello first");
     view.send(&Up::Resize(Size { rows: 24, cols: 80 }));
     view.until("a snapshot", |f| matches!(f, Down::Snapshot(_)));
-    view.send(&Up::Input(b"echo \"$HOME\" > shell-home\r".to_vec()));
+    view.send(&Up::Input(
+        b"echo \"$TMPDIR\" > shell-temp; echo \"$HOME\" > shell-home\r".to_vec(),
+    ));
     let out = work.join("shell-home");
     let deadline = Instant::now() + Duration::from_secs(20);
     while fs::read_to_string(&out).unwrap_or_default().is_empty() && Instant::now() < deadline {
@@ -7088,6 +7284,18 @@ fn attach_and_shell_view_a_pane_on_an_ssh_place() {
         p.home.display().to_string(),
         "the shell runs on the place, in the Task's directory"
     );
+
+    let temp = said(&work.join("agent-temp"));
+    assert_eq!(said(&work.join("shell-temp")), temp);
+    assert!(
+        Path::new(&temp).starts_with(p.home.join(".local/state/fleet/t")),
+        "a folder on the place: {temp}"
+    );
+    env.fleet(&["delete", "task", "t1", "--now"]).ok();
+    reconcile_until(env, "released", |env| {
+        env.fleet(&["get", "task", "t1"]).code != Some(0)
+    });
+    assert!(!Path::new(&temp).exists(), "it goes with the workspace");
 }
 
 #[test]
@@ -7599,8 +7807,9 @@ impl HerdrHome {
         HerdrHome(short_private_dir(&format!("hc-{name}")))
     }
 
-    fn vars(&self) -> [(&'static str, PathBuf); 5] {
+    fn vars(&self) -> [(&'static str, PathBuf); 6] {
         [
+            ("SHELL", PathBuf::from("/bin/sh")),
             ("HOME", self.0.clone()),
             ("XDG_RUNTIME_DIR", self.0.clone()),
             ("XDG_STATE_HOME", self.0.join("state")),
@@ -7795,6 +8004,50 @@ fn runtime_herdr_opens_a_key_s_shell_in_its_agent_s_space() {
     let terminal: Value = serde_json::from_slice(&got.stdout).expect("a JSON terminal");
     assert_eq!(terminal["labels"]["fleet.role"], "shell", "{terminal}");
     assert_eq!(terminal["labels"]["herdr.space"], "fleet", "{terminal}");
+}
+
+#[test]
+fn runtime_herdr_gives_a_key_a_temporary_folder_until_its_release() {
+    let (Some(program), Some(_)) = (runtime_herdr(), herdr_core()) else {
+        return;
+    };
+    let home = HerdrHome::new("temp");
+    let told = home.0.join("told");
+    let mut start = says_its_temporary_folder("k-temp", &told, "", json!({}));
+    start.as_object_mut().expect("an object").remove("protocol");
+    herdr_call(&program, &home, "start", start.clone());
+    let dir = PathBuf::from(said(&told));
+    assert_eq!(dir.parent(), Some(home.0.join("state/fleet/t").as_path()));
+    fs::write(dir.join("file"), "left").expect("a file in it");
+
+    let shell = herdr_call(&program, &home, "shell", json!({"key": "k-temp"}));
+    let address = shell["known"]["stream"]["argv"]
+        .as_array()
+        .and_then(|argv| argv.last())
+        .and_then(Value::as_str)
+        .unwrap_or_else(|| panic!("{shell}"))
+        .to_string();
+    let shell_told = home.0.join("shell-told");
+    let say = format!("echo \"$TMPDIR\" > '{}'", shell_told.display());
+    let typed = home.hc(&["send", &address, &say]);
+    assert!(typed.status.success(), "{typed:?}");
+    assert_eq!(PathBuf::from(said(&shell_told)), dir);
+
+    herdr_call(&program, &home, "pause", json!({"key": "k-temp"}));
+    fs::remove_file(&told).expect("said");
+    herdr_call(&program, &home, "start", start);
+    assert_eq!(PathBuf::from(said(&told)), dir);
+    herdr_call(&program, &home, "stop", json!({"key": "k-temp"}));
+    assert!(dir.join("file").is_file(), "a pause and a stop keep it");
+
+    let released = herdr_call(
+        &program,
+        &home,
+        "stop",
+        json!({"key": "k-temp", "release": true}),
+    );
+    assert_eq!(released["known"], "stopped", "{released}");
+    assert!(!dir.exists(), "it goes with the workspace");
 }
 
 #[test]

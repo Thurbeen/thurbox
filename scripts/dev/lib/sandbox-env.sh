@@ -109,7 +109,13 @@ tbx_sandbox_runtime() {
     RUNTIME_MUX_CONFIG="$TBX_SANDBOX_ROOT/fleet/runtime-mux.toml"
     export RUNTIME_MUX_CONFIG
     mkdir -p "$TBX_SANDBOX_ROOT/fleet"
-    printf "[workspace]\nroot = '%s'\n" "$TBX_SANDBOX_ROOT/fleet/workspaces" \
+    workspace_git="$TBX_SANDBOX_ROOT/fleet/workspace-git"
+    # shellcheck disable=SC2016
+    printf '#!/bin/sh\nXDG_STATE_HOME="${0%%/*}/state" exec workspace-git "$@"\n' \
+        | _tbx_replace_by_rename_from_stdin "$workspace_git"
+    chmod +x "$workspace_git"
+    printf "[workspace]\nroot = '%s'\nprogram = '%s'\n" \
+        "$TBX_SANDBOX_ROOT/fleet/workspaces" "$workspace_git" \
         | _tbx_replace_by_rename_from_stdin "$RUNTIME_MUX_CONFIG"
 }
 

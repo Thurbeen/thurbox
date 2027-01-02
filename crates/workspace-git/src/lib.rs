@@ -23,6 +23,12 @@ fn is_a_mount_point(_path: &Path) -> bool {
     false
 }
 
+#[cfg(unix)]
+mod temp;
+
+#[cfg(unix)]
+pub use temp::{find_temp, make_temp};
+
 pub const SCHEMES: &[&str] = &["git+https", "git+ssh", "git+file", "file"];
 
 pub const DEFAULT_PRESERVE_DAYS: u64 = 30;
@@ -60,12 +66,14 @@ const GIT_LOCATION_ENV: [&str; 10] = [
 #[derive(Debug, Clone)]
 pub struct Config {
     pub root: PathBuf,
+    pub temp_root: PathBuf,
     pub preserve_days: u64,
 }
 
 impl Config {
     pub fn new(root: PathBuf) -> Config {
         Config {
+            temp_root: root.join(".tmp"),
             root,
             preserve_days: DEFAULT_PRESERVE_DAYS,
         }
@@ -233,7 +241,10 @@ fn make_workspace(cfg: &Config, key: &str, urls: &[String]) -> Result<Answer, St
 
 pub fn release(cfg: &Config, key: &str) -> Result<(), String> {
     check_key(key)?;
-    release_workspace(cfg, key).map_err(|why| without_passwords(&why))
+    release_workspace(cfg, key).map_err(|why| without_passwords(&why))?;
+    #[cfg(unix)]
+    temp::release_temp(cfg, key);
+    Ok(())
 }
 
 fn release_workspace(cfg: &Config, key: &str) -> Result<(), String> {
@@ -247,7 +258,10 @@ fn release_workspace(cfg: &Config, key: &str) -> Result<(), String> {
 
 pub fn discard(cfg: &Config, key: &str) -> Result<(), String> {
     check_key(key)?;
-    rollback(cfg, key).map_err(|why| without_passwords(&why))
+    rollback(cfg, key).map_err(|why| without_passwords(&why))?;
+    #[cfg(unix)]
+    temp::release_temp(cfg, key);
+    Ok(())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
