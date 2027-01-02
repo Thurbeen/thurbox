@@ -1,9 +1,23 @@
 use serde_json::{json, Value};
 use thurbox::kernel::command::Command;
 use thurbox::kernel::registry::ActionDescriptor;
-use thurbox::ui_control::{InputOperation, Reply, Request};
+use thurbox::ui_control::{
+    AuditReceipt, InputOperation, Reply, Request, ANSWER_MARGIN, AUDIT_UNAVAILABLE,
+};
 
 use crate::{App, PendingConfirmation};
+
+pub(crate) struct AwaitingLog {
+    confirmation: PendingConfirmation,
+    receipt: AuditReceipt,
+    decide_by: std::time::Instant,
+    request_id: String,
+    reply: std::sync::mpsc::Sender<Reply>,
+}
+
+fn log_unavailable() -> Value {
+    json!({"ok": false, "error": {"code": AUDIT_UNAVAILABLE, "message": "cannot record destructive action"}})
+}
 
 impl App {
     fn control_event(&mut self, kind: &str, value: Value) {
@@ -222,7 +236,32 @@ impl App {
         json!({"kind": "delta", "revision": revision, "events": events})
     }
 
+    fn settle_awaiting_log(&mut self) {
+        use std::sync::mpsc::TryRecvError;
+        for waiting in std::mem::take(&mut self.control_awaiting_log) {
+            let logged = if std::time::Instant::now() >= waiting.decide_by {
+                false
+            } else {
+                match waiting.receipt.try_recv() {
+                    Ok(written) => written.is_ok(),
+                    Err(TryRecvError::Disconnected) => false,
+                    Err(TryRecvError::Empty) => {
+                        self.control_awaiting_log.push(waiting);
+                        continue;
+                    }
+                }
+            };
+            let result = if logged {
+                self.run_confirmed_action(waiting.confirmation, &waiting.request_id)
+            } else {
+                log_unavailable()
+            };
+            self.answer_control(&waiting.reply, waiting.request_id, result);
+        }
+    }
+
     pub(crate) fn serve_ui_control(&mut self) {
+        self.settle_awaiting_log();
         while let Some(pending) = self
             .control
             .as_ref()
@@ -259,32 +298,15 @@ impl App {
                         .instance
                         .id
                         .clone();
-                    let audited = if destructive {
-                        thurbox::ui_control::audit(
-                            &instance,
-                            pending.peer,
-                            audit_name,
-                            target.as_deref(),
-                            "attempted",
-                            &pending.request_id,
-                        )
-                    } else {
-                        thurbox::ui_control::audit_best_effort(
-                            &instance,
-                            pending.peer,
-                            audit_name,
-                            target.as_deref(),
-                            "attempted",
-                            &pending.request_id,
-                        );
-                        Ok(())
-                    };
-                    let attempt = if destructive && audited.is_err() {
-                        Err((
-                            "audit_unavailable",
-                            "cannot record destructive action".into(),
-                        ))
-                    } else if destructive {
+                    thurbox::ui_control::audit_best_effort(
+                        &instance,
+                        pending.peer,
+                        audit_name,
+                        target.as_deref(),
+                        "attempted",
+                        &pending.request_id,
+                    );
+                    let attempt = if destructive {
                         self.request_confirmation(&name, &args, pending.peer, &pending.request_id)
                     } else {
                         self.control_action(&name, &args)
@@ -332,7 +354,19 @@ impl App {
                     }
                 }
                 Request::Confirm { ticket } => {
-                    self.confirm_control_action(&ticket, pending.peer, &pending.request_id)
+                    match self.redeem_ticket(&ticket, pending.peer, &pending.request_id) {
+                        Ok((confirmation, receipt)) => {
+                            self.control_awaiting_log.push(AwaitingLog {
+                                confirmation,
+                                receipt,
+                                decide_by: pending.deadline - ANSWER_MARGIN,
+                                request_id: pending.request_id,
+                                reply: pending.reply,
+                            });
+                            continue;
+                        }
+                        Err(refusal) => refusal,
+                    }
                 }
                 Request::Input { target, input } => match self.control_input(&target, input) {
                     Ok(()) => {
@@ -344,30 +378,39 @@ impl App {
                     }
                 },
             };
-            let revision = result["revision"].as_u64().unwrap_or(self.control_revision);
-            let mut reply = Reply {
-                instance_id: self
-                    .control
-                    .as_ref()
-                    .expect("control server")
-                    .instance
-                    .id
-                    .clone(),
-                request_id: pending.request_id,
-                revision,
-                result,
-            };
-            if reply.exceeds_limit() {
-                reply.result = json!({
-                    "ok": false,
-                    "error": {
-                        "code": "state_too_large",
-                        "message": "UI state exceeds local reply limit",
-                    }
-                });
-            }
-            let _ = pending.reply.send(reply);
+            self.answer_control(&pending.reply, pending.request_id, result);
         }
+    }
+
+    fn answer_control(
+        &self,
+        reply_to: &std::sync::mpsc::Sender<Reply>,
+        request_id: String,
+        result: Value,
+    ) {
+        let revision = result["revision"].as_u64().unwrap_or(self.control_revision);
+        let mut reply = Reply {
+            instance_id: self
+                .control
+                .as_ref()
+                .expect("control server")
+                .instance
+                .id
+                .clone(),
+            request_id,
+            revision,
+            result,
+        };
+        if reply.exceeds_limit() {
+            reply.result = json!({
+                "ok": false,
+                "error": {
+                    "code": "state_too_large",
+                    "message": "UI state exceeds local reply limit",
+                }
+            });
+        }
+        let _ = reply_to.send(reply);
     }
 
     fn control_state(&mut self) -> Value {
@@ -428,20 +471,14 @@ impl App {
             })?;
         let target = row.id.clone();
         let instance = &self.control.as_ref().expect("control server").instance.id;
-        thurbox::ui_control::audit(
+        thurbox::ui_control::audit_best_effort(
             instance,
             peer,
             name,
             Some(&target),
             "confirmation_required",
             request_id,
-        )
-        .map_err(|_| {
-            (
-                "audit_unavailable",
-                "cannot record destructive action".into(),
-            )
-        })?;
+        );
         self.control_tickets
             .retain(|_, pending| pending.expires > std::time::Instant::now());
         if self.control_tickets.len() >= 32 {
@@ -467,13 +504,51 @@ impl App {
         )
     }
 
-    fn confirm_control_action(&mut self, ticket: &str, peer: u32, request_id: &str) -> Value {
+    fn target_unchanged(&self, pending: &PendingConfirmation) -> bool {
+        pending.registry_version == self.registry.version()
+            && self
+                .snapshots
+                .current()
+                .session(&pending.target)
+                .is_some_and(|row| {
+                    row.backend_id == pending.backend_id
+                        && row.cwd == pending.cwd
+                        && row.member_dirs == pending.member_dirs
+                })
+    }
+
+    fn refuse_stale_target(
+        &self,
+        pending: &PendingConfirmation,
+        peer: u32,
+        request_id: &str,
+    ) -> Value {
+        thurbox::ui_control::audit_best_effort(
+            &self.control.as_ref().expect("control server").instance.id,
+            peer,
+            &pending.action,
+            Some(&pending.target),
+            "stale_target",
+            request_id,
+        );
+        json!({"ok": false, "error": {"code": "stale_target", "message": "confirmation target changed"}})
+    }
+
+    fn redeem_ticket(
+        &mut self,
+        ticket: &str,
+        peer: u32,
+        request_id: &str,
+    ) -> Result<(PendingConfirmation, AuditReceipt), Value> {
         let instance = &self.control.as_ref().expect("control server").instance.id;
-        if thurbox::ui_control::audit(instance, peer, "confirm", None, "attempted", request_id)
-            .is_err()
-        {
-            return json!({"ok": false, "error": {"code": "audit_unavailable", "message": "cannot record destructive action"}});
-        }
+        thurbox::ui_control::audit_best_effort(
+            instance,
+            peer,
+            "confirm",
+            None,
+            "attempted",
+            request_id,
+        );
         let Some(pending) = self.control_tickets.remove(ticket) else {
             thurbox::ui_control::audit_best_effort(
                 instance,
@@ -483,33 +558,18 @@ impl App {
                 "invalid_ticket",
                 request_id,
             );
-            return json!({"ok": false, "error": {"code": "invalid_ticket", "message": "confirmation ticket is invalid"}});
+            return Err(
+                json!({"ok": false, "error": {"code": "invalid_ticket", "message": "confirmation ticket is invalid"}}),
+            );
         };
         let valid = pending.peer == peer
             && pending.expires > std::time::Instant::now()
-            && pending.registry_version == self.registry.version()
             && pending.args == json!({"session_id": pending.target})
-            && self
-                .snapshots
-                .current()
-                .session(&pending.target)
-                .is_some_and(|row| {
-                    row.backend_id == pending.backend_id
-                        && row.cwd == pending.cwd
-                        && row.member_dirs == pending.member_dirs
-                });
+            && self.target_unchanged(&pending);
         if !valid {
-            thurbox::ui_control::audit_best_effort(
-                instance,
-                peer,
-                &pending.action,
-                Some(&pending.target),
-                "stale_target",
-                request_id,
-            );
-            return json!({"ok": false, "error": {"code": "stale_target", "message": "confirmation target changed"}});
+            return Err(self.refuse_stale_target(&pending, peer, request_id));
         }
-        if thurbox::ui_control::audit(
+        let receipt = thurbox::ui_control::audit_with_receipt(
             instance,
             peer,
             &pending.action,
@@ -517,9 +577,13 @@ impl App {
             "confirmed",
             request_id,
         )
-        .is_err()
-        {
-            return json!({"ok": false, "error": {"code": "audit_unavailable", "message": "cannot record destructive action"}});
+        .map_err(|_| log_unavailable())?;
+        Ok((pending, receipt))
+    }
+
+    fn run_confirmed_action(&mut self, pending: PendingConfirmation, request_id: &str) -> Value {
+        if !self.target_unchanged(&pending) {
+            return self.refuse_stale_target(&pending, pending.peer, request_id);
         }
         let inner = match pending.action.as_str() {
             "sessions.force_delete" | "sessions.delete" => Some(Command::Delete {

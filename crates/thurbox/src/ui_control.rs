@@ -8,6 +8,8 @@ use std::time::Duration;
 const MAX_REQUEST: usize = 16 * 1024;
 const MAX_REPLY: usize = 256 * 1024;
 const WAIT: Duration = Duration::from_secs(2);
+pub const ANSWER_MARGIN: Duration = Duration::from_millis(500);
+pub const AUDIT_UNAVAILABLE: &str = "audit_unavailable";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Instance {
@@ -135,6 +137,8 @@ pub fn directory() -> Result<PathBuf, String> {
         .join("ui-control"))
 }
 
+pub type AuditReceipt = Receiver<Result<(), String>>;
+
 struct AuditJob {
     instance: String,
     peer: u32,
@@ -142,7 +146,7 @@ struct AuditJob {
     target: Option<String>,
     outcome: String,
     request_id: String,
-    reply: Option<mpsc::Sender<Result<(), String>>>,
+    receipt: Option<SyncSender<Result<(), String>>>,
 }
 
 static AUDIT_WORKER: OnceLock<Result<SyncSender<AuditJob>, String>> = OnceLock::new();
@@ -155,16 +159,23 @@ fn audit_worker() -> Result<SyncSender<AuditJob>, String> {
                 .name("thurbox-ui-audit".into())
                 .spawn(move || {
                     while let Ok(job) = rx.recv() {
-                        let result = write_audit(
-                            &job.instance,
-                            job.peer,
-                            &job.action,
-                            job.target.as_deref(),
-                            &job.outcome,
-                            &job.request_id,
-                        );
-                        if let Some(reply) = job.reply {
-                            let _ = reply.send(result);
+                        let write = |outcome: &str| {
+                            write_audit(
+                                &job.instance,
+                                job.peer,
+                                &job.action,
+                                job.target.as_deref(),
+                                outcome,
+                                &job.request_id,
+                            )
+                        };
+                        let written = write(&job.outcome);
+                        if let Some(receipt) = &job.receipt {
+                            let durable = written.is_ok();
+                            let accepted = receipt.send(written).is_ok() && durable;
+                            if !accepted {
+                                let _ = write(AUDIT_UNAVAILABLE);
+                            }
                         }
                     }
                 })
@@ -174,15 +185,15 @@ fn audit_worker() -> Result<SyncSender<AuditJob>, String> {
         .clone()
 }
 
-pub fn audit(
+pub fn audit_with_receipt(
     instance: &str,
     peer: u32,
     action: &str,
     target: Option<&str>,
     outcome: &str,
     request_id: &str,
-) -> Result<(), String> {
-    let (reply, result) = mpsc::channel();
+) -> Result<AuditReceipt, String> {
+    let (receipt, written) = mpsc::sync_channel(0);
     audit_worker()?
         .try_send(AuditJob {
             instance: instance.into(),
@@ -191,12 +202,10 @@ pub fn audit(
             target: target.map(str::to_owned),
             outcome: outcome.into(),
             request_id: request_id.into(),
-            reply: Some(reply),
+            receipt: Some(receipt),
         })
         .map_err(|error| error.to_string())?;
-    result
-        .recv_timeout(Duration::from_millis(100))
-        .map_err(|error| error.to_string())?
+    Ok(written)
 }
 
 pub fn audit_best_effort(
@@ -215,7 +224,7 @@ pub fn audit_best_effort(
             target: target.map(str::to_owned),
             outcome: outcome.into(),
             request_id: request_id.into(),
-            reply: None,
+            receipt: None,
         });
     }
 }
@@ -232,10 +241,6 @@ fn write_audit(
     let file = unix::open_audit()?;
     #[cfg(windows)]
     let file = windows::open_audit()?;
-    #[cfg(unix)]
-    let _lock = unix::lock_audit(&file)?;
-    #[cfg(windows)]
-    let _lock = windows::lock_audit(&file)?;
     let line = serde_json::json!({
         "timestamp_ms": started_at_unix_ms(),
         "instance_id": instance,
@@ -245,12 +250,19 @@ fn write_audit(
         "outcome": outcome,
         "request_id": request_id,
     });
-    if file.metadata().map_err(|e| e.to_string())?.len() > 1024 * 1024 {
-        file.set_len(0).map_err(|e| e.to_string())?;
-    }
+    file.lock().map_err(|e| e.to_string())?;
+    let appended = append_bounded(&file, &line.to_string());
+    let _ = file.unlock();
+    appended.map_err(|e| e.to_string())
+}
+
+fn append_bounded(mut file: &std::fs::File, line: &str) -> std::io::Result<()> {
     use std::io::Write;
-    writeln!(&file, "{line}").map_err(|e| e.to_string())?;
-    file.sync_data().map_err(|e| e.to_string())
+    if file.metadata()?.len() > 1024 * 1024 {
+        file.set_len(0)?;
+    }
+    writeln!(file, "{line}")?;
+    file.sync_data()
 }
 
 #[cfg(unix)]
@@ -261,7 +273,6 @@ mod unix {
     };
     use std::fs;
     use std::io::{Read, Write};
-    use std::os::fd::AsRawFd;
     use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
     use std::os::unix::net::{UnixListener, UnixStream};
     use std::path::{Path, PathBuf};
@@ -353,22 +364,6 @@ mod unix {
         Ok(file)
     }
 
-    pub(super) struct AuditLock<'a>(&'a fs::File);
-
-    pub(super) fn lock_audit(file: &fs::File) -> Result<AuditLock<'_>, String> {
-        let result = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
-        if result != 0 {
-            return Err(std::io::Error::last_os_error().to_string());
-        }
-        Ok(AuditLock(file))
-    }
-
-    impl Drop for AuditLock<'_> {
-        fn drop(&mut self) {
-            unsafe { libc::flock(self.0.as_raw_fd(), libc::LOCK_UN) };
-        }
-    }
-
     #[cfg(test)]
     #[test]
     fn a_records_dir_too_deep_to_bind_puts_sockets_in_a_short_private_dir() {
@@ -418,23 +413,6 @@ mod unix {
 
         fs::set_permissions(&placed, fs::Permissions::from_mode(0o755)).unwrap();
         assert!(!endpoint_is_ours(&records, &endpoint, id, uid));
-    }
-
-    #[cfg(test)]
-    #[test]
-    fn audit_rollover_lock_is_exclusive_across_file_handles() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("audit.jsonl");
-        let first = fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&path)
-            .unwrap();
-        let second = fs::OpenOptions::new().append(true).open(&path).unwrap();
-        let held = lock_audit(&first).unwrap();
-        assert!(lock_audit(&second).is_err());
-        drop(held);
-        assert!(lock_audit(&second).is_ok());
     }
 
     fn peer_ok(stream: &UnixStream) -> bool {
@@ -709,7 +687,6 @@ mod windows {
     use std::fs;
     use std::io;
     use std::os::windows::ffi::OsStrExt;
-    use std::os::windows::io::AsRawHandle;
     use std::path::PathBuf;
     use std::sync::mpsc::{self, SyncSender};
     use std::sync::Arc;
@@ -725,7 +702,6 @@ mod windows {
     use windows_sys::Win32::Security::{
         SetFileSecurityW, DACL_SECURITY_INFORMATION, SECURITY_ATTRIBUTES,
     };
-    use windows_sys::Win32::Storage::FileSystem::{LockFile, UnlockFile};
     use windows_sys::Win32::System::Threading::{
         GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
     };
@@ -759,44 +735,6 @@ mod windows {
             .append(true)
             .open(path)
             .map_err(|e| e.to_string())
-    }
-
-    pub(super) struct AuditLock<'a>(&'a fs::File);
-
-    pub(super) fn lock_audit(file: &fs::File) -> Result<AuditLock<'_>, String> {
-        let locked = unsafe { LockFile(file.as_raw_handle(), 0, 0, u32::MAX, u32::MAX) };
-        if locked == 0 {
-            return Err(io::Error::last_os_error().to_string());
-        }
-        Ok(AuditLock(file))
-    }
-
-    impl Drop for AuditLock<'_> {
-        fn drop(&mut self) {
-            unsafe { UnlockFile(self.0.as_raw_handle(), 0, 0, u32::MAX, u32::MAX) };
-        }
-    }
-
-    #[cfg(test)]
-    #[test]
-    fn audit_rollover_lock_is_exclusive_across_file_handles() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("audit.jsonl");
-        let first = fs::OpenOptions::new()
-            .create(true)
-            .read(true)
-            .append(true)
-            .open(&path)
-            .unwrap();
-        let second = fs::OpenOptions::new()
-            .read(true)
-            .append(true)
-            .open(&path)
-            .unwrap();
-        let held = lock_audit(&first).unwrap();
-        assert!(lock_audit(&second).is_err());
-        drop(held);
-        assert!(lock_audit(&second).is_ok());
     }
 
     fn wide(text: &std::ffi::OsStr) -> Vec<u16> {
@@ -1148,3 +1086,25 @@ mod windows {
 
 #[cfg(windows)]
 pub use windows::{instances, send};
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn one_handle_at_a_time_holds_the_action_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("audit.jsonl");
+        let open = || {
+            std::fs::OpenOptions::new()
+                .create(true)
+                .read(true)
+                .append(true)
+                .open(&path)
+                .unwrap()
+        };
+        let (first, second) = (open(), open());
+        first.lock().unwrap();
+        assert!(second.try_lock().is_err());
+        first.unlock().unwrap();
+        assert!(second.try_lock().is_ok());
+    }
+}
