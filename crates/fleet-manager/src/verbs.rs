@@ -418,9 +418,11 @@ pub fn declare_change_request(
         store,
         task_name,
         item.clone(),
-        |existing| {
-            existing.get("kind").and_then(Value::as_str) == Some(DECLARED_CHANGE_REQUEST)
-                && existing.get("name").and_then(Value::as_str) == Some(name.as_str())
+        |st| {
+            st.declared.iter().any(|existing| {
+                existing.get("kind").and_then(Value::as_str) == Some(DECLARED_CHANGE_REQUEST)
+                    && existing.get("name").and_then(Value::as_str) == Some(name.as_str())
+            })
         },
         |_| Ok(()),
     )?;
@@ -490,7 +492,10 @@ pub fn declare(
         store,
         task_name,
         item.clone(),
-        |existing| *existing == item,
+        |st| {
+            st.declared.contains(&item)
+                && fleet_api::talk::closing_of_declared(&st.declared, &item).is_none()
+        },
         |st| {
             fleet_api::artifact::check_declaration(&st.declared, &st.threads, &item)?;
             fleet_api::talk::check_questions(&st.declared, &st.answered, &item)
@@ -530,12 +535,12 @@ fn append_declaration(
     store: &dyn Store,
     name: &str,
     item: Value,
-    same: impl Fn(&Value) -> bool,
+    is_declared: impl Fn(&TaskStatus) -> bool,
     check: impl Fn(&TaskStatus) -> Result<(), String>,
 ) -> Result<DeclareOutcome, StoreError> {
     for _ in 0..CAS_TRIES {
         let (obj, mut st) = eligible_for_declare(store, name)?;
-        if st.declared.iter().any(&same) {
+        if is_declared(&st) {
             return Ok(DeclareOutcome::Unchanged);
         }
         check(&st).map_err(|why| StoreError::Invalid(format!("{}: {why}", obj.key())))?;

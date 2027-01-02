@@ -280,6 +280,10 @@ pub fn closing_of<'a>(declared: &'a [Value], question: &str) -> Option<Closing<'
         .find(|closing| closing.question == question)
 }
 
+pub fn closing_of_declared<'a>(declared: &'a [Value], item: &Value) -> Option<Closing<'a>> {
+    closing_of(declared, question_id(item)?)
+}
+
 pub fn is_settled(declared: &[Value], answered: &BTreeMap<String, Answer>, question: &str) -> bool {
     answered.contains_key(question) || closing_of(declared, question).is_some()
 }
@@ -300,7 +304,7 @@ pub fn check_questions(
     answered: &BTreeMap<String, Answer>,
     item: &Value,
 ) -> Result<(), String> {
-    if let Some(closing) = question_id(item).and_then(|id| closing_of(declared, id)) {
+    if let Some(closing) = closing_of_declared(declared, item) {
         return Err(format!(
             "the Question {:?} is closed: {}; declare the new text under a new id",
             closing.question,
