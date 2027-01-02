@@ -24,12 +24,14 @@ fn finds_a_mount(path: &Path, is_sought: fn(&Path, &Path) -> bool, below: bool) 
     else {
         return true;
     };
+    let when_unknown = below;
     if cfg!(target_os = "linux") {
         let real = parent.join(name);
-        return fs::read(MOUNTS).map_or(true, |mounts| {
-            let points = mount_points(&mounts);
-            points.is_empty() || points.iter().any(|point| is_sought(point, &real))
-        });
+        let points = fs::read(MOUNTS).map(|mounts| mount_points(&mounts));
+        return match points {
+            Ok(points) if !points.is_empty() => points.iter().any(|point| is_sought(point, &real)),
+            _ => when_unknown,
+        };
     }
     let leaves = || {
         let device = fs::metadata(&parent)?.dev();

@@ -1629,7 +1629,7 @@ fn fill_source(dir: &Path, remote: &str) -> Result<(), String> {
     })();
     if let Err(why) = made {
         if fresh {
-            let _ = fs::remove_dir_all(dir);
+            let _ = remove_dir(dir);
         }
         return Err(why);
     }

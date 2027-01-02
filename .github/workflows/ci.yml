@@ -272,6 +272,9 @@ jobs:
           echo "${HERDR_CORE_SHA256}  $RUNNER_TEMP/herdr-core.tar.gz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/herdr-core.tar.gz" -C "$RUNNER_TEMP" herdr-core
           sudo install -m755 "$RUNNER_TEMP/herdr-core" /usr/local/bin/herdr-core
+      - name: Allow the private mount namespaces of the workspace-git tests
+        if: needs.changes.outputs.rust == 'true'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Build fleet for the tests that drive a real Fleet
         if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.fleet == 'true'
         run: cargo build -p fleet-cli --bin fleet
