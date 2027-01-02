@@ -493,7 +493,7 @@ pub fn declare(
         |existing| *existing == item,
         |st| {
             fleet_api::artifact::check_declaration(&st.declared, &st.threads, &item)?;
-            fleet_api::talk::check_closing(&st.declared, &st.answered, &item)
+            fleet_api::talk::check_questions(&st.declared, &st.answered, &item)
         },
     )
 }

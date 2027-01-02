@@ -425,7 +425,7 @@ at most three, until the answer is empty:
 | `notBefore` | Earliest next pass, Unix milliseconds | Absent means `now + pollMs`. |
 | `creates[]` | Full objects to create, each exclusive by name, labelled `fleet.dev/plugin` by the host | Kind is one of this plugin's, or Task; the spec validates; at most 20 per plan. |
 | `patches[]` | Spec fields to change on an existing object, named with its `uid` | Task: `dispatch` and `forge` only. Own kinds: nothing; a mirror's identity is its spec. The `uid` matches, and the Task is this plugin's under `tasks = "own"`. |
-| `appends[]` | Inbox entries for a Task, as `plugin/<name>` | Same store checks as `fleet send`; the key is `task/<task>/<uid>/plugin/<plugin>/<key>`, unique for the Task; the Task is within `tasks`. |
+| `appends[]` | Inbox entries for a Task, as `plugin/<name>` | Same store checks as `fleet send`; the key is `task/<task>/<uid>/plugin/<plugin>/<key>`, unique for the Task; the Task is within `tasks`. Fleet refuses the entry when `answers` names an unknown or closed Question: send the text again without it. |
 | `amends[]` | `{task, uid, text, reason?, outputs?, ifGeneration}`, the `amend` verb on the Task's behalf, from `plugin/<name>` | The text is not empty and `ifGeneration` is present; the `uid` matches, and the Task is within `tasks`. At most 8 per plan. |
 | `declares[]` | `{task, uid, changeRequest: url}`, the `declare` verb on the Task's behalf | The verb's own preconditions: a brief receipt, not deleting; the Task is within `tasks`. |
 | `deletes[]` | Objects to delete, named with their `uid` | Own kinds, or a Task within `tasks`. Fenced on `uid`; retire the current controller object with `delete`, after effects. |

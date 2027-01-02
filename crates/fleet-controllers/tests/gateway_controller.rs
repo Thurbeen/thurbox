@@ -1683,6 +1683,7 @@ mod posting {
             vec![(key("question/q1"), record(1, NOW - 600_000, refused))],
             &["q1"],
         );
+        assert!(GatewayController::due(&t, NOW));
         let (plan, gw) = run(&t, obs_with(caps(Marker::Metadata)));
         assert!(plan.effects.is_empty(), "{plan:?}");
         assert!(gw.posts.is_empty(), "{gw:?}");
@@ -1996,6 +1997,15 @@ mod posting {
         };
         let t = asker(None, vec![question("q1"), closes("q1")]);
         assert!(!GatewayController::due(&t, NOW));
+        let mut refused = t.clone();
+        refused.status["gateway"]["posts"] = json!({
+            "task/asker/ua/gateway/question/q1": record(
+                3,
+                NOW - 600_000,
+                Some(Observation::Known(EffectOutcome::Failed { why: "no".into() })),
+            ),
+        });
+        assert!(GatewayController::due(&refused, NOW));
         let (plan, _) = run_with(&t, obs.clone(), questions_defaults());
         assert!(plan.effects.is_empty(), "{plan:?}");
 

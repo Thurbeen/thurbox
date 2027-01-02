@@ -295,11 +295,18 @@ pub fn open_questions<'a>(
         .filter(|(_, id, _)| !is_settled(declared, answered, id))
 }
 
-pub fn check_closing(
+pub fn check_questions(
     declared: &[Value],
     answered: &BTreeMap<String, Answer>,
     item: &Value,
 ) -> Result<(), String> {
+    if let Some(closing) = question_id(item).and_then(|id| closing_of(declared, id)) {
+        return Err(format!(
+            "the Question {:?} is closed: {}; declare the new text under a new id",
+            closing.question,
+            closing.why()
+        ));
+    }
     if item.get("kind").and_then(Value::as_str) != Some(DECLARED_QUESTION_CLOSED) {
         return Ok(());
     }
@@ -548,7 +555,7 @@ mod tests {
             for (field, value) in fields.as_object().unwrap() {
                 item[field] = value.clone();
             }
-            check_closing(&declared, &answered, &item)
+            check_questions(&declared, &answered, &item)
         };
         assert_eq!(check(json!({})), Ok(()));
         assert_eq!(check(json!({"replacedBy": "q9"})), Ok(()), "declared later");
@@ -566,8 +573,18 @@ mod tests {
             let got = check(fields.clone()).unwrap_err();
             assert!(got.contains(why), "{fields}: {got}");
         }
+        let question = |id: &str| json!({"kind": "Question", "id": id, "text": "New?"});
+        let again = check_questions(&declared, &answered, &question("q3")).unwrap_err();
+        assert!(
+            again.contains("is closed: moot; declare the new text"),
+            "{again}"
+        );
+        assert_eq!(
+            check_questions(&declared, &answered, &question("q4")),
+            Ok(())
+        );
         let other = json!({"kind": "Comment", "question": "q9"});
-        assert_eq!(check_closing(&declared, &answered, &other), Ok(()));
+        assert_eq!(check_questions(&declared, &answered, &other), Ok(()));
     }
 
     #[test]

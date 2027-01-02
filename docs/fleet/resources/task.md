@@ -499,7 +499,8 @@ worker closes its own open Question with a `QuestionClosed` declaration:
   tells the chat thread or the parent Task.
 
 Never declare an id again, except for the next revision of an Artifact. To
-change a Question, close it and declare the new text under a new id.
+change a Question, close it and declare the new text under a new id. Fleet
+refuses a Question with the id of a closed one.
 
 ## Artifacts and threads
 

@@ -121,6 +121,9 @@ impl GatewayController {
         if unlogged_draft(&st, &gw) {
             return true;
         }
+        if !refused_posts_of_closed_questions(task, &st, &gw).is_empty() {
+            return true;
+        }
         if gw.is_tied() {
             return st.declared.len() as u64 > gw.declared;
         }
@@ -924,6 +927,28 @@ fn admission_reacted(cs: &ConversationStatus, message: &str) -> bool {
     })
 }
 
+fn refused_posts_of_closed_questions(
+    task: &Object,
+    st: &TaskStatus,
+    gw: &GatewayStatus,
+) -> Vec<String> {
+    let prefix = post_key(&task.metadata.name, &task.metadata.uid, "question/");
+    gw.posts
+        .iter()
+        .filter(|(key, record)| {
+            let refused = matches!(
+                record.receipt.as_ref().map(|r| &r.outcome),
+                Some(Observation::Known(EffectOutcome::Failed { .. }))
+            );
+            refused
+                && key
+                    .strip_prefix(&prefix)
+                    .is_some_and(|id| closing_of(&st.declared, id).is_some())
+        })
+        .map(|(key, _)| key.clone())
+        .collect()
+}
+
 fn reply_landed(gw: &GatewayStatus) -> bool {
     gw.reactions.marks.values().any(|m| *m == Mark::Working)
         && landed_posts(gw).any(|k| !gw.reactions.replies.contains(k))
@@ -1098,24 +1123,7 @@ impl Pass<'_, '_> {
     }
 
     fn withdraw_refused_posts_of_closed_questions(&mut self) {
-        let (name, uid) = self.task_meta();
-        let prefix = post_key(name, uid, "question/");
-        let withdrawn: Vec<String> = self
-            .gw
-            .posts
-            .iter()
-            .filter(|(key, record)| {
-                let refused = matches!(
-                    record.receipt.as_ref().map(|r| &r.outcome),
-                    Some(Observation::Known(EffectOutcome::Failed { .. }))
-                );
-                refused
-                    && key
-                        .strip_prefix(&prefix)
-                        .is_some_and(|id| closing_of(&self.st.declared, id).is_some())
-            })
-            .map(|(key, _)| key.clone())
-            .collect();
+        let withdrawn = refused_posts_of_closed_questions(self.input.task, self.st, &self.gw);
         for key in withdrawn {
             self.gw.posts.remove(&key);
             self.attention.clear(POST_FAILED, &key);
