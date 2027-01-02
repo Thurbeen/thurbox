@@ -226,9 +226,11 @@ fn a_closed_question_leaves_attention_and_takes_no_answer() {
         .ok()
         .stdout_has("closed q1: The scope changed. (replaced by q2)");
 
-    declare(json!({"kind": "Question", "id": "q1", "text": "Ship half of it?"}))
-        .code(1)
-        .stderr_has("declare the new text under a new id");
+    for text in ["Ship it?", "Ship half of it?"] {
+        declare(json!({"kind": "Question", "id": "q1", "text": text}))
+            .code(1)
+            .stderr_has("declare the new text under a new id");
+    }
     declare(json!({"kind": "Question", "id": "q2", "text": "Ship half of it?"})).ok();
     assert_eq!(ids(&attention(&env)), vec!["task/t1/Question/q2"]);
     env.fleet(&["send", "t1", "--answers", "q2", "yes"]).ok();
